@@ -1,0 +1,49 @@
+# Reference projects are studied, never committed (clean-room rule)
+references/
+# Test scratch space
+sandbox/
+# Secrets
+.env
+.env.*
+!.env.example
+# Dependencies and build output
+node_modules/
+dist/
+out/
+release/
+build-output/
+*.tsbuildinfo
+coverage/
+.vitest-cache/
+playwright-report/
+test-results/
+apps/desktop/native/bin/
+# Model and speech weights
+*.gguf
+*.safetensors
+*.onnx
+*.bin
+*.mlmodel
+*.mlpackage/
+models/
+# OS / editor noise
+.DS_Store
+*.log
+.idea/
+.vscode/
+
+# Plans, reports, research and ideas stay on the machine they were written on
+/prompt.md
+/prompt-v2.md
+/PLAN.md
+/STATUS.md
+/V2_PLAN.md
+/V2_STATUS.md
+/OWNER_*.md
+/docs/research/
+/docs/v2/
+/docs/launch/
+/docs/preflight.md
+/docs/clean-room-report.md
+/docs/bench/RESULTS.md
+/docs/bench/raw/
