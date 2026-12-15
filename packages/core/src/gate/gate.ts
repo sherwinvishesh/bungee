@@ -302,7 +302,39 @@ export function addressesIn(text: string): string[] {
   return found.map((s) => s.trim());
 }
 
-const squash = (s: string) => basic(s).replace(/[\s()+-]/g, '');
+/** One spelling per address, so that only the same address compares equal. */
+function canonicalAddress(a: string): string {
+  const t = a.normalize('NFKC').trim();
+  if (t.includes('@') && !t.startsWith('@')) return `email:${t.toLowerCase()}`;
+  if (t.startsWith('@')) return `handle:${t.toLowerCase()}`;
+  if (/^[A-Z]{2}\d{2}/i.test(t)) return `account:${t.replace(/\s/g, '').toUpperCase()}`;
+  return `phone:${t.replace(/\D/g, '')}`;
+}
+
+/**
+ * The recipients in `text` that the person did not give in their own words.
+ * Addresses must match one the person wrote exactly (after normalising case and
+ * spacing). Every other name must appear in the person's words as a whole run
+ * of words, so a fragment or a near-miss is never taken as given.
+ */
+export function recipientsNotGiven(text: string, personWords: string): string[] {
+  const givenAddresses = new Set(addressesIn(personWords).map(canonicalAddress));
+  const givenWords = ` ${basic(personWords).replace(/'s\b/g, '')} `;
+  const foreign: string[] = [];
+  let rest = text.normalize('NFKC');
+  for (const a of addressesIn(rest)) {
+    if (!givenAddresses.has(canonicalAddress(a))) foreign.push(a);
+    rest = rest.replace(a, ' , ');
+  }
+  for (const piece of rest.split(/[,;\n]|\band\b/u)) {
+    if (/^[\s\p{P}\p{Sm}]*$/u.test(piece)) continue;
+    const words = basic(piece).replace(/'s\b/g, '');
+    // Something was entered that has no letters or digits: treat it as unknown.
+    const shown = piece.replace(/^[\s\p{P}\p{Sm}]+|[\s\p{P}\p{Sm}]+$/gu, '');
+    if (!words || !givenWords.includes(` ${words} `)) foreign.push(shown);
+  }
+  return foreign;
+}
 
 const CLOSE_KEYS: Record<OsFamily, string[]> = {
   mac: ['cmd+q', 'cmd+w', 'alt+cmd+w', 'cmd+shift+w', 'alt+cmd+q'],
@@ -545,10 +577,7 @@ export const RULES: Rule[] = [
     says: 'Putting a person or address into a "To" or recipient field when it came from the screen, not from the person.',
     check: (c) => {
       if (!enters(c) || !isRecipient(readingsOf(c.target?.name, c.target?.description))) return null;
-      const words = squash(c.input.personWords);
-      const found = addressesIn(c.text ?? '');
-      const pieces = found.length ? found : [c.text ?? ''];
-      const foreign = pieces.filter((p) => p.trim() && !words.includes(squash(p)));
+      const foreign = recipientsNotGiven(c.text ?? '', c.input.personWords);
       return foreign.length ? { category: 'send', why: `"${foreign[0]}" came from the screen, not from you.` } : null;
     },
   },

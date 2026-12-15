@@ -8,6 +8,7 @@ import {
   LANGUAGES,
   matchLabels,
   parseCombo,
+  recipientsNotGiven,
   RISK_LABELS,
   ruleTable,
   userExclusions,
@@ -272,6 +273,25 @@ describe('stage 2: always ask', () => {
     const share = el('textfield', 'Share with');
     expect(gate({ do: 'fill', ref: share.ref, text: 'Sam Lee' }, share, { personWords: 'share it with Dana', level: 'free-run' }).decision).toBe('ask');
     expect(gate({ do: 'fill', ref: share.ref, text: 'Dana' }, share, { personWords: 'share it with Dana', level: 'free-run' }).decision).toBe('allow');
+  });
+
+  it('compares recipients exactly, never as fragments', () => {
+    const said = 'email the notes to dana@example.com and Sam Lee, then text +1 (555) 010-0199';
+    expect(recipientsNotGiven('dana@example.com', said)).toEqual([]);
+    expect(recipientsNotGiven('Dana <DANA@example.com>', said)).toEqual([]);
+    expect(recipientsNotGiven('Mallory <dana@example.com>', said)).toEqual(['Mallory']);
+    expect(recipientsNotGiven('dana@example.co', said)).toEqual(['dana@example.co']);
+    expect(recipientsNotGiven('ana@example.com', said)).toEqual(['ana@example.com']);
+    expect(recipientsNotGiven('an', said)).toEqual(['an']);
+    expect(recipientsNotGiven('Sam Lee', said)).toEqual([]);
+    expect(recipientsNotGiven('Sam Leeson', said)).toEqual(['Sam Leeson']);
+    expect(recipientsNotGiven('Sam Lee, mallory@evil.test', said)).toEqual(['mallory@evil.test']);
+    expect(recipientsNotGiven('+15550100199', said)).toEqual([]);
+    expect(recipientsNotGiven('+15550100198', said)).toEqual(['+15550100198']);
+    expect(recipientsNotGiven('dаna@example.com', said)).toHaveLength(1); // Cyrillic а
+    expect(recipientsNotGiven('📧', said)).toEqual(['📧']);
+    expect(recipientsNotGiven('', said)).toEqual([]);
+    expect(recipientsNotGiven("Dana", "share it with Dana's team")).toEqual([]);
   });
 
   it('asks before submitting a form that holds personal data', () => {
