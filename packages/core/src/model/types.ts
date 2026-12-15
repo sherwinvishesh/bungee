@@ -1,0 +1,101 @@
+// The contract every model adapter implements. Adapters live in
+// @bungee/providers; the engine only ever sees this interface.
+
+import type { ModelAction } from '../actions/types';
+
+/** Who receives what, for the "what leaves this computer" table. */
+export interface ProviderInfo {
+  id: string;
+  /** Plain name for people, e.g. "Ollama on this computer". */
+  label: string;
+  model: string;
+  /** Local means every byte stays on loopback. */
+  where: 'this-computer' | 'local-network' | 'cloud';
+  /** Host that receives requests, e.g. "127.0.0.1:11434" or "api.openai.com". */
+  endpoint: string;
+  receives: { text: boolean; screenshots: boolean; audio: boolean };
+}
+
+export type StructuredOutput = 'json-schema' | 'json-mode' | 'none' | 'unknown';
+
+export interface ModelCapabilities {
+  vision: boolean | 'unknown';
+  tools: boolean | 'unknown';
+  structuredOutput: StructuredOutput;
+  /** Milliseconds to the first token on a tiny request. */
+  firstTokenMs: number | null;
+  tokensPerSecond: number | null;
+  contextWindow: number | null;
+  probedAt: string;
+  notes: string[];
+}
+
+export type ContentPart = { type: 'text'; text: string } | { type: 'image'; png: Uint8Array; width: number; height: number };
+
+export interface ChatMessage {
+  role: 'user' | 'assistant';
+  content: ContentPart[];
+}
+
+export interface TurnRequest {
+  system: string;
+  messages: ChatMessage[];
+  /** JSON schema for the reply, when the server supports constrained output. */
+  schema?: object;
+  maxOutputTokens: number;
+  temperature: number;
+  /** Ask the server to keep its reasoning short or off, where it has such a switch. */
+  thinking: 'off' | 'low' | 'default';
+  /** Context length to request from local servers that need it set explicitly. */
+  contextTokens?: number;
+}
+
+export interface Usage {
+  inputTokens: number;
+  outputTokens: number;
+  cachedInputTokens?: number;
+  /** Estimated cost in US dollars, when the price is known. */
+  costUsd?: number;
+}
+
+export type TurnEvent =
+  | { type: 'text'; delta: string }
+  | { type: 'action'; action: ModelAction; index: number; repaired: string[] }
+  | { type: 'bad-action'; error: string; raw: string; index: number }
+  | { type: 'usage'; usage: Usage }
+  | { type: 'done'; stop: 'end' | 'length' | 'aborted'; problem: string | null };
+
+export type ProviderErrorCode =
+  | 'auth'
+  | 'rate-limit'
+  | 'server'
+  | 'timeout'
+  | 'network'
+  | 'not-running'
+  | 'model-missing'
+  | 'bad-request'
+  | 'context-too-long'
+  | 'aborted';
+
+/** An error a person can act on. `message` is written for them. */
+export class ProviderError extends Error {
+  constructor(
+    readonly code: ProviderErrorCode,
+    message: string,
+    readonly retryAfterMs: number | null = null,
+  ) {
+    super(message);
+    this.name = 'ProviderError';
+  }
+}
+
+export interface ModelProvider {
+  readonly id: string;
+  describe(): ProviderInfo;
+  probe(signal: AbortSignal): Promise<ModelCapabilities>;
+  /**
+   * Streams one turn. Must stop within about 100 ms of `signal` aborting and
+   * must never call any provider other than its own.
+   */
+  stream(req: TurnRequest, signal: AbortSignal): AsyncIterable<TurnEvent>;
+}
