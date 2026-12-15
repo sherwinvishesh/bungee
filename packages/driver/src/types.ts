@@ -79,6 +79,8 @@ export interface WindowInfo {
   isPrivate?: boolean;
   /** The window is a system permission, security or elevation prompt. */
   isSystemPrompt?: boolean;
+  /** The window holds unsaved changes, where the OS reports it. Unknown is treated as "maybe". */
+  documentEdited?: boolean;
 }
 
 /** Normalised roles. Backends map their native roles onto these. */
