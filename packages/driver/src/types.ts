@@ -214,6 +214,8 @@ export interface ScreenshotOptions {
   region?: Rect;
   /** Longest edge in pixels after shrinking. */
   maxEdge: number;
+  /** Extra regions (logical points) to paint over before the frame leaves the driver. */
+  masks?: Rect[];
 }
 
 /** What an action aims at: a ref from a specific snapshot plus what we expect it to be. */

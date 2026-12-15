@@ -12,6 +12,7 @@ dist/
 out/
 release/
 build-output/
+/build/
 *.tsbuildinfo
 coverage/
 .vitest-cache/

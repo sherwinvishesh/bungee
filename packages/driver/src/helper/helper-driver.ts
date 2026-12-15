@@ -1,0 +1,354 @@
+// A DesktopDriver backed by a native helper process that speaks JSON lines
+// (see apps/desktop/native/macos/Sources/Wire.swift for the wire format).
+//
+// The helper owns every OS call. This side keeps request bookkeeping,
+// timeouts, and the rules that must hold whatever the helper does: a dead
+// helper fails every call with DriverError('died'), and frames have secure
+// fields from the latest look painted over before anyone sees them.
+
+import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import {
+  DriverError,
+  type ActOptions,
+  type ActionReceipt,
+  type AppInfo,
+  type ClipboardContents,
+  type DesktopDriver,
+  type DisplayInfo,
+  type DriverAction,
+  type DriverCapabilities,
+  type ElementState,
+  type Frame,
+  type PermissionStatus,
+  type PlatformName,
+  type Point,
+  type QuietResult,
+  type Rect,
+  type ScreenshotOptions,
+  type Snapshot,
+  type SnapshotOptions,
+  type Target,
+  type UserInputEvent,
+  type WindowInfo,
+} from '../types';
+
+export type SpawnFn = (command: string, args: string[]) => ChildProcessWithoutNullStreams;
+
+export interface HelperDriverOptions {
+  command: string;
+  args?: string[];
+  platform: PlatformName;
+  /** Default time limit for calls that have no limit of their own. */
+  requestTimeoutMs?: number;
+  /** How long to wait for the helper's "ready" line. */
+  startTimeoutMs?: number;
+  /** Extra time the helper gets beyond a call's own limit before this side gives up (default 2000 ms). */
+  graceMs?: number;
+  spawn?: SpawnFn;
+}
+
+interface Pending {
+  resolve: (v: unknown) => void;
+  reject: (e: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+  method: string;
+}
+
+interface HelperCaps {
+  displays: DisplayInfo[];
+  listening: boolean;
+  accessibility: boolean;
+  screenRecording: boolean;
+}
+
+export interface HelperHello {
+  version: number;
+  pid: number;
+  os: string;
+  permissions: PermissionStatus;
+  listening: boolean;
+}
+
+/** Wire form of a screenshot: the PNG travels as base64. */
+interface WireFrame extends Omit<Frame, 'png'> {
+  png: string;
+}
+
+const STDERR_KEEP = 4096;
+
+export class HelperDriver implements DesktopDriver {
+  private child: ChildProcessWithoutNullStreams | null = null;
+  private nextId = 1;
+  private readonly pending = new Map<number, Pending>();
+  private buf = '';
+  private stderrTail = '';
+  private dead: string | null = null;
+  private readonly inputListeners = new Set<(e: UserInputEvent) => void>();
+  private readonly exitListeners = new Set<(why: string) => void>();
+  private listening = false;
+  private secureRects: Rect[] = [];
+  private ready: Promise<HelperHello> | null = null;
+
+  constructor(private readonly o: HelperDriverOptions) {}
+
+  private get grace(): number {
+    return this.o.graceMs ?? 2000;
+  }
+
+  /** Starts the helper and waits until it answers. Safe to call more than once. */
+  start(): Promise<HelperHello> {
+    if (this.ready) return this.ready;
+    this.ready = new Promise<HelperHello>((resolve, reject) => {
+      const spawnFn = this.o.spawn ?? ((c: string, a: string[]) => nodeSpawn(c, a, { stdio: 'pipe' }));
+      let child: ChildProcessWithoutNullStreams;
+      try {
+        child = spawnFn(this.o.command, this.o.args ?? []);
+      } catch (e) {
+        this.markDead(`could not start: ${(e as Error).message}`);
+        reject(new DriverError('died', `The desktop helper could not start: ${(e as Error).message}`));
+        return;
+      }
+      this.child = child;
+      const startTimer = setTimeout(() => {
+        reject(new DriverError('timeout', 'The desktop helper did not report ready in time.'));
+        this.kill();
+      }, this.o.startTimeoutMs ?? 5000);
+      let readySeen = false;
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk: string) => {
+        this.buf += chunk;
+        let nl: number;
+        while ((nl = this.buf.indexOf('\n')) >= 0) {
+          const line = this.buf.slice(0, nl);
+          this.buf = this.buf.slice(nl + 1);
+          if (!line.trim()) continue;
+          let msg: Record<string, unknown>;
+          try {
+            msg = JSON.parse(line) as Record<string, unknown>;
+          } catch {
+            continue;
+          }
+          if (msg.ev === 'ready' && !readySeen) {
+            readySeen = true;
+            clearTimeout(startTimer);
+            this.call<HelperHello>('hello', {}, 5000).then(resolve, reject);
+            continue;
+          }
+          this.onMessage(msg);
+        }
+      });
+      child.stderr.setEncoding('utf8');
+      child.stderr.on('data', (chunk: string) => {
+        this.stderrTail = (this.stderrTail + chunk).slice(-STDERR_KEEP);
+      });
+      child.on('error', (e) => {
+        clearTimeout(startTimer);
+        this.markDead(e.message);
+        reject(new DriverError('died', `The desktop helper failed: ${e.message}`));
+      });
+      child.on('exit', (code, signal) => {
+        clearTimeout(startTimer);
+        this.markDead(signal ? `stopped by ${signal}` : `exited with code ${code}`);
+        if (!readySeen) reject(new DriverError('died', `The desktop helper exited before it was ready (${signal ?? code}).`));
+      });
+      child.stdin.on('error', () => {
+        /* reported through 'exit' */
+      });
+    });
+    return this.ready;
+  }
+
+  /** Called once if the helper stops for any reason. */
+  onExit(cb: (why: string) => void): () => void {
+    this.exitListeners.add(cb);
+    return () => this.exitListeners.delete(cb);
+  }
+
+  /** The last few kilobytes the helper wrote to stderr, for `doctor`. Never contains screen text. */
+  diagnostics(): string {
+    return this.stderrTail;
+  }
+
+  get alive(): boolean {
+    return this.child !== null && this.dead === null;
+  }
+
+  private markDead(why: string): void {
+    if (this.dead !== null) return;
+    this.dead = why;
+    for (const [, p] of this.pending) {
+      clearTimeout(p.timer);
+      p.reject(new DriverError('died', `The desktop helper stopped (${why}) during ${p.method}.`));
+    }
+    this.pending.clear();
+    for (const cb of this.exitListeners) cb(why);
+  }
+
+  private onMessage(msg: Record<string, unknown>): void {
+    if (msg.ev === 'input') {
+      const e: UserInputEvent = { kind: msg.kind as UserInputEvent['kind'], at: Number(msg.at) };
+      if (typeof msg.key === 'string') e.key = msg.key;
+      for (const cb of this.inputListeners) cb(e);
+      return;
+    }
+    if (typeof msg.id !== 'number') return;
+    const p = this.pending.get(msg.id);
+    if (!p) return;
+    this.pending.delete(msg.id);
+    clearTimeout(p.timer);
+    if (msg.ok === true) p.resolve(msg.r);
+    else {
+      const err = (msg.e ?? {}) as { code?: string; msg?: string };
+      const code = (['timeout', 'protocol', 'permission', 'unsupported', 'internal'] as const).find((c) => c === err.code) ?? 'internal';
+      p.reject(new DriverError(code, err.msg ?? `${p.method} failed`));
+    }
+  }
+
+  /** One request. Rejects with DriverError('died') if the helper is gone, ('timeout') if it is slow. */
+  call<T>(method: string, params: Record<string, unknown>, timeoutMs = this.o.requestTimeoutMs ?? 5000): Promise<T> {
+    if (this.dead !== null || !this.child) return Promise.reject(new DriverError('died', `The desktop helper is not running (${this.dead ?? 'not started'}).`));
+    const id = this.nextId++;
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new DriverError('timeout', `${method} did not finish within ${timeoutMs} ms`));
+      }, timeoutMs);
+      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer, method });
+      this.child!.stdin.write(`${JSON.stringify({ id, m: method, p: params })}\n`);
+    });
+  }
+
+  async capabilities(): Promise<DriverCapabilities> {
+    const c = await this.call<HelperCaps>('capabilities', {});
+    const notes: string[] = [];
+    if (!c.accessibility) notes.push('Accessibility is off for Bungee, so it cannot read or use apps yet.');
+    if (!c.screenRecording) notes.push('Screen Recording is off for Bungee, so it works from the accessibility tree only.');
+    if (!c.listening && !this.listening) notes.push('Bungee is not listening for your keys yet, so double Esc works only from its own window.');
+    return {
+      platform: this.o.platform,
+      backgroundInput: true,
+      screenshots: c.screenRecording,
+      excludesOwnWindowsFromCapture: true,
+      tagsSyntheticInput: true,
+      reportsUserInput: c.listening || this.listening,
+      displays: c.displays,
+      notes,
+    };
+  }
+
+  permissions(): Promise<PermissionStatus> {
+    return this.call<PermissionStatus>('permissions', {});
+  }
+
+  apps(): Promise<AppInfo[]> {
+    return this.call<AppInfo[]>('apps', {});
+  }
+
+  windows(): Promise<WindowInfo[]> {
+    return this.call<WindowInfo[]>('windows', {});
+  }
+
+  async snapshot(o: SnapshotOptions): Promise<Snapshot> {
+    const s = await this.call<Snapshot>('snapshot', { ...o }, o.timeoutMs + this.grace);
+    this.secureRects = s.elements.filter((e) => e.secure && e.bounds).map((e) => e.bounds!);
+    return s;
+  }
+
+  async screenshot(o: ScreenshotOptions): Promise<Frame> {
+    const masks = [...(o.masks ?? []), ...this.secureRects];
+    const f = await this.call<WireFrame>('screenshot', { ...o, masks }, 10_000);
+    return { ...f, png: new Uint8Array(Buffer.from(f.png, 'base64')) };
+  }
+
+  async act(a: DriverAction, o: ActOptions): Promise<ActionReceipt> {
+    const started = Date.now();
+    try {
+      return await this.call<ActionReceipt>('act', { action: a, mode: o.mode, timeoutMs: o.timeoutMs }, o.timeoutMs + this.grace);
+    } catch (e) {
+      if (e instanceof DriverError && e.code === 'timeout') {
+        return { ok: false, delivered: 'none', reason: 'timeout', detail: 'The app did not answer in time. The action may still have happened.', elapsedMs: Date.now() - started };
+      }
+      throw e;
+    }
+  }
+
+  readState(target: Target): Promise<ElementState | null> {
+    return this.call<ElementState | null>('readState', { target });
+  }
+
+  async setState(target: Target, s: ElementState): Promise<ActionReceipt> {
+    const o: ActOptions = { mode: 'background', timeoutMs: 5000 };
+    const steps: DriverAction[] = [];
+    if (s.value !== undefined) steps.push({ kind: 'setValue', target, value: s.value });
+    if (typeof s.checked === 'boolean') steps.push({ kind: 'setChecked', target, checked: s.checked });
+    if (s.selectedOption !== undefined) steps.push({ kind: 'select', target, option: s.selectedOption });
+    if (steps.length === 0) return { ok: false, delivered: 'none', reason: 'not-supported', detail: 'Nothing to restore.', elapsedMs: 0 };
+    let last: ActionReceipt | null = null;
+    for (const step of steps) {
+      last = await this.act(step, o);
+      if (!last.ok) return last;
+    }
+    return last!;
+  }
+
+  readClipboard(): Promise<ClipboardContents> {
+    return this.call<ClipboardContents>('clipboard', {});
+  }
+
+  waitForQuiet(o: { minMs: number; maxMs: number }): Promise<QuietResult> {
+    return this.call<QuietResult>('waitForQuiet', o, o.maxMs + this.grace);
+  }
+
+  onUserInput(cb: (e: UserInputEvent) => void): () => void {
+    this.inputListeners.add(cb);
+    if (!this.listening) {
+      this.listening = true;
+      this.call<boolean>('listen', { on: true }, 3000).then(
+        (ok) => {
+          if (!ok) this.listening = false;
+        },
+        () => {
+          this.listening = false;
+        },
+      );
+    }
+    return () => {
+      this.inputListeners.delete(cb);
+      if (this.inputListeners.size === 0 && this.listening) {
+        this.listening = false;
+        this.call('listen', { on: false }, 3000).catch(() => undefined);
+      }
+    };
+  }
+
+  async releaseAll(): Promise<void> {
+    if (!this.alive) return;
+    await this.call('releaseAll', {}, 1500).catch(() => undefined);
+  }
+
+  pointer(): Promise<Point> {
+    return this.call<Point>('pointer', {});
+  }
+
+  /** Lets the helper know which processes are Bungee's own, so their windows are never acted on. */
+  setOwnPids(pids: number[]): Promise<boolean> {
+    return this.call<boolean>('setOwnPids', { pids });
+  }
+
+  /** Closes stdin (the helper then exits by itself), and makes sure it is gone. */
+  async close(): Promise<void> {
+    const child = this.child;
+    if (!child || this.dead !== null) return;
+    const exited = new Promise<void>((r) => child.once('exit', () => r()));
+    child.stdin.end();
+    const t1 = setTimeout(() => child.kill('SIGTERM'), 4000);
+    const t2 = setTimeout(() => child.kill('SIGKILL'), 6000);
+    await exited;
+    clearTimeout(t1);
+    clearTimeout(t2);
+  }
+
+  private kill(): void {
+    this.child?.kill('SIGKILL');
+  }
+}
