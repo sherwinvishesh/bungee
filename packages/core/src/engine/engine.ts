@@ -118,6 +118,11 @@ export interface TaskOptions {
    * personal-data rules. Anything else (MCP, CLI, scripts) defaults to 'agent'.
    */
   source: 'person' | 'agent';
+  /**
+   * Look at this app ("pid:123", a bundle id or a name) instead of the front app,
+   * until the task opens or switches to another app.
+   */
+  appId?: string;
 }
 
 export const DEFAULT_TASK: TaskOptions = {
@@ -170,6 +175,8 @@ interface Running {
   steering: string[];
   /** The request and later words from the person. The gate's recipient and personal-data rules read only these. */
   personWords: string[];
+  /** The app to look at, until an action opens or switches apps. */
+  appPin: string | null;
   paused: boolean;
   resume: (() => void) | null;
   stopReason: StopReason | null;
@@ -319,6 +326,7 @@ export class Engine {
       done: [],
       steering: [],
       personWords: o.source === 'person' ? [request] : [],
+      appPin: o.appId ?? null,
       paused: false,
       resume: null,
       stopReason: null,
@@ -597,6 +605,7 @@ export class Engine {
       receipt = { ok: false, delivered: 'none', reason: 'target-gone', detail: driverAction.problem, elapsedMs: 0 };
     } else {
       receipt = await this.d.driver.act(driverAction, { mode: r.o.mode === 'drive' ? 'drive' : 'background', timeoutMs: r.o.actTimeoutMs });
+      if (receipt.ok && (driverAction.kind === 'openApp' || driverAction.kind === 'activateApp')) r.appPin = null;
     }
     r.steps += 1;
     if (!receipt.ok) {
@@ -788,7 +797,11 @@ export class Engine {
   // Helpers.
 
   private async observe(r: Running): Promise<Snapshot> {
-    const snap = await this.d.driver.snapshot({ maxElements: Math.max(r.o.screen.maxElements * 3, 300), timeoutMs: r.o.snapshotTimeoutMs });
+    const snap = await this.d.driver.snapshot({
+      maxElements: Math.max(r.o.screen.maxElements * 3, 300),
+      timeoutMs: r.o.snapshotTimeoutMs,
+      ...(r.appPin ? { appId: r.appPin } : {}),
+    });
     this.checkStopped(r);
     return snap;
   }

@@ -12,3 +12,11 @@ final class OwnPids: @unchecked Sendable {
 let ownBox = OwnPids()
 
 var ownPids: Set<pid_t> { ownBox.get() }
+
+/// The Playground runs from Bungee's own binary, so the system reports it under
+/// Bungee's bundle id. The helper reports it under its own identity instead, so
+/// that to the engine it is simply another app (brief section 9.8).
+let playgroundBox = OwnPids()
+var playgroundPids: Set<pid_t> { playgroundBox.get() }
+let PLAYGROUND_ID = "app.bungee.playground"
+let PLAYGROUND_NAME = "Bungee Playground"

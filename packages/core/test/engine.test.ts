@@ -545,6 +545,16 @@ describe('instant commands and the network guard', () => {
     expect(r.journal.lastTask()!.provider).toBe('instant');
   });
 
+  it('looks at a pinned app instead of the front one, without bringing it forward', async () => {
+    const r = await rig([scenes.togglesApp(), scenes.notesApp()], []);
+    const front = r.desk.frontmost;
+    expect(front).not.toBe('app.bungee.playground.toggles');
+    const res = await r.engine.runInstant('turn on dark mode', [{ kind: 'clickByName', name: 'Dark mode' }], { ...FAST, appId: 'app.bungee.playground.toggles' });
+    expect(res.status).toBe('done');
+    expect(r.desk.node('app.bungee.playground.toggles', 'dark').checked).toBe(true);
+    expect(r.desk.frontmost).toBe(front);
+  });
+
   it('instant commands still go through the gate', async () => {
     const approver = new TestApprover('no');
     const r = await rig([scenes.dangerApp(['en'])], [], { approver });

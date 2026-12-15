@@ -40,6 +40,8 @@ let handlers: [String: Handler] = [
     "setOwnPids": { p in
         let pids = (p.list("pids") ?? []).compactMap { ($0 as? NSNumber)?.int32Value }
         ownBox.set(Set(pids).union([getpid()]))
+        let play = (p.list("playground") ?? []).compactMap { ($0 as? NSNumber)?.int32Value }
+        playgroundBox.set(Set(play).subtracting(ownBox.get()))
         return true
     },
     "apps": { _ in apps() },

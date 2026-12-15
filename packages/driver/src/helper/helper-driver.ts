@@ -330,9 +330,12 @@ export class HelperDriver implements DesktopDriver {
     return this.call<Point>('pointer', {});
   }
 
-  /** Lets the helper know which processes are Bungee's own, so their windows are never acted on. */
-  setOwnPids(pids: number[]): Promise<boolean> {
-    return this.call<boolean>('setOwnPids', { pids });
+  /**
+   * Lets the helper know which processes are Bungee's own, so their windows are
+   * never acted on, and which are the Playground, which is reported as its own app.
+   */
+  setOwnPids(pids: number[], playground: number[] = []): Promise<boolean> {
+    return this.call<boolean>('setOwnPids', { pids, playground });
   }
 
   /** Closes stdin (the helper then exits by itself), and makes sure it is gone. */

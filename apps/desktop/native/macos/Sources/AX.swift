@@ -349,9 +349,10 @@ final class Walker {
 }
 
 func appJSON(_ app: NSRunningApplication) -> [String: Any] {
-    [
-        "name": app.localizedName ?? app.bundleIdentifier ?? "pid \(app.processIdentifier)",
-        "appId": app.bundleIdentifier ?? "pid:\(app.processIdentifier)",
+    let isPlayground = playgroundPids.contains(app.processIdentifier)
+    return [
+        "name": isPlayground ? PLAYGROUND_NAME : app.localizedName ?? app.bundleIdentifier ?? "pid \(app.processIdentifier)",
+        "appId": isPlayground ? PLAYGROUND_ID : app.bundleIdentifier ?? "pid:\(app.processIdentifier)",
         "pid": Int(app.processIdentifier),
         "frontmost": app.isActive || NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
         "isOwn": ownPids.contains(app.processIdentifier),
@@ -360,15 +361,30 @@ func appJSON(_ app: NSRunningApplication) -> [String: Any] {
 
 func runningApp(_ appId: String) -> NSRunningApplication? {
     if appId.hasPrefix("pid:"), let n = Int32(appId.dropFirst(4)) { return NSRunningApplication(processIdentifier: n) }
+    if appId == PLAYGROUND_ID || appId.caseInsensitiveCompare(PLAYGROUND_NAME) == .orderedSame {
+        return playgroundPids.sorted().lazy.compactMap { NSRunningApplication(processIdentifier: $0) }.first
+    }
     let apps = NSWorkspace.shared.runningApplications
     return apps.first { $0.bundleIdentifier == appId } ?? apps.first { $0.localizedName?.caseInsensitiveCompare(appId) == .orderedSame }
 }
 
+/// The app the person is working in. Bungee's own bar can hold keyboard focus
+/// without being that app, so own processes are skipped: then the frontmost
+/// app, then the owner of the topmost ordinary window on screen.
 func frontApp() -> NSRunningApplication? {
-    if AXIsProcessTrusted(), let el = axEl(AXUIElementCreateSystemWide(), "AXFocusedApplication"), let pid = axPid(el) {
+    let own = ownPids
+    if AXIsProcessTrusted(), let el = axEl(AXUIElementCreateSystemWide(), "AXFocusedApplication"), let pid = axPid(el), !own.contains(pid) {
         return NSRunningApplication(processIdentifier: pid)
     }
-    return NSWorkspace.shared.frontmostApplication
+    if let app = NSWorkspace.shared.frontmostApplication, !own.contains(app.processIdentifier) { return app }
+    if let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] {
+        for w in list where (w[kCGWindowLayer as String] as? NSNumber)?.intValue == 0 {
+            guard let pid = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value, !own.contains(pid),
+                  let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy == .regular else { continue }
+            return app
+        }
+    }
+    return nil
 }
 
 func targetWindow(_ app: AXUIElement, windowId: String?, pid: pid_t) -> AXUIElement? {

@@ -1,0 +1,17 @@
+{
+  "name": "@bungee/desktop",
+  "productName": "Bungee",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Bungee: an open-source desktop agent that can snap back what it did.",
+  "main": "dist/main.js",
+  "dependencies": {
+    "@bungee/core": "0.1.0",
+    "@bungee/driver": "0.1.0"
+  },
+  "devDependencies": {
+    "electron": "45.8.2"
+  }
+}
