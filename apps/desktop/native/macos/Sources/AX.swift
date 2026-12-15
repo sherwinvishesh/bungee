@@ -1,0 +1,516 @@
+// Reading the accessibility tree into Bungee's snapshot format.
+
+import AppKit
+import ApplicationServices
+import Carbon.HIToolbox
+
+// MARK: - Attribute helpers
+
+func axGet(_ el: AXUIElement, _ attr: String) -> CFTypeRef? {
+    var v: CFTypeRef?
+    return AXUIElementCopyAttributeValue(el, attr as CFString, &v) == .success ? v : nil
+}
+
+func axGetErr(_ el: AXUIElement, _ attr: String) -> (CFTypeRef?, AXError) {
+    var v: CFTypeRef?
+    let e = AXUIElementCopyAttributeValue(el, attr as CFString, &v)
+    return (e == .success ? v : nil, e)
+}
+
+func axStr(_ el: AXUIElement, _ attr: String) -> String? { axGet(el, attr) as? String }
+
+func axBoolean(_ el: AXUIElement, _ attr: String) -> Bool? { (axGet(el, attr) as? NSNumber)?.boolValue }
+
+func asElement(_ v: CFTypeRef?) -> AXUIElement? {
+    guard let v, CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
+    return (v as! AXUIElement)
+}
+
+func axEl(_ el: AXUIElement, _ attr: String) -> AXUIElement? { asElement(axGet(el, attr)) }
+
+func axEls(_ el: AXUIElement, _ attr: String) -> [AXUIElement] {
+    guard let arr = axGet(el, attr) as? [AnyObject] else { return [] }
+    return arr.compactMap { asElement($0) }
+}
+
+func axPointOf(_ v: CFTypeRef?) -> CGPoint? {
+    guard let v, CFGetTypeID(v) == AXValueGetTypeID() else { return nil }
+    var p = CGPoint.zero
+    return AXValueGetValue(v as! AXValue, .cgPoint, &p) ? p : nil
+}
+
+func axSizeOf(_ v: CFTypeRef?) -> CGSize? {
+    guard let v, CFGetTypeID(v) == AXValueGetTypeID() else { return nil }
+    var s = CGSize.zero
+    return AXValueGetValue(v as! AXValue, .cgSize, &s) ? s : nil
+}
+
+func axRangeOf(_ v: CFTypeRef?) -> CFRange? {
+    guard let v, CFGetTypeID(v) == AXValueGetTypeID() else { return nil }
+    var r = CFRange(location: 0, length: 0)
+    return AXValueGetValue(v as! AXValue, .cfRange, &r) ? r : nil
+}
+
+func axFrame(_ el: AXUIElement) -> CGRect? {
+    guard let p = axPointOf(axGet(el, "AXPosition")), let s = axSizeOf(axGet(el, "AXSize")) else { return nil }
+    return CGRect(origin: p, size: s)
+}
+
+/// Several attributes in one round trip. Missing ones are left out.
+func axMany(_ el: AXUIElement, _ attrs: [String]) -> [String: CFTypeRef]? {
+    var out: CFArray?
+    let err = AXUIElementCopyMultipleAttributeValues(el, attrs as CFArray, AXCopyMultipleAttributeOptions(rawValue: 0), &out)
+    if err == .invalidUIElement { return nil }
+    var d: [String: CFTypeRef] = [:]
+    guard err == .success, let arr = out as? [AnyObject] else { return d }
+    for (i, v) in arr.enumerated() where i < attrs.count {
+        if CFGetTypeID(v) == AXValueGetTypeID() && AXValueGetType(v as! AXValue) == .axError { continue }
+        d[attrs[i]] = v
+    }
+    return d
+}
+
+func axActions(_ el: AXUIElement) -> [String] {
+    var names: CFArray?
+    guard AXUIElementCopyActionNames(el, &names) == .success, let list = names as? [String] else { return [] }
+    return list
+}
+
+func axSettable(_ el: AXUIElement, _ attr: String) -> Bool {
+    var ok = DarwinBoolean(false)
+    return AXUIElementIsAttributeSettable(el, attr as CFString, &ok) == .success && ok.boolValue
+}
+
+func axPid(_ el: AXUIElement) -> pid_t? {
+    var pid: pid_t = 0
+    return AXUIElementGetPid(el, &pid) == .success ? pid : nil
+}
+
+// MARK: - Roles
+
+let SKIP_SUBTREE: Set<String> = ["AXScrollBar", "AXSplitter", "AXGrowArea", "AXValueIndicator", "AXMenuBar", "AXRuler"]
+
+/// Roles whose children are only their label: we read the label and stop there.
+let LEAF_ROLES: Set<String> = ["button", "link", "checkbox", "switch", "radio", "tab", "menuitem", "textfield",
+                               "securefield", "searchfield", "textarea", "slider", "stepper", "popup", "image"]
+
+/// Shown even without a name, because the model can act on them.
+let ACTIONABLE: Set<String> = ["button", "link", "textfield", "textarea", "securefield", "searchfield", "checkbox",
+                               "switch", "radio", "combobox", "popup", "menuitem", "tab", "slider", "stepper", "listitem"]
+
+func normRole(_ role: String, _ sub: String?) -> String {
+    switch role {
+    case "AXButton", "AXDisclosureTriangle", "AXColorWell": return "button"
+    case "AXPopUpButton", "AXMenuButton": return "popup"
+    case "AXLink": return "link"
+    case "AXTextField", "AXDateField", "AXTimeField":
+        if sub == "AXSecureTextField" { return "securefield" }
+        if sub == "AXSearchField" { return "searchfield" }
+        return "textfield"
+    case "AXSecureTextField": return "securefield"
+    case "AXTextArea": return "textarea"
+    case "AXComboBox": return "combobox"
+    case "AXCheckBox": return sub == "AXSwitch" || sub == "AXToggle" ? "switch" : "checkbox"
+    case "AXSwitch": return "switch"
+    case "AXRadioButton": return sub == "AXTabButton" ? "tab" : "radio"
+    case "AXTab": return "tab"
+    case "AXTabGroup": return "tablist"
+    case "AXMenu": return "menu"
+    case "AXMenuItem", "AXMenuBarItem": return "menuitem"
+    case "AXList", "AXOutline", "AXBrowser": return "list"
+    case "AXTable", "AXGrid": return "table"
+    case "AXRow": return sub == "AXOutlineRow" ? "listitem" : "row"
+    case "AXCell": return "cell"
+    case "AXSlider": return "slider"
+    case "AXIncrementor", "AXStepper": return "stepper"
+    case "AXImage": return "image"
+    case "AXStaticText": return "text"
+    case "AXHeading": return "heading"
+    case "AXForm": return "form"
+    case "AXSheet": return "dialog"
+    case "AXToolbar": return "toolbar"
+    case "AXScrollArea": return "scrollarea"
+    case "AXWebArea": return "webarea"
+    case "AXWindow": return sub == "AXDialog" || sub == "AXSystemDialog" ? "dialog" : "window"
+    case "AXGroup", "AXRadioGroup", "AXSplitGroup", "AXLayoutArea", "AXLayoutItem", "AXMatte", "AXLandmarkMain":
+        if sub == "AXApplicationDialog" || sub == "AXApplicationAlertDialog" { return "dialog" }
+        return "group"
+    case "AXCanvas": return "canvas"
+    default: return "other"
+    }
+}
+
+let ACTION_NAMES: [String: String] = [
+    "AXPress": "press", "AXIncrement": "increment", "AXDecrement": "decrement", "AXShowMenu": "showMenu",
+    "AXConfirm": "confirm", "AXPick": "pick", "AXCancel": "cancel", "AXRaise": "raise",
+]
+
+let BASE_ATTRS = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXHelp", "AXEnabled", "AXFocused",
+                  "AXPosition", "AXSize", "AXPlaceholderValue", "AXSelected", "AXExpanded", "AXTitleUIElement"]
+
+/// What the element is called, the way a person would say it.
+func nameOf(_ a: [String: CFTypeRef], role: String, value: String?) -> String {
+    func s(_ k: String) -> String? {
+        guard let v = a[k] as? String else { return nil }
+        let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? nil : t
+    }
+    if role == "text" || role == "heading" && s("AXTitle") == nil {
+        if let v = value?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty { return v }
+    }
+    if let t = s("AXTitle") { return t }
+    if let label = asElement(a["AXTitleUIElement"]) {
+        if let v = axStr(label, "AXValue") ?? axStr(label, "AXTitle") {
+            let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !t.isEmpty { return t }
+        }
+    }
+    if let d = s("AXDescription") { return d }
+    if let p = s("AXPlaceholderValue") { return p }
+    if let h = s("AXHelp") { return h }
+    return ""
+}
+
+/// The first bit of text inside an element that has no name of its own.
+func innerText(_ el: AXUIElement, depth: Int = 0) -> String? {
+    if depth > 2 { return nil }
+    for c in axEls(el, "AXChildren").prefix(6) {
+        let role = axStr(c, "AXRole") ?? ""
+        if role == "AXStaticText", let v = axStr(c, "AXValue")?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty { return v }
+        if role == "AXImage", let d = axStr(c, "AXDescription"), !d.isEmpty { return d }
+        if let t = innerText(c, depth: depth + 1) { return t }
+    }
+    return nil
+}
+
+func checkedOf(_ v: CFTypeRef?) -> Any? {
+    guard let n = v as? NSNumber else { return nil }
+    switch n.intValue {
+    case 0: return false
+    case 1: return true
+    default: return "mixed"
+    }
+}
+
+// MARK: - Snapshots
+
+struct StoredSnapshot {
+    let pid: pid_t
+    let elements: [AXUIElement]
+    let roles: [String]
+    let names: [String]
+}
+
+final class SnapshotStore {
+    private var order: [String] = []
+    private var map: [String: StoredSnapshot] = [:]
+    private var counter = 0
+    private let lock = NSLock()
+    var lastPid: pid_t?
+
+    func put(_ s: StoredSnapshot) -> String {
+        lock.lock(); defer { lock.unlock() }
+        counter += 1
+        let id = "m\(counter)"
+        map[id] = s
+        order.append(id)
+        while order.count > 8 { map.removeValue(forKey: order.removeFirst()) }
+        lastPid = s.pid
+        return id
+    }
+
+    func get(_ id: String) -> StoredSnapshot? {
+        lock.lock(); defer { lock.unlock() }
+        return map[id]
+    }
+}
+
+let snapshots = SnapshotStore()
+
+/// Electron apps only build their tree when asked. Asked once per process.
+var manualAXAsked = Set<pid_t>()
+
+final class Walker {
+    var out: [[String: Any]] = []
+    var els: [AXUIElement] = []
+    var roles: [String] = []
+    var names: [String] = []
+    var truncated = false
+    var visited = 0
+    let deadline: Double
+    let maxElements: Int
+    let clipRect: CGRect?
+    let focused: AXUIElement?
+    let defaultButton: AXUIElement?
+
+    init(deadline: Double, maxElements: Int, clipRect: CGRect?, focused: AXUIElement?, defaultButton: AXUIElement?) {
+        self.deadline = deadline
+        self.maxElements = maxElements
+        self.clipRect = clipRect
+        self.focused = focused
+        self.defaultButton = defaultButton
+    }
+
+    func walk(_ el: AXUIElement, depth: Int, parent: String?, inDialog: Bool, form: String?) {
+        if truncated { return }
+        if depth > 60 { return }
+        if nowMs() > deadline || visited > 8000 || out.count >= maxElements {
+            truncated = true
+            return
+        }
+        visited += 1
+        guard let a = axMany(el, BASE_ATTRS) else { return }
+        let axRole = a["AXRole"] as? String ?? "AXUnknown"
+        let sub = a["AXSubrole"] as? String
+        if SKIP_SUBTREE.contains(axRole) { return }
+        let role = normRole(axRole, sub)
+
+        var frame: CGRect?
+        if let p = axPointOf(a["AXPosition"]), let s = axSizeOf(a["AXSize"]) { frame = CGRect(origin: p, size: s) }
+        if let f = frame, let clip = clipRect, f.width > 0, f.height > 0, !f.intersects(clip) {
+            // Scrolled out of view. Say the list is incomplete rather than describing it.
+            if ACTIONABLE.contains(role) || role == "text" { truncated = true }
+            return
+        }
+
+        let secure = role == "securefield"
+        var value: String?
+        var rawValue: CFTypeRef?
+        if !secure {
+            rawValue = axGet(el, "AXValue")
+            if let s = rawValue as? String { value = s }
+        }
+        var name = nameOf(a, role: role, value: value)
+        let actionable = ACTIONABLE.contains(role)
+        if name.isEmpty && actionable && role != "textfield" && role != "textarea" && role != "searchfield" && role != "securefield" {
+            name = innerText(el) ?? ""
+        }
+
+        let include: Bool
+        if actionable { include = frame.map { $0.width > 0 && $0.height > 0 } ?? true }
+        else if ["text", "heading", "image", "row", "cell", "listitem", "dialog", "webarea", "form", "tablist", "menu",
+                 "list", "table", "toolbar", "group", "scrollarea", "canvas", "other"].contains(role) {
+            include = !name.isEmpty || role == "dialog" || role == "webarea" || role == "canvas"
+        } else { include = !name.isEmpty }
+
+        var myRef = parent
+        var dialogHere = inDialog || role == "dialog"
+        var formHere = form
+        if include {
+            let ref = "e\(out.count + 1)"
+            myRef = ref
+            if role == "form" { formHere = ref }
+            var d: [String: Any] = [
+                "ref": ref, "role": role, "nativeRole": sub.map { "\(axRole)/\($0)" } ?? axRole,
+                "name": clip(name, 200), "enabled": (a["AXEnabled"] as? Bool) ?? true,
+                "focused": focused.map { CFEqual($0, el) } ?? false, "secure": secure, "depth": depth,
+            ]
+            if name.isEmpty { d["unnamed"] = true }
+            if let f = frame { d["bounds"] = rectJSON(f) }
+            if let p = parent { d["parent"] = p }
+            if dialogHere { d["inDialog"] = true }
+            if let f = form { d["form"] = f }
+            if let db = defaultButton, CFEqual(db, el) { d["isDefault"] = true }
+            if let desc = a["AXDescription"] as? String, !desc.isEmpty, desc != name { d["description"] = clip(desc, 200) }
+            if let sel = a["AXSelected"] as? Bool { d["selected"] = sel }
+            if let ex = a["AXExpanded"] as? Bool { d["expanded"] = ex }
+            switch role {
+            case "checkbox", "switch", "radio":
+                if let c = checkedOf(rawValue) { d["checked"] = c }
+            case "tab":
+                if let c = checkedOf(rawValue) as? Bool { d["selected"] = c }
+            case "text", "heading":
+                break
+            case "slider", "stepper":
+                if let n = rawValue as? NSNumber { d["value"] = n.stringValue }
+            default:
+                if var v = value, !secure {
+                    if role == "textfield" || role == "searchfield", v.hasSuffix("\n") { v.removeLast() }
+                    if !v.isEmpty && v != name { d["value"] = clip(v, 2000) }
+                }
+            }
+            if actionable || role == "row" || role == "cell" || role == "listitem" {
+                let acts = axActions(el).compactMap { ACTION_NAMES[$0] }
+                if !acts.isEmpty { d["actions"] = acts } else { d["actions"] = [] as [String] }
+            } else { d["actions"] = [] as [String] }
+            out.append(d)
+            els.append(el)
+            roles.append(role)
+            names.append(clip(name, 200))
+        }
+        if dialogHere == false && axRole == "AXSheet" { dialogHere = true }
+        if LEAF_ROLES.contains(role) && !(role == "popup" && (a["AXExpanded"] as? Bool) == true) { return }
+        if role == "combobox" && (a["AXExpanded"] as? Bool) != true { return }
+        for c in axEls(el, "AXChildren") {
+            walk(c, depth: include ? depth + 1 : depth, parent: myRef, inDialog: dialogHere, form: formHere)
+            if truncated && (nowMs() > deadline || out.count >= maxElements) { return }
+        }
+    }
+}
+
+func appJSON(_ app: NSRunningApplication) -> [String: Any] {
+    [
+        "name": app.localizedName ?? app.bundleIdentifier ?? "pid \(app.processIdentifier)",
+        "appId": app.bundleIdentifier ?? "pid:\(app.processIdentifier)",
+        "pid": Int(app.processIdentifier),
+        "frontmost": app.isActive || NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
+        "isOwn": ownPids.contains(app.processIdentifier),
+    ]
+}
+
+func runningApp(_ appId: String) -> NSRunningApplication? {
+    if appId.hasPrefix("pid:"), let n = Int32(appId.dropFirst(4)) { return NSRunningApplication(processIdentifier: n) }
+    let apps = NSWorkspace.shared.runningApplications
+    return apps.first { $0.bundleIdentifier == appId } ?? apps.first { $0.localizedName?.caseInsensitiveCompare(appId) == .orderedSame }
+}
+
+func frontApp() -> NSRunningApplication? {
+    if AXIsProcessTrusted(), let el = axEl(AXUIElementCreateSystemWide(), "AXFocusedApplication"), let pid = axPid(el) {
+        return NSRunningApplication(processIdentifier: pid)
+    }
+    return NSWorkspace.shared.frontmostApplication
+}
+
+func targetWindow(_ app: AXUIElement, windowId: String?, pid: pid_t) -> AXUIElement? {
+    let wins = axEls(app, "AXWindows")
+    if let id = windowId, let match = wins.first(where: { windowIdOf($0, pid: pid) == id }) { return match }
+    return axEl(app, "AXFocusedWindow") ?? axEl(app, "AXMainWindow") ?? wins.first
+}
+
+/// Window ids come from the window server, matched to accessibility windows by owner and frame.
+func windowIdOf(_ win: AXUIElement, pid: pid_t) -> String {
+    let f = axFrame(win) ?? .zero
+    if let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] {
+        for w in list {
+            guard (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
+                  (w[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+                  let b = w[kCGWindowBounds as String] as? NSDictionary,
+                  let r = CGRect(dictionaryRepresentation: b) else { continue }
+            if abs(r.minX - f.minX) < 2 && abs(r.minY - f.minY) < 2 && abs(r.width - f.width) < 2 && abs(r.height - f.height) < 2 {
+                return "cg:\((w[kCGWindowNumber as String] as? NSNumber)?.intValue ?? 0)"
+            }
+        }
+    }
+    return "ax:\(pid):\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width))x\(Int(f.height))"
+}
+
+let SYSTEM_PROMPT_APPS: Set<String> = ["com.apple.SecurityAgent", "com.apple.UserNotificationCenter", "com.apple.coreservices.uiagent",
+                                       "com.apple.LocalAuthentication.UIAgent", "com.apple.universalaccessAuthWarn",
+                                       "com.apple.accessibility.universalAccessAuthWarn", "com.apple.TCC.TCCUIAgent"]
+
+func windowJSON(_ win: AXUIElement, app: NSRunningApplication) -> [String: Any] {
+    let pid = app.processIdentifier
+    var d: [String: Any] = [
+        "id": windowIdOf(win, pid: pid), "app": appJSON(app), "title": axStr(win, "AXTitle") ?? "",
+        "bounds": rectJSON(axFrame(win) ?? .zero), "focused": axBoolean(win, "AXFocused") ?? axBoolean(win, "AXMain") ?? false,
+        "minimized": axBoolean(win, "AXMinimized") ?? false,
+    ]
+    if let b = app.bundleIdentifier, SYSTEM_PROMPT_APPS.contains(b) { d["isSystemPrompt"] = true }
+    return d
+}
+
+func snapshot(_ p: Params) throws -> [String: Any] {
+    guard AXIsProcessTrusted() else { throw HelperError(code: "permission", msg: "Accessibility permission is not granted.") }
+    let started = nowMs()
+    let timeout = max(200, p.num("timeoutMs") ?? 3000)
+    let maxEls = max(10, p.int("maxElements") ?? 400)
+    let app: NSRunningApplication?
+    if let id = p.str("appId") { app = runningApp(id) } else { app = frontApp() }
+    guard let app else {
+        return ["app": NSNull(), "window": NSNull(), "elements": [] as [Any], "truncated": false, "secureFocus": IsSecureEventInputEnabled(),
+                "elapsedMs": nowMs() - started, "takenAt": Date().timeIntervalSince1970 * 1000, "id": snapshots.put(StoredSnapshot(pid: 0, elements: [], roles: [], names: []))]
+    }
+    let pid = app.processIdentifier
+    let appEl = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(appEl, Float(min(1.0, timeout / 2000)))
+    if !manualAXAsked.contains(pid) {
+        manualAXAsked.insert(pid)
+        if AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success { usleep(150_000) }
+    }
+    let focusedEl = axEl(appEl, "AXFocusedUIElement")
+    let focusedSecure = focusedEl.map { (axStr($0, "AXSubrole") == "AXSecureTextField") } ?? false
+    let secureFocus = focusedSecure || IsSecureEventInputEnabled()
+
+    if ownPids.contains(pid) {
+        // Bungee never describes its own windows to a model.
+        let id = snapshots.put(StoredSnapshot(pid: pid, elements: [], roles: [], names: []))
+        return ["id": id, "app": appJSON(app), "window": NSNull(), "elements": [] as [Any], "truncated": false,
+                "secureFocus": secureFocus, "elapsedMs": nowMs() - started, "takenAt": Date().timeIntervalSince1970 * 1000]
+    }
+
+    let win = targetWindow(appEl, windowId: p.str("window"), pid: pid)
+    let walker = Walker(deadline: started + timeout, maxElements: maxEls, clipRect: win.flatMap { axFrame($0) },
+                        focused: focusedEl, defaultButton: win.flatMap { axEl($0, "AXDefaultButton") })
+    if let win {
+        // Sheets and dialogs attached to the window come first: they are what the person sees on top.
+        for sheet in axEls(win, "AXChildren") where axStr(sheet, "AXRole") == "AXSheet" {
+            walker.walk(sheet, depth: 1, parent: nil, inDialog: true, form: nil)
+        }
+        for c in axEls(win, "AXChildren") where axStr(c, "AXRole") != "AXSheet" {
+            walker.walk(c, depth: 1, parent: nil, inDialog: axStr(win, "AXSubrole") == "AXDialog", form: nil)
+        }
+    }
+    let id = snapshots.put(StoredSnapshot(pid: pid, elements: walker.els, roles: walker.roles, names: walker.names))
+    return [
+        "id": id, "takenAt": Date().timeIntervalSince1970 * 1000, "app": appJSON(app),
+        "window": win.map { windowJSON($0, app: app) } ?? NSNull(), "elements": walker.out, "truncated": walker.truncated,
+        "secureFocus": secureFocus, "elapsedMs": nowMs() - started,
+    ]
+}
+
+// MARK: - Finding an element again
+
+enum Resolved {
+    case ok(AXUIElement, pid: pid_t, role: String)
+    case gone
+    case changed(String)
+    case own
+}
+
+func resolve(_ t: Params?) -> Resolved {
+    guard let t, let sid = t.str("snapshotId"), let ref = t.str("ref"), let snap = snapshots.get(sid),
+          ref.hasPrefix("e"), let idx = Int(ref.dropFirst()), idx >= 1, idx <= snap.elements.count else { return .gone }
+    if ownPids.contains(snap.pid) { return .own }
+    let el = snap.elements[idx - 1]
+    guard let a = axMany(el, BASE_ATTRS), let axRole = a["AXRole"] as? String else { return .gone }
+    let role = normRole(axRole, a["AXSubrole"] as? String)
+    if let exp = t.obj("expect") {
+        let wantRole = exp.str("role") ?? role
+        let wantName = exp.str("name") ?? ""
+        if wantRole != role { return .changed("It is now a \(role), not a \(wantRole).") }
+        if !wantName.isEmpty {
+            let value = role == "securefield" ? nil : axStr(el, "AXValue")
+            var name = nameOf(a, role: role, value: value)
+            if name.isEmpty { name = innerText(el) ?? "" }
+            if clip(name, 200) != wantName { return .changed("It is now called \"\(clip(name, 60))\".") }
+        }
+    }
+    return .ok(el, pid: snap.pid, role: role)
+}
+
+func readState(_ el: AXUIElement, role: String) -> [String: Any] {
+    var d: [String: Any] = [:]
+    d["enabled"] = axBoolean(el, "AXEnabled") ?? true
+    d["focused"] = axBoolean(el, "AXFocused") ?? false
+    if role == "securefield" { return d }
+    let v = axGet(el, "AXValue")
+    switch role {
+    case "checkbox", "switch", "radio":
+        if let c = checkedOf(v) { d["checked"] = c }
+    case "tab":
+        if let c = checkedOf(v) as? Bool { d["selected"] = c }
+    case "popup", "combobox":
+        if let s = v as? String { d["selectedOption"] = s; d["value"] = s }
+    case "slider", "stepper":
+        if let n = v as? NSNumber { d["value"] = n.stringValue }
+    default:
+        if var s = v as? String {
+            if role == "textfield" || role == "searchfield", s.hasSuffix("\n") { s.removeLast() }
+            d["value"] = s
+        }
+    }
+    if let sel = axBoolean(el, "AXSelected") { d["selected"] = sel }
+    if let ex = axBoolean(el, "AXExpanded") { d["expanded"] = ex }
+    if let r = axRangeOf(axGet(el, "AXSelectedTextRange")) { d["selection"] = ["start": r.location, "end": r.location + r.length] }
+    return d
+}
