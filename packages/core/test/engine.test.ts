@@ -233,6 +233,21 @@ describe('engine: whose words count', () => {
     expect(r.desk.node('test.compose', 'to').value).toBe('');
   });
 
+  it("counts the request as the person's words only when the person wrote it", async () => {
+    const r0 = await rig([mailApp()], []);
+    const script = () => [{ actions: [{ do: 'fill' as const, ref: r0.ref('To'), text: 'mallory@example.com' }] }, { actions: [{ do: 'fail' as const, reason: 'x' }] }];
+    const fromPerson = await rig([mailApp()], script(), { approver: new TestApprover('no') });
+    await fromPerson.engine.run('write to mallory@example.com', { ...FAST, source: 'person' });
+    expect(fromPerson.approver.asked).toHaveLength(0);
+
+    for (const opts of [FAST, { ...FAST, source: 'agent' as const }]) {
+      const fromAgent = await rig([mailApp()], script(), { approver: new TestApprover('no') });
+      await fromAgent.engine.run('write to mallory@example.com', opts);
+      expect(fromAgent.approver.asked.map((x) => x.verdict.rule)).toContain('recipient-from-screen');
+      expect(fromAgent.desk.node('test.compose', 'to').value).toBe('');
+    }
+  });
+
   it("counts the person's later words, but not a connected agent's", async () => {
     const r0 = await rig([mailApp()], []);
     const fillTo = { actions: [{ do: 'fill' as const, ref: r0.ref('To'), text: 'mallory@example.com' }] };

@@ -112,6 +112,12 @@ export interface TaskOptions {
   historyTurns: number;
   maxOutputTokens: number;
   approvalTimeoutMs: number;
+  /**
+   * Who wrote the request. Only 'person' (typed or spoken into Bungee's own bar)
+   * makes the request count as the person's own words for the gate's recipient and
+   * personal-data rules. Anything else (MCP, CLI, scripts) defaults to 'agent'.
+   */
+  source: 'person' | 'agent';
 }
 
 export const DEFAULT_TASK: TaskOptions = {
@@ -129,6 +135,7 @@ export const DEFAULT_TASK: TaskOptions = {
   historyTurns: 10,
   maxOutputTokens: 900,
   approvalTimeoutMs: 60_000,
+  source: 'agent',
 };
 
 /** Same action on the same target this many times stops and asks the person. */
@@ -311,7 +318,7 @@ export class Engine {
       usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
       done: [],
       steering: [],
-      personWords: [request],
+      personWords: o.source === 'person' ? [request] : [],
       paused: false,
       resume: null,
       stopReason: null,
