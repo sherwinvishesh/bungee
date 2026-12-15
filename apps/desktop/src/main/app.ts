@@ -1,0 +1,511 @@
+// Bungee's main process: windows, the menu-bar icon, the shortcut, the local
+// control channel and the lifecycle. It never calls the OS automation layer or a
+// model itself; the engine's utility process does that.
+
+import { spawn, type ChildProcess } from 'node:child_process';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { app, globalShortcut, ipcMain, Menu, nativeImage, Tray, type IpcMainEvent } from 'electron';
+import {
+  controlEndpoint,
+  ControlServer,
+  ensurePrivateDir,
+  tokenPath,
+  writeToken,
+  type ApprovalRequest,
+  type ControlHandler,
+  type EngineEvent,
+  type TaskStatus,
+} from '@bungee/core';
+import type { PermissionState, PermissionStatus } from '@bungee/driver';
+import type { EngineConfig, SubmitOptions, SubmitOutcome } from '../shared/engine-protocol';
+import { APPROVE, BAR, type ApprovalView, type BarView, type PermissionView } from '../shared/ipc';
+import { EngineHost } from './engine-host';
+import { appName, asset, dataDir, helperPath, playgroundDataDir } from './paths';
+import { prettyShortcut, SettingsStore } from './settings';
+import * as check from './validate';
+import { ApprovalWindow, Bar, hardenSessions, Overlays } from './windows';
+
+type From = NonNullable<BarView['from']>;
+
+const APPROVAL_ARM_MS = 700;
+const APPROVAL_TIMEOUT_MS = 60_000;
+/** Longer than the engine's own ten-minute cap, so the engine always answers first. */
+const TASK_CALL_MS = 11 * 60_000;
+
+let bar: Bar;
+let overlays: Overlays;
+let tray: Tray | null = null;
+let engine: EngineHost;
+let control: ControlServer | null = null;
+let settings: SettingsStore;
+let view: BarView;
+let pendingFrom: From | null = null;
+const approvals = new Map<string, ApprovalWindow>();
+let playground: ChildProcess | null = null;
+let shortcutAt = 0;
+let lastBarMs: number | null = null;
+let cleaned = false;
+
+const STATE_WORDS: Record<string, string> = {
+  idle: 'Ready',
+  looking: 'Looking at the screen',
+  thinking: 'Working out the next step',
+  acting: 'Doing it',
+  asking: 'Waiting for your answer',
+  paused: 'Paused',
+};
+
+const END_WORDS: Record<TaskStatus, { status: string; tone: BarView['tone'] }> = {
+  done: { status: 'Done', tone: 'good' },
+  'done-unconfirmed': { status: 'Finished, but I could not confirm it', tone: 'warn' },
+  failed: { status: 'Could not finish', tone: 'bad' },
+  stopped: { status: 'Stopped', tone: 'neutral' },
+  paused: { status: 'Paused', tone: 'warn' },
+  'needs-person': { status: 'Needs you', tone: 'warn' },
+  limit: { status: 'Stopped at a limit', tone: 'warn' },
+  previewed: { status: 'Preview ready', tone: 'neutral' },
+};
+
+export function startApp(): void {
+  app.setName(appName);
+  app.setPath('userData', dataDir());
+  if (!app.requestSingleInstanceLock()) {
+    // Another Bungee is running; it shows its bar when it hears about this launch.
+    app.quit();
+    return;
+  }
+  app.enableSandbox();
+  app.on('second-instance', () => void showBar(true));
+  // Bungee lives in the menu bar, so closing its windows never quits it.
+  app.on('window-all-closed', () => undefined);
+  app.on('before-quit', (e) => {
+    if (cleaned) return;
+    e.preventDefault();
+    void cleanUp().finally(() => {
+      cleaned = true;
+      app.quit();
+    });
+  });
+  void app.whenReady().then(ready, (e: unknown) => {
+    console.error(e);
+    app.exit(1);
+  });
+}
+
+async function ready(): Promise<void> {
+  ensurePrivateDir(dataDir());
+  hardenSessions();
+  if (process.platform === 'darwin') app.dock?.hide();
+  settings = new SettingsStore(dataDir());
+  const s = settings.get();
+  view = { busy: false, status: 'Ready', step: '', message: '', tone: 'neutral', mode: s.mode, from: null, permissions: null, shortcut: s.shortcut, shortcutProblem: null };
+  bar = new Bar();
+  overlays = new Overlays();
+  registerIpc();
+  makeTray();
+  registerShortcut(s.shortcut);
+  engine = new EngineHost(engineConfig, { onEvent, onApproval, onApprovalClosed, onProblem });
+  await startControl();
+  try {
+    const r = await engine.start();
+    if (r.helper) setPermissions(r.helper.permissions);
+  } catch (e) {
+    onProblem((e as Error).message);
+  }
+  // On first start, or when something is missing, show the bar so the person can see why.
+  if (process.argv.includes('--show-bar') || !view.permissions || view.permissions.accessibility !== 'granted' || view.shortcutProblem) void showBar(false);
+}
+
+function engineConfig(): EngineConfig {
+  return {
+    helperPath: helperPath(),
+    dataDir: dataDir(),
+    ownPids: [process.pid],
+    os: process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'win' : 'linux',
+    homeDir: homedir(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The bar's view
+
+function setView(patch: Partial<BarView>): void {
+  const wasBusy = view.busy;
+  view = { ...view, ...patch };
+  bar.update(view);
+  if (wasBusy !== view.busy) updateTray();
+}
+
+function permissionWord(s: PermissionState): PermissionView['accessibility'] {
+  if (s === 'granted' || s === 'not-needed') return 'granted';
+  if (s === 'denied' || s === 'not-determined') return 'denied';
+  return 'unknown';
+}
+
+function setPermissions(p: PermissionStatus): void {
+  setView({ permissions: { accessibility: permissionWord(p.accessibility), screenRecording: permissionWord(p.screenRecording) } });
+}
+
+async function refreshPermissions(): Promise<void> {
+  try {
+    setPermissions(await engine.call<PermissionStatus>('permissions', {}, 5000));
+  } catch {
+    // The engine reports its own problems.
+  }
+}
+
+async function showBar(focus: boolean): Promise<void> {
+  await bar.show(focus);
+  if (focus && !view.busy) void refreshPermissions();
+}
+
+function sentence(s: string): string {
+  const t = s.trim();
+  return t ? t[0]!.toUpperCase() + t.slice(1) : t;
+}
+
+// ---------------------------------------------------------------------------
+// Engine events
+
+function onEvent(e: EngineEvent): void {
+  control?.broadcast({ ev: 'engine', e });
+  switch (e.type) {
+    case 'task-start':
+      setView({ busy: true, status: 'Starting', step: e.request, message: '', tone: 'neutral', mode: e.mode, from: pendingFrom ?? 'bar' });
+      void bar.show(false);
+      return;
+    case 'state':
+      setView({ status: STATE_WORDS[e.state] ?? e.state });
+      return;
+    case 'acting':
+      setView({ step: sentence(e.described) });
+      overlays.mark({ rect: e.target?.bounds ?? null, point: e.point ?? null, label: sentence(e.described), kind: 'about-to-act', ghostPointer: view.mode === 'background' });
+      return;
+    case 'step':
+      if (e.status === 'previewed') {
+        setView({ step: `Would ${e.described}` });
+        overlays.mark({ rect: e.target?.bounds ?? null, point: e.point ?? null, label: `Would ${e.described}`, kind: 'preview', ghostPointer: false });
+      } else if (e.status === 'refused' || e.status === 'declined' || e.status === 'failed') {
+        setView({ step: `${sentence(e.described)}: ${e.reason ?? e.status}` });
+      } else {
+        setView({ step: sentence(e.described) });
+      }
+      return;
+    case 'note':
+      setView({ message: e.text });
+      return;
+    case 'task-end': {
+      const w = END_WORDS[e.result.status];
+      setView({ busy: false, status: w.status, tone: w.tone, message: e.result.summary });
+      pendingFrom = null;
+      overlays.clear(view.mode === 'preview' ? 4000 : 900);
+      return;
+    }
+    default:
+      return;
+  }
+}
+
+function onProblem(text: string): void {
+  setView({ message: text, tone: 'bad', busy: false });
+  overlays.clear();
+  for (const w of approvals.values()) w.close();
+  approvals.clear();
+  void bar.show(false);
+}
+
+async function submit(text: string, from: From, o: { preview?: boolean; app?: string } = {}): Promise<SubmitOutcome> {
+  const s = settings.get();
+  if (!view.busy) pendingFrom = from;
+  const options: SubmitOptions = {
+    // Only words typed into Bungee's own bar are the person's own words.
+    source: from === 'bar' ? 'person' : 'agent',
+    mode: o.preview ? 'preview' : s.mode,
+    level: s.level,
+    ...(o.app ? { app: o.app } : {}),
+  };
+  const out = await engine.call<SubmitOutcome>('submit', { text, options }, TASK_CALL_MS);
+  if (out.kind === 'refused') setView({ message: out.message, tone: 'warn' });
+  else if (out.kind === 'steered') setView({ step: 'Got it. Changing course.' });
+  return out;
+}
+
+async function stopAll(): Promise<void> {
+  await engine.stopTask('person');
+  overlays.clear();
+}
+
+// ---------------------------------------------------------------------------
+// Approvals: only the person's own click or key in Bungee's own window counts.
+
+function roleWords(role: string): string {
+  return role.replace(/^AX/, '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+}
+
+function onApproval(id: string, r: ApprovalRequest): void {
+  const v: ApprovalView = {
+    id,
+    action: sentence(r.described),
+    app: r.app,
+    target: r.target ? `${r.target.name || 'An unnamed control'} (${roleWords(r.target.role)})` : null,
+    why: r.verdict.why,
+    armMs: APPROVAL_ARM_MS,
+    timeoutMs: APPROVAL_TIMEOUT_MS,
+  };
+  const w = new ApprovalWindow(v, r.target?.bounds ?? null);
+  approvals.set(id, w);
+  // Closing the prompt any other way is a no.
+  w.win.on('closed', () => {
+    if (approvals.get(id) !== w) return;
+    approvals.delete(id);
+    engine.answer(id, 'no');
+  });
+}
+
+function onApprovalClosed(id: string): void {
+  const w = approvals.get(id);
+  approvals.delete(id);
+  w?.close();
+}
+
+function onAnswer(e: IpcMainEvent, raw: unknown): void {
+  const m = check.answer(raw);
+  if (!m) return;
+  const w = approvals.get(m.id);
+  if (!w || w.win.isDestroyed()) return;
+  const fromWindow = e.sender === w.win.webContents && e.senderFrame === w.win.webContents.mainFrame;
+  if (!fromWindow) return;
+  if (m.answer === 'yes' && !check.yesCounts({ fromWindow, trusted: m.trusted, sinceShownMs: Date.now() - w.shownAt, armMs: w.view.armMs, focused: w.win.isFocused() })) return;
+  approvals.delete(m.id);
+  engine.answer(m.id, m.answer);
+  w.close();
+}
+
+// ---------------------------------------------------------------------------
+// Window messages
+
+function registerIpc(): void {
+  const fromBar = (e: IpcMainEvent) => e.sender === bar.win.webContents && e.senderFrame === bar.win.webContents.mainFrame;
+  ipcMain.on(BAR.submit, (e, raw: unknown) => {
+    const t = check.text(raw);
+    if (!fromBar(e) || !t) return;
+    submit(t, 'bar').catch((err: unknown) => setView({ message: (err as Error).message, tone: 'bad', busy: false }));
+  });
+  ipcMain.on(BAR.stop, (e) => {
+    if (fromBar(e)) void stopAll();
+  });
+  ipcMain.on(BAR.hide, (e) => {
+    if (!fromBar(e)) return;
+    bar.hide();
+    if (!view.busy) setView({ message: '', step: '', status: 'Ready', tone: 'neutral' });
+  });
+  ipcMain.on(BAR.resize, (e, raw: unknown) => {
+    const h = check.height(raw);
+    if (fromBar(e) && h !== null) bar.resize(h);
+  });
+  ipcMain.on(BAR.setMode, (e, raw: unknown) => {
+    const m = check.mode(raw);
+    if (!fromBar(e) || !m) return;
+    settings.update({ mode: m });
+    setView({ mode: m });
+  });
+  ipcMain.on(BAR.openSettings, (e, raw: unknown) => {
+    const p = check.pane(raw);
+    if (fromBar(e) && p) void engine.call('open-settings', { pane: p }).catch(() => undefined);
+  });
+  ipcMain.on(BAR.painted, (e) => {
+    if (!fromBar(e) || !shortcutAt) return;
+    lastBarMs = Date.now() - shortcutAt;
+    shortcutAt = 0;
+  });
+  ipcMain.on(APPROVE.answer, onAnswer);
+}
+
+// ---------------------------------------------------------------------------
+// Shortcut and menu-bar icon
+
+function registerShortcut(acc: string): void {
+  globalShortcut.unregisterAll();
+  let ok: boolean;
+  try {
+    ok = globalShortcut.register(acc, onShortcut);
+  } catch {
+    ok = false;
+  }
+  setView({
+    shortcut: prettyShortcut(acc),
+    shortcutProblem: ok ? null : `Bungee couldn't use ${prettyShortcut(acc)} because another app already uses it. You can open Bungee from its menu bar icon.`,
+  });
+}
+
+function onShortcut(): void {
+  if (bar.visible && bar.win.isFocused()) {
+    if (!view.busy) bar.hide();
+    return;
+  }
+  shortcutAt = Date.now();
+  void showBar(true);
+}
+
+function makeTray(): void {
+  const img = nativeImage.createFromPath(asset('trayTemplate.png'));
+  img.setTemplateImage(true);
+  tray = new Tray(img);
+  tray.setToolTip(appName);
+  updateTray();
+}
+
+function updateTray(): void {
+  if (!tray) return;
+  const pane = (p: string) => () => void engine.call('open-settings', { pane: p }).catch(() => undefined);
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: view.busy ? `Working: ${view.status}` : `${appName} is ready`, enabled: false },
+      { type: 'separator' },
+      { label: 'Show Bungee', accelerator: settings.get().shortcut, registerAccelerator: false, click: () => void showBar(true) },
+      { label: 'Stop', enabled: view.busy, click: () => void stopAll() },
+      { label: 'Snap back (coming in a later build)', enabled: false },
+      { type: 'separator' },
+      { label: 'Open the Playground', click: () => void launchPlayground() },
+      {
+        label: 'Permissions',
+        submenu: [
+          { label: 'Accessibility…', click: pane('accessibility') },
+          { label: 'Screen Recording…', click: pane('screenRecording') },
+        ],
+      },
+      { type: 'separator' },
+      { label: `Quit ${appName}`, click: () => app.quit() },
+    ]),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The Playground: Bungee's own binary with a flag, as a separate process.
+
+function launchPlayground(scene?: string): { pid: number; stateLog: string } {
+  const stateLog = join(playgroundDataDir(), 'state.jsonl');
+  if (playground?.pid && playground.exitCode === null && playground.signalCode === null) return { pid: playground.pid, stateLog };
+  const args = [...(process.defaultApp && process.argv[1] ? [process.argv[1]] : []), '--playground', `--state-log=${stateLog}`, ...(scene ? [`--scene=${scene}`] : [])];
+  const env = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const child = spawn(process.execPath, args, { stdio: 'ignore', env });
+  playground = child;
+  child.once('exit', () => {
+    if (playground === child) playground = null;
+    void tellOwnPids();
+  });
+  void tellOwnPids();
+  return { pid: child.pid ?? -1, stateLog };
+}
+
+function closePlayground(): void {
+  if (playground && playground.exitCode === null) playground.kill();
+  playground = null;
+}
+
+async function tellOwnPids(): Promise<void> {
+  if (!engine.ready) return;
+  await engine.call('set-own-pids', { pids: [process.pid], playground: playground?.pid ? [playground.pid] : [] }).catch(() => undefined);
+}
+
+// ---------------------------------------------------------------------------
+// The local control channel, for the CLI, the MCP server and tests. It can never approve.
+
+const handlers: Record<string, ControlHandler> = {
+  status: () => ({
+    app: appName,
+    version: app.getVersion(),
+    pid: process.pid,
+    engine: engine.pid,
+    busy: view.busy,
+    state: view.status,
+    helper: engine.ready?.helper ?? null,
+    problem: engine.ready?.problem ?? null,
+    bar: { visible: bar.visible, lastShowMs: lastBarMs },
+    shortcut: { keys: view.shortcut, problem: view.shortcutProblem },
+    playground: playground?.pid ?? null,
+    mode: settings.get().mode,
+    level: settings.get().level,
+  }),
+  run: async (p, ctx) => {
+    const t = check.text(p);
+    if (!t) throw new Error('Say what Bungee should do.');
+    return submit(t, ctx.client === 'mcp' ? 'connected agent' : 'command line', {
+      preview: p.preview === true,
+      ...(typeof p.app === 'string' && p.app ? { app: p.app } : {}),
+    });
+  },
+  stop: async () => {
+    await stopAll();
+    return true;
+  },
+  steer: (p) => {
+    const t = check.text(p);
+    if (!t) throw new Error('Say how to change course.');
+    return engine.call('steer', { text: t, from: 'agent' });
+  },
+  subscribe: (_p, ctx) => {
+    ctx.subscribe();
+    return true;
+  },
+  look: (p) => engine.call('look', { ...(typeof p.app === 'string' ? { app: p.app } : {}), elements: p.elements === true }, 10_000),
+  permissions: () => engine.call('permissions', {}, 5000),
+  mode: (p) => {
+    const m = check.mode(p);
+    if (m) {
+      settings.update({ mode: m });
+      setView({ mode: m });
+    }
+    return settings.get().mode;
+  },
+  playground: (p) => launchPlayground(typeof p.scene === 'string' ? p.scene : undefined),
+  'playground-close': () => {
+    closePlayground();
+    return true;
+  },
+  'show-bar': async () => {
+    shortcutAt = Date.now();
+    await showBar(true);
+    return true;
+  },
+  'hide-bar': () => {
+    bar.hide();
+    return true;
+  },
+  'read-field': (p) => {
+    if (typeof p.snapshotId !== 'string' || typeof p.ref !== 'string') throw new Error('read-field needs a snapshotId and a ref from bungee look.');
+    return engine.call('read-field', { target: { snapshotId: p.snapshotId, ref: p.ref } });
+  },
+  quit: () => {
+    setTimeout(() => app.quit(), 50);
+    return true;
+  },
+};
+
+async function startControl(): Promise<void> {
+  const dir = dataDir();
+  const token = writeToken(tokenPath(dir));
+  const server = new ControlServer({ endpoint: controlEndpoint(dir), token, handlers });
+  try {
+    await server.listen();
+    control = server;
+  } catch (e) {
+    setView({ message: `The command line can't reach Bungee: ${(e as Error).message}`, tone: 'warn' });
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+async function cleanUp(): Promise<void> {
+  globalShortcut.unregisterAll();
+  for (const w of approvals.values()) w.close();
+  approvals.clear();
+  closePlayground();
+  await control?.close().catch(() => undefined);
+  await engine?.shutdown().catch(() => undefined);
+  overlays?.destroy();
+  tray?.destroy();
+  tray = null;
+}

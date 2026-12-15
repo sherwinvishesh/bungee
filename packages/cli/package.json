@@ -1,0 +1,17 @@
+{
+  "name": "@bungee/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "The bungee command: talk to a running Bungee from a terminal.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "bungee": "dist/bungee.cjs"
+  },
+  "dependencies": {
+    "@bungee/core": "0.1.0"
+  }
+}

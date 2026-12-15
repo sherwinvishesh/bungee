@@ -4,7 +4,7 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['references/**', 'sandbox/**', '**/dist/**', '**/out/**', '**/release/**', 'node_modules/**', '**/*.d.ts'],
+    ignores: ['references/**', 'sandbox/**', 'build/**', '**/dist/**', '**/out/**', '**/release/**', 'node_modules/**', '**/*.d.ts'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

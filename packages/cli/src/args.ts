@@ -1,0 +1,155 @@
+// Parsing the bungee command line. Pure, so it is easy to test.
+
+export type Command =
+  | { cmd: 'run'; task: string; preview: boolean; app: string | null }
+  | { cmd: 'stop' | 'status' | 'permissions' | 'show' | 'hide' | 'quit' | 'help' | 'version' | 'playground-close' }
+  | { cmd: 'look'; app: string | null; elements: boolean }
+  | { cmd: 'playground'; scene: string | null }
+  | { cmd: 'mode'; mode: 'preview' | 'background' | 'drive' | null };
+
+export interface Parsed {
+  command: Command;
+  json: boolean;
+  dev: boolean;
+  quiet: boolean;
+  timeoutMs: number | null;
+}
+
+export class UsageError extends Error {}
+
+export const EXIT = {
+  ok: 0,
+  failed: 1,
+  usage: 2,
+  notRunning: 3,
+  stopped: 4,
+  needsPerson: 5,
+} as const;
+
+export const HELP = `bungee: talk to Bungee from a terminal
+
+Usage:
+  bungee run <what to do>      Ask Bungee to do something and wait for the result
+      --preview                  Only show what it would do
+      --app <name>               Work in this app
+  bungee stop                  Stop the current task
+  bungee status                Show what Bungee is doing
+  bungee look [--app <name>]   Describe what Bungee can see in the front app
+  bungee permissions           Show which permissions Bungee has
+  bungee playground [--scene <name>]   Open the practice app
+  bungee playground close      Close it
+  bungee mode [preview|background|drive]   Show or change how Bungee acts
+  bungee show | hide           Show or hide the bar
+  bungee quit                  Quit Bungee
+
+Options:
+  --json        Print the answer as JSON
+  --quiet       Print only the result
+  --dev         Talk to the development build (Bungee Dev)
+  --timeout <seconds>
+  -h, --help    Show this help
+  --version
+
+Exit codes:
+  0  done   1  could not finish   2  wrong usage   3  Bungee is not running
+  4  stopped or refused   5  needs you (a question, a limit, or a result it could not confirm)
+
+Approvals are never given from here. Bungee asks you in its own window.
+`;
+
+export function parseArgs(argv: string[]): Parsed {
+  const flags = { json: false, dev: false, quiet: false, preview: false, elements: false };
+  let app: string | null = null;
+  let scene: string | null = null;
+  let timeoutMs: number | null = null;
+  const words: string[] = [];
+  let help = false;
+  let version = false;
+
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    const value = (): string => {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith('--')) throw new UsageError(`${a} needs a value.`);
+      return v;
+    };
+    if (a === '--') {
+      words.push(...argv.slice(i + 1));
+      break;
+    }
+    if (a === '-h' || a === '--help') help = true;
+    else if (a === '--version' || a === '-v') version = true;
+    else if (a === '--json') flags.json = true;
+    else if (a === '--dev') flags.dev = true;
+    else if (a === '--quiet' || a === '-q') flags.quiet = true;
+    else if (a === '--preview') flags.preview = true;
+    else if (a === '--elements') flags.elements = true;
+    else if (a === '--app') app = value();
+    else if (a === '--scene') scene = value();
+    else if (a === '--timeout') {
+      const n = Number(value());
+      if (!Number.isFinite(n) || n <= 0) throw new UsageError('--timeout takes a number of seconds.');
+      timeoutMs = Math.round(n * 1000);
+    } else if (a.startsWith('-') && a.length > 1) throw new UsageError(`Unknown option ${a}. Try bungee --help.`);
+    else words.push(a);
+  }
+
+  const base = { json: flags.json, dev: flags.dev, quiet: flags.quiet, timeoutMs };
+  if (version) return { ...base, command: { cmd: 'version' } };
+  const [verb, ...rest] = words;
+  if (help || verb === undefined || verb === 'help') return { ...base, command: { cmd: 'help' } };
+
+  const noArgs = (cmd: 'stop' | 'status' | 'permissions' | 'show' | 'hide' | 'quit'): Parsed => {
+    if (rest.length) throw new UsageError(`bungee ${verb} takes no words after it.`);
+    return { ...base, command: { cmd } };
+  };
+
+  switch (verb) {
+    case 'run': {
+      const task = rest.join(' ').trim();
+      if (!task) throw new UsageError('Say what Bungee should do, for example: bungee run "open Calculator"');
+      return { ...base, command: { cmd: 'run', task, preview: flags.preview, app } };
+    }
+    case 'stop':
+    case 'status':
+    case 'permissions':
+    case 'show':
+    case 'hide':
+    case 'quit':
+      return noArgs(verb);
+    case 'look':
+      if (rest.length) throw new UsageError('bungee look takes no words after it. Use --app <name>.');
+      return { ...base, command: { cmd: 'look', app, elements: flags.elements } };
+    case 'playground':
+      if (rest.length === 1 && rest[0] === 'close') return { ...base, command: { cmd: 'playground-close' } };
+      if (rest.length) throw new UsageError('Use bungee playground [--scene <name>] or bungee playground close.');
+      return { ...base, command: { cmd: 'playground', scene } };
+    case 'mode': {
+      if (rest.length > 1) throw new UsageError('Use bungee mode [preview|background|drive].');
+      const m = rest[0];
+      if (m === undefined) return { ...base, command: { cmd: 'mode', mode: null } };
+      if (m !== 'preview' && m !== 'background' && m !== 'drive') throw new UsageError(`${m} is not a mode. Use preview, background or drive.`);
+      return { ...base, command: { cmd: 'mode', mode: m } };
+    }
+    default:
+      throw new UsageError(`Unknown command ${verb}. Try bungee --help.`);
+  }
+}
+
+/** Exit code for a finished task's status. */
+export function exitForStatus(status: string): number {
+  switch (status) {
+    case 'done':
+    case 'previewed':
+      return EXIT.ok;
+    case 'stopped':
+      return EXIT.stopped;
+    case 'needs-person':
+    case 'paused':
+    case 'limit':
+    case 'done-unconfirmed':
+      return EXIT.needsPerson;
+    default:
+      return EXIT.failed;
+  }
+}

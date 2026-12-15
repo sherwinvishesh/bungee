@@ -79,6 +79,8 @@ export type EngineEvent =
       target?: { name: string; role: string; bounds?: SnapshotElement['bounds'] } | null;
       point?: { x: number; y: number };
     }
+  /** Just before an action reaches the desktop, so the overlay can show where. */
+  | { type: 'acting'; task: string; described: string; target: { name: string; role: string; bounds?: SnapshotElement['bounds'] } | null; point?: { x: number; y: number } }
   | { type: 'note'; task: string; text: string }
   | { type: 'model-text'; task: string; delta: string }
   | { type: 'usage'; task: string; usage: Usage; total: Usage }
@@ -604,6 +606,7 @@ export class Engine {
     if ('problem' in driverAction) {
       receipt = { ok: false, delivered: 'none', reason: 'target-gone', detail: driverAction.problem, elapsedMs: 0 };
     } else {
+      this.emit({ type: 'acting', task: r.task, described, target: targetInfo, ...(res.point ? { point: res.point } : {}) });
       receipt = await this.d.driver.act(driverAction, { mode: r.o.mode === 'drive' ? 'drive' : 'background', timeoutMs: r.o.actTimeoutMs });
       if (receipt.ok && (driverAction.kind === 'openApp' || driverAction.kind === 'activateApp')) r.appPin = null;
     }

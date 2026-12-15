@@ -22,14 +22,14 @@ export function hardenSessions(): void {
   s.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !(d.url.startsWith('file://') || d.url.startsWith('devtools://')) }));
 }
 
-function lockDown(wc: WebContents): void {
+export function lockDown(wc: WebContents): void {
   wc.on('will-navigate', (e) => e.preventDefault());
   wc.on('will-redirect', (e) => e.preventDefault());
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
   wc.on('will-attach-webview', (e) => e.preventDefault());
 }
 
-function secure(name: string) {
+export function secure(name: string) {
   return {
     preload: preload(name),
     sandbox: true,
@@ -237,7 +237,8 @@ export const APPROVAL_SIZE = { width: 400, height: 236 } as const;
 
 export class ApprovalWindow {
   readonly win: BrowserWindow;
-  readonly shownAt: number;
+  /** When the person could first see it. Until then no yes counts. */
+  shownAt = Number.POSITIVE_INFINITY;
 
   constructor(
     readonly view: ApprovalView,
@@ -266,12 +267,12 @@ export class ApprovalWindow {
     this.win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     this.win.setContentProtection(true);
     lockDown(this.win.webContents);
-    this.shownAt = Date.now();
     void this.win.loadFile(page('approve')).then(() => {
       if (this.win.isDestroyed()) return;
       this.win.webContents.send(APPROVE.show, view);
       this.win.show();
       this.win.focus();
+      this.shownAt = Date.now();
     });
   }
 

@@ -58,6 +58,8 @@ export const BAR = {
   openSettings: 'bar:open-settings',
   view: 'bar:view',
   focus: 'bar:focus',
+  /** The bar has drawn its first frame after being shown, for the timing budget. */
+  painted: 'bar:painted',
 } as const;
 
 export const OVERLAY = {
