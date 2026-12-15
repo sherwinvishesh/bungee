@@ -1,0 +1,989 @@
+// The engine: look, ask the model, check each action at the gate, write the
+// journal, act, wait for quiet, check, and repeat (brief section 10.4).
+//
+// Actions are acted on as soon as each one has parsed, strictly in order. A
+// generation counter drops anything that arrives after a stop, a pause or new
+// words from the person.
+
+import { DriverError, type ActionReceipt, type AppInfo, type DesktopDriver, type DriverAction, type ElementState, type InputMode, type Snapshot, type SnapshotElement, type Target, type UserInputEvent } from '@bungee/driver';
+import { changesSomething, describeAction, endsBatch, type ModelAction } from '../actions/types';
+import { REPLY_SCHEMA } from '../actions/schema';
+import { evaluate, type ApprovalLevel, type Verdict } from '../gate/gate';
+import { appMatches, DEFAULT_EXCLUDED_APPS, type AppEntry } from '../gate/apps';
+import { WELL_KNOWN_FOLDERS, type InstantStep, type OsFamily } from '../instant/commands';
+import { basic } from '../gate/normalise';
+import { ProviderError, type ChatMessage, type ModelProvider, type TurnEvent, type TurnRequest, type Usage } from '../model/types';
+import type { Journal, Reversibility, Undo } from './journal';
+import { DEFAULT_SCREEN, describeScreen, INSTRUCTIONS, screenBlock, type ScreenOptions } from './prompt';
+import { resolveTarget } from './targeting';
+import { planUndo } from './undo-plan';
+
+export type TaskStatus = 'done' | 'done-unconfirmed' | 'failed' | 'stopped' | 'paused' | 'needs-person' | 'limit' | 'previewed';
+export type StopReason = 'person' | 'escape' | 'time' | 'driver-died' | 'shutdown';
+
+export interface TaskResult {
+  task: string;
+  status: TaskStatus;
+  /** One or two plain sentences for the person. */
+  summary: string;
+  question?: string;
+  steps: number;
+  turns: number;
+  usage: Usage;
+  elapsedMs: number;
+  stoppedBy?: StopReason;
+}
+
+export interface ApprovalRequest {
+  task: string;
+  action: ModelAction;
+  described: string;
+  app: string | null;
+  target: { name: string; role: string; bounds?: SnapshotElement['bounds'] } | null;
+  verdict: Verdict;
+  snapshotId: string;
+}
+
+export type ApprovalAnswer = 'yes' | 'no' | 'timeout';
+
+/**
+ * Who says yes. In the app this is Bungee's own prompt window, which accepts
+ * only real input from the person. The control channel, the CLI and MCP get
+ * `NO_APPROVER`.
+ */
+export interface Approver {
+  request(r: ApprovalRequest, signal: AbortSignal): Promise<ApprovalAnswer>;
+}
+
+export const NO_APPROVER: Approver = {
+  async request() {
+    return 'no';
+  },
+};
+
+export type EngineState = 'idle' | 'looking' | 'thinking' | 'acting' | 'asking' | 'paused';
+
+export type StepEventStatus = 'done' | 'failed' | 'refused' | 'declined' | 'previewed' | 'skipped';
+
+export type EngineEvent =
+  | { type: 'task-start'; task: string; request: string; mode: InputMode; level: ApprovalLevel }
+  | { type: 'state'; task: string; state: EngineState }
+  | {
+      type: 'step';
+      task: string;
+      step: number | null;
+      described: string;
+      status: StepEventStatus;
+      reversibility?: Reversibility;
+      reason?: string;
+      target?: { name: string; role: string; bounds?: SnapshotElement['bounds'] } | null;
+      point?: { x: number; y: number };
+    }
+  | { type: 'note'; task: string; text: string }
+  | { type: 'model-text'; task: string; delta: string }
+  | { type: 'usage'; task: string; usage: Usage; total: Usage }
+  | { type: 'task-end'; task: string; result: TaskResult };
+
+export interface EngineDeps {
+  driver: DesktopDriver;
+  model: ModelProvider;
+  journal: Journal;
+  approver: Approver;
+  os: OsFamily;
+  now?: () => number;
+  newId?: () => string;
+  onEvent?: (e: EngineEvent) => void;
+}
+
+export interface TaskOptions {
+  mode: InputMode;
+  level: ApprovalLevel;
+  maxSteps: number;
+  maxMs: number;
+  maxCostUsd: number;
+  /** Turns in a row without a usable action before giving up. */
+  maxEmptyTurns: number;
+  extraExcludedApps: AppEntry[];
+  screen: ScreenOptions;
+  snapshotTimeoutMs: number;
+  actTimeoutMs: number;
+  quiet: { minMs: number; maxMs: number };
+  /** How many earlier exchanges are sent with each turn. */
+  historyTurns: number;
+  maxOutputTokens: number;
+  approvalTimeoutMs: number;
+}
+
+export const DEFAULT_TASK: TaskOptions = {
+  mode: 'background',
+  level: 'smart',
+  maxSteps: 40,
+  maxMs: 10 * 60_000,
+  maxCostUsd: 1,
+  maxEmptyTurns: 3,
+  extraExcludedApps: [],
+  screen: DEFAULT_SCREEN,
+  snapshotTimeoutMs: 3000,
+  actTimeoutMs: 5000,
+  quiet: { minMs: 60, maxMs: 1500 },
+  historyTurns: 10,
+  maxOutputTokens: 900,
+  approvalTimeoutMs: 60_000,
+};
+
+/** Same action on the same target this many times stops and asks the person. */
+const REPEAT_LIMIT = 3;
+/** Two Esc presses within this many milliseconds stop everything. */
+export const DOUBLE_ESCAPE_MS = 400;
+
+interface Turn {
+  role: 'user' | 'assistant';
+  text: string;
+  /** The screen at the time; only the latest one is sent in full. */
+  screen?: string;
+}
+
+class Stopped extends Error {
+  constructor(readonly reason: StopReason) {
+    super(`stopped: ${reason}`);
+  }
+}
+
+interface Running {
+  task: string;
+  request: string;
+  o: TaskOptions;
+  ac: AbortController;
+  turnAc: AbortController | null;
+  started: number;
+  steps: number;
+  turns: number;
+  usage: Usage;
+  done: string[];
+  steering: string[];
+  /** The request and later words from the person. The gate's recipient and personal-data rules read only these. */
+  personWords: string[];
+  paused: boolean;
+  resume: (() => void) | null;
+  stopReason: StopReason | null;
+}
+
+export class Engine {
+  private readonly now: () => number;
+  private readonly newId: () => string;
+  private generation = 0;
+  private run_: Running | null = null;
+  private lastEsc = -Infinity;
+  private state: EngineState = 'idle';
+
+  constructor(private readonly d: EngineDeps) {
+    this.now = d.now ?? Date.now;
+    this.newId = d.newId ?? (() => `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
+  }
+
+  get busy(): boolean {
+    return this.run_ !== null;
+  }
+
+  get currentGeneration(): number {
+    return this.generation;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Control from outside: stop, pause, resume, steer.
+
+  /** Stops everything: the model stream, queued actions and held input. */
+  async stop(reason: StopReason = 'person'): Promise<void> {
+    const r = this.run_;
+    this.generation += 1;
+    if (r) {
+      r.stopReason ??= reason;
+      r.turnAc?.abort();
+      r.ac.abort(new Stopped(reason));
+      r.resume?.();
+    }
+    await this.d.driver.releaseAll().catch(() => undefined);
+  }
+
+  /** The person took over the pointer or keyboard in Drive mode. */
+  async pause(): Promise<void> {
+    const r = this.run_;
+    if (!r || r.paused) return;
+    r.paused = true;
+    this.generation += 1;
+    r.turnAc?.abort();
+    await this.d.driver.releaseAll().catch(() => undefined);
+    this.setState(r.task, 'paused');
+    this.emit({ type: 'note', task: r.task, text: 'Paused because you used the mouse or keyboard. Say continue when you are ready.' });
+  }
+
+  resume(): void {
+    const r = this.run_;
+    if (!r?.paused) return;
+    r.paused = false;
+    r.resume?.();
+  }
+
+  /**
+   * New words while a task runs. The unfinished part of the plan is replaced.
+   * Words from another agent (MCP) steer the task but never count as the person's
+   * own words for the gate.
+   */
+  steer(text: string, from: 'person' | 'agent' = 'person'): boolean {
+    const r = this.run_;
+    if (!r || !text.trim()) return false;
+    r.steering.push(from === 'person' ? `The person says: ${text.trim()}` : `The connected agent says: ${text.trim()}`);
+    if (from === 'person') r.personWords.push(text.trim());
+    this.generation += 1;
+    r.turnAc?.abort();
+    if (r.paused) this.resume();
+    return true;
+  }
+
+  /** Feeds the person's real input. Two Esc presses stop; in Drive mode anything else pauses. */
+  onUserInput(e: UserInputEvent): void {
+    if (e.kind === 'key' && (e.key === 'escape' || e.key === 'esc')) {
+      const t = e.at ?? this.now();
+      if (t - this.lastEsc <= DOUBLE_ESCAPE_MS) {
+        this.lastEsc = -Infinity;
+        void this.stop('escape');
+        return;
+      }
+      this.lastEsc = t;
+      return;
+    }
+    const r = this.run_;
+    // In Drive mode Bungee shares the real pointer and keyboard, so the person's input
+    // pauses it at once. Answering Bungee's own question is not taking over.
+    if (r && r.o.mode === 'drive' && this.state !== 'asking' && this.state !== 'paused') void this.pause();
+  }
+
+  // ---------------------------------------------------------------------------
+  // One task.
+
+  /** A task for the model. */
+  run(request: string, options: Partial<TaskOptions> = {}): Promise<TaskResult> {
+    return this.withTask(request, options, this.d.model.describe().label, (r) => this.loop(r));
+  }
+
+  /**
+   * An instant command: fixed steps, no model. Each step still goes through the
+   * gate and the journal, exactly like a model's action.
+   */
+  runInstant(request: string, steps: InstantStep[], options: Partial<TaskOptions> & { homeDir?: string } = {}): Promise<TaskResult> {
+    return this.withTask(request, options, 'instant', async (r) => {
+      for (const s of steps) {
+        this.checkStopped(r);
+        const snap = await this.observe(r);
+        const planned = instantAction(s, snap, options.homeDir ?? '~');
+        if ('problem' in planned) return this.result(r, 'failed', planned.problem);
+        if ('openPath' in planned) {
+          const problem = await this.openPath(r, planned.openPath, snap);
+          if (problem) return this.result(r, 'failed', problem);
+          continue;
+        }
+        const out = await this.step(r, planned, snap, this.generation);
+        if (out.kind === 'stop') return out.result;
+        if (out.kind === 'stale') {
+          this.checkStopped(r);
+          return this.result(r, 'paused', 'Paused before finishing.');
+        }
+        if (out.kind === 'not-acted') return this.result(r, 'failed', out.note);
+      }
+      if (r.o.mode === 'preview') return this.result(r, 'previewed', `Showed ${steps.length} planned steps without acting.`);
+      return this.result(r, 'done', 'Done.');
+    });
+  }
+
+  private async withTask(request: string, options: Partial<TaskOptions>, provider: string, body: (r: Running) => Promise<TaskResult>): Promise<TaskResult> {
+    if (this.run_) throw new Error('A task is already running.');
+    const o: TaskOptions = { ...DEFAULT_TASK, ...options };
+    const task = this.newId();
+    const r: Running = {
+      task,
+      request,
+      o,
+      ac: new AbortController(),
+      turnAc: null,
+      started: this.now(),
+      steps: 0,
+      turns: 0,
+      usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
+      done: [],
+      steering: [],
+      personWords: [request],
+      paused: false,
+      resume: null,
+      stopReason: null,
+    };
+    this.run_ = r;
+    this.generation += 1;
+    const unsubscribe = this.d.driver.onUserInput((e) => this.onUserInput(e));
+    const timer = setTimeout(() => void this.stop('time'), o.maxMs);
+    this.d.journal.startTask(task, { request, provider, level: o.level, mode: o.mode });
+    this.emit({ type: 'task-start', task, request, mode: o.mode, level: o.level });
+
+    let result: TaskResult;
+    try {
+      result = await body(r);
+    } catch (err) {
+      if (err instanceof DriverError && err.code === 'died') {
+        r.stopReason ??= 'driver-died';
+        await this.d.driver.releaseAll().catch(() => undefined);
+        result = this.stoppedResult(r);
+      } else if (err instanceof Stopped || r.ac.signal.aborted) result = this.stoppedResult(r);
+      else if (err instanceof ProviderError) result = this.result(r, 'failed', err.message);
+      else {
+        // The driver died or something unexpected broke: stop safely and say so.
+        await this.d.driver.releaseAll().catch(() => undefined);
+        const msg = err instanceof Error ? err.message : String(err);
+        result = this.result(r, 'failed', `Bungee stopped because something went wrong: ${msg}`);
+      }
+    } finally {
+      clearTimeout(timer);
+      unsubscribe();
+    }
+    this.d.journal.endTask(task, result.status, result.summary);
+    this.run_ = null;
+    this.setState(task, 'idle');
+    this.emit({ type: 'task-end', task, result });
+    return result;
+  }
+
+  private async loop(r: Running): Promise<TaskResult> {
+    const history: Turn[] = [{ role: 'user', text: `Task: ${r.request}` }];
+    let notes: string[] = [];
+    let emptyTurns = 0;
+    let rejectedDone = 0;
+    const repeats = new Map<string, number>();
+
+    for (;;) {
+      this.checkStopped(r);
+      if (r.paused) await this.waitForResume(r);
+      if (r.steering.length) {
+        const words = r.steering.splice(0);
+        history.push({ role: 'user', text: words.join('\n') });
+      }
+      if (r.steps >= r.o.maxSteps) return this.result(r, 'limit', `Stopped after ${r.steps} steps, the most one task may take.`);
+      if ((r.usage.costUsd ?? 0) > r.o.maxCostUsd) return this.result(r, 'limit', `Stopped because this task reached its cost limit of US$${r.o.maxCostUsd.toFixed(2)}.`);
+
+      // 1. Look.
+      this.setState(r.task, 'looking');
+      const snap = await this.observe(r);
+      let changedSinceLook = false;
+      const screen = this.screenFor(snap, r.o);
+
+      // 2. Ask the model.
+      this.setState(r.task, 'thinking');
+      const feedback = notes.length ? `${notes.join('\n')}\n\n` : '';
+      history.push({ role: 'user', text: feedback.trim() || 'Here is the screen now.', screen });
+      notes = [];
+      const req = this.buildRequest(history, r.o);
+      const gen = ++this.generation;
+      r.turns += 1;
+      const turnAc = new AbortController();
+      r.turnAc = turnAc;
+      const signal = AbortSignal.any([r.ac.signal, turnAc.signal]);
+
+      const taken: ModelAction[] = [];
+      let usable = 0;
+      let endTurn: TaskResult | null = null;
+      let textSeen = '';
+
+      const stream = await this.openStream(r, req, signal);
+      const it = stream[Symbol.asyncIterator]();
+      try {
+        for (;;) {
+          let next: IteratorResult<TurnEvent>;
+          try {
+            next = await it.next();
+          } catch (err) {
+            if (signal.aborted) break;
+            throw err;
+          }
+          if (next.done || gen !== this.generation) break;
+          const ev = next.value;
+          if (ev.type === 'text') {
+            textSeen += ev.delta;
+            this.emit({ type: 'model-text', task: r.task, delta: ev.delta });
+            continue;
+          }
+          if (ev.type === 'usage') {
+            this.addUsage(r, ev.usage);
+            continue;
+          }
+          if (ev.type === 'done') {
+            if (ev.stop === 'length') notes.push('Your reply was cut off. Send fewer actions at a time.');
+            break;
+          }
+          if (ev.type === 'bad-action') {
+            notes.push(`Action ${ev.index + 1} could not be read (${ev.error}), so it and anything after it were not done.`);
+            break;
+          }
+          // An action.
+          const a = ev.action;
+          usable += 1;
+          taken.push(a);
+
+          if (a.do === 'done') {
+            if (changedSinceLook && rejectedDone < 2) {
+              rejectedDone += 1;
+              notes.push('You said done before seeing the result of your last action. Check the screen below, and say done again if the task is finished.');
+              break;
+            }
+            endTurn = this.finish(r, a, snap);
+            break;
+          }
+          if (a.do === 'fail') {
+            endTurn = this.result(r, 'failed', a.reason || 'The task could not be done.');
+            break;
+          }
+          if (a.do === 'ask') {
+            endTurn = { ...this.result(r, 'needs-person', a.question), question: a.question };
+            break;
+          }
+          if (a.do === 'wait') {
+            await this.sleep(Math.min(Math.max(a.ms, 0), 5000), r.ac.signal);
+            continue;
+          }
+
+          // A change. Look again before acting if something already changed in this batch
+          // and this action depends on a reference from the old screen.
+          // The same action on an unchanged screen. Pressing "1" three times on a calculator is fine; clicking a dead button is not.
+          const key = `${JSON.stringify(a)}|${fingerprint(snap)}`;
+          const seen = (repeats.get(key) ?? 0) + 1;
+          repeats.set(key, seen);
+          if (seen >= REPEAT_LIMIT) {
+            const q = `I tried to ${describeAction(a)} ${seen} times and nothing changed. Can you show me what to do?`;
+            endTurn = { ...this.result(r, 'needs-person', q), question: q };
+            break;
+          }
+
+          const outcome = await this.step(r, a, snap, gen);
+          if (outcome.kind === 'stale') break;
+          if (outcome.kind === 'stop') {
+            endTurn = outcome.result;
+            break;
+          }
+          if (outcome.note) notes.push(outcome.note);
+          if (outcome.kind === 'acted') {
+            changedSinceLook = true;
+            rejectedDone = 0;
+          }
+          if (outcome.kind !== 'acted' || outcome.endBatch || endsBatch(a)) break;
+          if (r.steps >= r.o.maxSteps) break;
+        }
+      } finally {
+        turnAc.abort();
+        r.turnAc = null;
+        await it.return?.(undefined)?.catch?.(() => undefined);
+      }
+
+      if (endTurn) return endTurn;
+      this.checkStopped(r);
+      if (r.o.mode === 'preview' && taken.length) {
+        return this.result(r, 'previewed', `Showed ${taken.filter(changesSomething).length} planned steps without acting.`);
+      }
+      if (taken.length) history.push({ role: 'assistant', text: JSON.stringify({ actions: taken }) });
+      else if (textSeen.trim()) history.push({ role: 'assistant', text: textSeen.trim().slice(0, 400) });
+      if (gen !== this.generation) continue; // steered or paused: look again with the new words
+      if (!usable) {
+        emptyTurns += 1;
+        if (emptyTurns >= r.o.maxEmptyTurns) return this.result(r, 'failed', 'The model did not answer with actions Bungee could use.');
+        notes.push('Reply with JSON actions only, as described.');
+      } else emptyTurns = 0;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // One action: target, gate, approval, journal, act, quiet, check.
+
+  private async step(
+    r: Running,
+    a: ModelAction,
+    snap: Snapshot,
+    gen: number,
+  ): Promise<
+    | { kind: 'acted'; note?: string; endBatch: boolean }
+    | { kind: 'not-acted'; note: string }
+    | { kind: 'stale' }
+    | { kind: 'stop'; result: TaskResult }
+  > {
+    const described = describeAction(a);
+    const res = resolveTarget(a, snap);
+    if (!res.ok) {
+      this.emit({ type: 'step', task: r.task, step: null, described, status: 'skipped', reason: res.message });
+      if (res.problem === 'ambiguous') {
+        const q = `${res.message} Which one did you mean?`;
+        return { kind: 'stop', result: { ...this.result(r, 'needs-person', q), question: q } };
+      }
+      return { kind: 'not-acted', note: `Not done: ${described}. ${res.message}` };
+    }
+    const el = res.element;
+    const app = snap.app;
+    const verdict = evaluate({
+      action: a,
+      target: el,
+      snapshot: snap,
+      app: app ? { appId: app.appId, name: app.name, isOwn: app.isOwn } : null,
+      window: snap.window,
+      os: this.d.os,
+      // Only words the person typed or said. Never Bungee's own step descriptions, which contain names the model chose.
+      personWords: r.personWords.join('\n'),
+      level: r.o.level,
+      extraExcludedApps: r.o.extraExcludedApps,
+      screenLocked: false,
+    });
+    const targetInfo = el ? { name: el.name, role: el.role, ...(el.bounds ? { bounds: el.bounds } : {}) } : null;
+
+    if (verdict.decision === 'never') {
+      this.emit({ type: 'step', task: r.task, step: null, described, status: 'refused', reason: verdict.why, target: targetInfo });
+      this.emit({ type: 'note', task: r.task, text: `I won't do that: ${verdict.why}` });
+      return { kind: 'not-acted', note: `Refused: ${described}. ${verdict.why} Bungee never does this. Find another way or stop.` };
+    }
+
+    if (r.o.mode === 'preview') {
+      this.emit({ type: 'step', task: r.task, step: null, described, status: 'previewed', reason: verdict.decision === 'ask' ? verdict.why : undefined, target: targetInfo, ...(res.point ? { point: res.point } : {}) });
+      return { kind: 'acted', endBatch: verdict.decision === 'ask' };
+    }
+
+    let approved = false;
+    if (verdict.decision === 'ask') {
+      this.setState(r.task, 'asking');
+      const answer = await this.ask(r, { task: r.task, action: a, described, app: app?.name ?? null, target: targetInfo, verdict, snapshotId: snap.id });
+      if (gen !== this.generation) return { kind: 'stale' };
+      if (answer !== 'yes') {
+        const why = answer === 'timeout' ? 'No answer came in time, so I did not do it.' : 'You said no.';
+        this.emit({ type: 'step', task: r.task, step: null, described, status: 'declined', reason: why, target: targetInfo });
+        return { kind: 'not-acted', note: `The person did not approve: ${described}. ${why} Do not try it again unless they ask.` };
+      }
+      approved = true;
+    }
+
+    // Record before acting.
+    this.setState(r.task, 'acting');
+    const before = res.target && el && !el.secure ? await this.d.driver.readState(res.target).catch(() => null) : null;
+    const frontmost = await this.frontmostApp();
+    const clipboard = a.do === 'key' ? await this.d.driver.readClipboard().catch(() => null) : null;
+    const plan = planUndo({ action: a, target: el, targetRef: res.target, before, verdict, os: this.d.os, appId: app?.appId ?? null, frontmostAppId: frontmost?.appId ?? null, clipboard });
+    const step = this.d.journal.intent(r.task, {
+      action: a,
+      described,
+      app: app ? { appId: app.appId, name: app.name } : null,
+      target: el ? { ref: el.ref, role: el.role, name: el.name } : null,
+      before,
+      undo: plan.undo,
+      reversibility: plan.reversibility,
+      ...(plan.why ? { why: plan.why } : {}),
+      ...(approved ? { approved } : {}),
+    });
+
+    // A stop that arrived while we were reading state wins.
+    if (gen !== this.generation || r.ac.signal.aborted) {
+      this.d.journal.outcome(r.task, step, { ok: false, reason: 'stopped before acting' });
+      return { kind: 'stale' };
+    }
+
+    const driverAction = await this.toDriverAction(a, res, el);
+    let receipt: ActionReceipt;
+    if ('problem' in driverAction) {
+      receipt = { ok: false, delivered: 'none', reason: 'target-gone', detail: driverAction.problem, elapsedMs: 0 };
+    } else {
+      receipt = await this.d.driver.act(driverAction, { mode: r.o.mode === 'drive' ? 'drive' : 'background', timeoutMs: r.o.actTimeoutMs });
+    }
+    r.steps += 1;
+    if (!receipt.ok) {
+      this.d.journal.outcome(r.task, step, { ok: false, reason: receipt.reason ?? 'driver-error' });
+      const note = failureNote(described, receipt);
+      this.emit({ type: 'step', task: r.task, step, described, status: 'failed', reason: note, target: targetInfo });
+      if (receipt.reason === 'background-not-possible') {
+        return { kind: 'stop', result: this.result(r, 'needs-person', `${receipt.detail ?? 'This app only accepts input when it is in front.'} Switch to Drive mode to let Bungee use the real pointer and keyboard.`) };
+      }
+      return { kind: 'not-acted', note };
+    }
+
+    const quiet = await this.d.driver.waitForQuiet(r.o.quiet);
+    const check = await this.check(a, res.target, quiet.events);
+    const undoAfter = await this.completeUndo(a, receipt, plan.undo, frontmost);
+    this.d.journal.outcome(r.task, step, {
+      ok: true,
+      after: check.after,
+      confirmed: check.confirmed,
+      ...(undoAfter ? { undo: undoAfter } : {}),
+    });
+    r.done.push(described);
+    this.emit({ type: 'step', task: r.task, step, described, status: 'done', reversibility: plan.reversibility, target: targetInfo, ...(res.point ? { point: res.point } : {}) });
+    return { kind: 'acted', ...(check.note ? { note: check.note } : {}), endBatch: approved || verdict.decision === 'ask' };
+  }
+
+  /** Opens a folder for an instant command. Harmless, but still journaled so snap back can close the window. */
+  private async openPath(r: Running, path: string, snap: Snapshot): Promise<string | null> {
+    const described = `open the folder ${path}`;
+    const frontmost = await this.frontmostApp();
+    const step = this.d.journal.intent(r.task, {
+      action: { do: 'open', app: path },
+      described,
+      app: snap.app ? { appId: snap.app.appId, name: snap.app.name } : null,
+      target: null,
+      before: null,
+      undo: frontmost ? [{ kind: 'activate-app', appId: frontmost.appId }] : [],
+      reversibility: 'can',
+    });
+    if (r.o.mode === 'preview') {
+      this.d.journal.outcome(r.task, step, { ok: false, reason: 'preview' });
+      this.emit({ type: 'step', task: r.task, step: null, described, status: 'previewed' });
+      return null;
+    }
+    const receipt = await this.d.driver.act({ kind: 'openPath', path }, { mode: r.o.mode === 'drive' ? 'drive' : 'background', timeoutMs: r.o.actTimeoutMs });
+    r.steps += 1;
+    if (!receipt.ok) {
+      this.d.journal.outcome(r.task, step, { ok: false, reason: receipt.reason ?? 'driver-error' });
+      return failureNote(described, receipt);
+    }
+    await this.d.driver.waitForQuiet(r.o.quiet);
+    const front = await this.frontmostApp();
+    const undo: Undo[] = (receipt.created?.windows ?? []).flatMap((w) => (front ? [{ kind: 'close-window' as const, appId: front.appId, window: w }] : []));
+    if (frontmost) undo.push({ kind: 'activate-app', appId: frontmost.appId });
+    this.d.journal.outcome(r.task, step, { ok: true, confirmed: true, undo });
+    r.done.push(described);
+    this.emit({ type: 'step', task: r.task, step, described, status: 'done', reversibility: 'can' });
+    return null;
+  }
+
+  private async ask(r: Running, req: ApprovalRequest): Promise<ApprovalAnswer> {
+    const ac = new AbortController();
+    const onAbort = () => ac.abort();
+    r.ac.signal.addEventListener('abort', onAbort, { once: true });
+    const timer = setTimeout(() => ac.abort(), r.o.approvalTimeoutMs);
+    try {
+      const answer = await Promise.race([
+        this.d.approver.request(req, ac.signal),
+        new Promise<ApprovalAnswer>((resolve) => ac.signal.addEventListener('abort', () => resolve('timeout'), { once: true })),
+      ]);
+      this.checkStopped(r);
+      return answer === 'yes' ? 'yes' : answer === 'timeout' ? 'timeout' : 'no';
+    } finally {
+      clearTimeout(timer);
+      ac.abort();
+      r.ac.signal.removeEventListener('abort', onAbort);
+    }
+  }
+
+  private async toDriverAction(a: ModelAction, res: Extract<ReturnType<typeof resolveTarget>, { ok: true }>, el: SnapshotElement | null): Promise<DriverAction | { problem: string }> {
+    const t = res.target;
+    switch (a.do) {
+      case 'click': {
+        const double = a.double === true;
+        const right = a.right === true;
+        if (t && el && !double && !right && el.actions.includes('press')) return { kind: 'press', target: t };
+        return {
+          kind: 'click',
+          ...(t ? { target: t } : {}),
+          ...(res.point ? { point: res.point } : {}),
+          ...(right ? { button: 'right' as const } : {}),
+          ...(double ? { count: 2 as const } : {}),
+        };
+      }
+      case 'fill':
+        return t ? { kind: 'setValue', target: t, value: a.text } : { problem: 'no field to fill' };
+      case 'type':
+        return { kind: 'type', ...(t ? { target: t } : {}), text: a.text };
+      case 'check':
+        return t ? { kind: 'setChecked', target: t, checked: a.on } : { problem: 'nothing to turn on or off' };
+      case 'select':
+        return t ? { kind: 'select', target: t, option: a.option } : { problem: 'no list to choose from' };
+      case 'key':
+        return { kind: 'key', combo: a.keys };
+      case 'scroll':
+        return { kind: 'scroll', ...(t ? { target: t } : {}), direction: a.direction, amount: a.amount ?? 5 };
+      case 'open':
+        return { kind: 'openApp', name: a.app };
+      case 'switch': {
+        const apps = await this.d.driver.apps();
+        const want = a.app.toLowerCase();
+        const found = apps.find((x) => x.name.toLowerCase() === want || x.appId.toLowerCase() === want);
+        return found ? { kind: 'activateApp', appId: found.appId } : { problem: `${a.app} is not running; open it instead` };
+      }
+      default:
+        return { problem: `${a.do} is not an action Bungee performs` };
+    }
+  }
+
+  /** Did the expected change happen? Reads state back where that means something. */
+  private async check(a: ModelAction, t: Target | null, events: number): Promise<{ confirmed: boolean; after: ElementState | null; note?: string }> {
+    const after = t ? await this.d.driver.readState(t).catch(() => null) : null;
+    const value = (after?.value ?? '').replace(/\n$/, '');
+    switch (a.do) {
+      case 'fill':
+        if (!after) return { confirmed: false, after, note: `Could not read back ${a.ref} after filling it.` };
+        return value === a.text ? { confirmed: true, after } : { confirmed: false, after, note: `After filling ${a.ref}, it reads ${JSON.stringify(value.slice(0, 80))}, not what was typed.` };
+      case 'type':
+        if (!after) return { confirmed: events > 0, after };
+        return value.includes(a.text) ? { confirmed: true, after } : { confirmed: false, after, note: `The typed text does not appear in ${t?.ref ?? 'the field'}.` };
+      case 'check':
+        if (!after) return { confirmed: false, after };
+        return after.checked === a.on ? { confirmed: true, after } : { confirmed: false, after, note: `${a.ref} is still ${after.checked ? 'on' : 'off'}.` };
+      case 'select':
+        if (!after) return { confirmed: false, after };
+        return after.selectedOption === a.option ? { confirmed: true, after } : { confirmed: false, after, note: `${a.ref} shows ${JSON.stringify(after.selectedOption ?? '')}, not ${JSON.stringify(a.option)}.` };
+      case 'open':
+      case 'switch': {
+        const front = await this.frontmostApp();
+        const ok = !!front && (front.name.toLowerCase() === a.app.toLowerCase() || front.appId.toLowerCase() === a.app.toLowerCase());
+        return ok ? { confirmed: true, after } : { confirmed: false, after, note: `${a.app} did not come to the front.` };
+      }
+      default:
+        return events > 0 ? { confirmed: true, after } : { confirmed: false, after, note: `Nothing seemed to change after: ${describeAction(a)}. Do not repeat it blindly.` };
+    }
+  }
+
+  /** Adds what only the result can tell: windows or apps the action created. */
+  private async completeUndo(a: ModelAction, receipt: ActionReceipt, planned: Undo[], frontBefore: AppInfo | null): Promise<Undo[] | null> {
+    if (a.do !== 'open' || !receipt.created) return null;
+    const out: Undo[] = [];
+    for (const appId of receipt.created.apps ?? []) out.push({ kind: 'quit-app', appId });
+    if (!receipt.created.apps?.length) {
+      const front = await this.frontmostApp();
+      for (const w of receipt.created.windows ?? []) if (front) out.push({ kind: 'close-window', appId: front.appId, window: w });
+    }
+    if (frontBefore) out.push({ kind: 'activate-app', appId: frontBefore.appId });
+    return out.length ? out : planned;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Finishing.
+
+  private finish(r: Running, a: Extract<ModelAction, { do: 'done' }>, snap: Snapshot): TaskResult {
+    const problems: string[] = [];
+    const refs = new Set(snap.elements.map((e) => e.ref));
+    const evidence = a.evidence ?? [];
+    if (r.steps > 0 && !evidence.length) problems.push('no evidence was named on the screen');
+    const missing = evidence.filter((e) => !refs.has(e));
+    if (missing.length) problems.push(`${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not on the screen`);
+    const asked = countInRequest(r.request);
+    if (asked !== null && a.count !== asked) problems.push(`the task asked for ${asked}, and the result reported ${a.count ?? 'no number'}`);
+    const summary = a.summary?.trim() || 'Done.';
+    if (problems.length) return this.result(r, 'done-unconfirmed', `Finished, but I could not confirm it: ${problems.join('; ')}. ${summary}`);
+    return this.result(r, 'done', summary);
+  }
+
+  private result(r: Running, status: TaskStatus, summary: string): TaskResult {
+    return { task: r.task, status, summary, steps: r.steps, turns: r.turns, usage: { ...r.usage }, elapsedMs: this.now() - r.started, ...(r.stopReason ? { stoppedBy: r.stopReason } : {}) };
+  }
+
+  private stoppedResult(r: Running): TaskResult {
+    const did = r.done.length ? `Done before stopping: ${r.done.join('; ')}.` : 'Nothing was done.';
+    const why = r.stopReason === 'time' ? `Stopped at the time limit of ${Math.round(r.o.maxMs / 60_000)} minutes.` : r.stopReason === 'driver-died' ? 'Stopped because the desktop helper stopped responding.' : 'Stopped.';
+    return this.result(r, r.stopReason === 'time' ? 'limit' : 'stopped', `${why} ${did}`);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Helpers.
+
+  private async observe(r: Running): Promise<Snapshot> {
+    const snap = await this.d.driver.snapshot({ maxElements: Math.max(r.o.screen.maxElements * 3, 300), timeoutMs: r.o.snapshotTimeoutMs });
+    this.checkStopped(r);
+    return snap;
+  }
+
+  private screenFor(snap: Snapshot, o: TaskOptions): string {
+    const app = snap.app;
+    if (app && (app.isOwn || appMatches(app, DEFAULT_EXCLUDED_APPS) || appMatches(app, o.extraExcludedApps))) {
+      return screenBlock(`App: ${app.name}\n(Bungee does not look inside this app. Switch to another app to continue.)`);
+    }
+    if (snap.window?.isPrivate) return screenBlock(`App: ${app?.name ?? 'unknown'}\n(This is a private window. Bungee does not look inside it.)`);
+    return screenBlock(describeScreen(snap, o.screen));
+  }
+
+  private buildRequest(history: Turn[], o: TaskOptions): TurnRequest {
+    const first = history[0]!;
+    const rest = history.slice(1).slice(-o.historyTurns * 2);
+    const turns = [first, ...rest];
+    const lastScreen = turns.map((t, i) => (t.screen ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
+    const messages: ChatMessage[] = [];
+    turns.forEach((t, i) => {
+      const text = t.screen ? (i === lastScreen ? `${t.text}\n\n${t.screen}` : `${t.text}\n\n(Earlier screen not repeated.)`) : t.text;
+      const prev = messages.at(-1);
+      // Some servers require alternating roles: merge neighbours with the same role.
+      if (prev && prev.role === t.role) prev.content.push({ type: 'text', text });
+      else messages.push({ role: t.role, content: [{ type: 'text', text }] });
+    });
+    return { system: INSTRUCTIONS, messages, schema: REPLY_SCHEMA, maxOutputTokens: o.maxOutputTokens, temperature: 0, thinking: 'off' };
+  }
+
+  private async openStream(r: Running, req: TurnRequest, signal: AbortSignal) {
+    // One retry for passing trouble; a rate limit waits as long as the server asks, up to 30 seconds.
+    let attempt = 0;
+    for (;;) {
+      try {
+        const stream = this.d.model.stream(req, signal);
+        return await peek(stream);
+      } catch (err) {
+        if (r.ac.signal.aborted) throw new Stopped(r.stopReason ?? 'person');
+        // Steered or paused before the first word arrived: an empty turn, then look again.
+        if (signal.aborted) return emptyStream<TurnEvent>();
+        if (!(err instanceof ProviderError) || attempt >= 1) throw err;
+        if (!['rate-limit', 'server', 'timeout', 'network'].includes(err.code)) throw err;
+        attempt += 1;
+        const wait = err.code === 'rate-limit' ? Math.min(err.retryAfterMs ?? 2000, 30_000) : 1000;
+        this.emit({ type: 'note', task: r.task, text: `${err.message} Trying again in ${Math.round(wait / 1000)} s.` });
+        await this.sleep(wait, signal);
+      }
+    }
+  }
+
+  private addUsage(r: Running, u: Usage): void {
+    r.usage.inputTokens += u.inputTokens;
+    r.usage.outputTokens += u.outputTokens;
+    if (u.cachedInputTokens) r.usage.cachedInputTokens = (r.usage.cachedInputTokens ?? 0) + u.cachedInputTokens;
+    if (u.costUsd) r.usage.costUsd = (r.usage.costUsd ?? 0) + u.costUsd;
+    this.emit({ type: 'usage', task: r.task, usage: u, total: { ...r.usage } });
+  }
+
+  private async frontmostApp(): Promise<AppInfo | null> {
+    const apps = await this.d.driver.apps().catch(() => [] as AppInfo[]);
+    return apps.find((a) => a.frontmost) ?? null;
+  }
+
+  private checkStopped(r: Running): void {
+    if (r.ac.signal.aborted) throw new Stopped(r.stopReason ?? 'person');
+  }
+
+  private async waitForResume(r: Running): Promise<void> {
+    while (r.paused) {
+      await new Promise<void>((resolve) => {
+        r.resume = resolve;
+      });
+      r.resume = null;
+      this.checkStopped(r);
+    }
+  }
+
+  private sleep(ms: number, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      if (signal.aborted) return resolve();
+      const t = setTimeout(done, ms);
+      function done() {
+        clearTimeout(t);
+        signal.removeEventListener('abort', done);
+        resolve();
+      }
+      signal.addEventListener('abort', done, { once: true });
+    });
+  }
+
+  private setState(task: string, state: EngineState): void {
+    if (this.state === state) return;
+    this.state = state;
+    this.emit({ type: 'state', task, state });
+  }
+
+  private emit(e: EngineEvent): void {
+    try {
+      this.d.onEvent?.(e);
+    } catch {
+      // A listener's mistake must never break a task.
+    }
+  }
+}
+
+/**
+ * Starts the stream and waits for its first event, so connection errors surface
+ * here (where they can be retried) rather than half-way through acting.
+ */
+async function peek<T>(stream: AsyncIterable<T>): Promise<AsyncIterable<T>> {
+  const it = stream[Symbol.asyncIterator]();
+  const first = await it.next();
+  return {
+    [Symbol.asyncIterator]() {
+      let given = false;
+      return {
+        next: () => {
+          if (!given) {
+            given = true;
+            return Promise.resolve(first);
+          }
+          return it.next();
+        },
+        return: (v?: unknown) => (it.return ? it.return(v as never) : Promise.resolve({ done: true as const, value: undefined as never })),
+      };
+    },
+  };
+}
+
+/** Turns one instant-command step into an action, using the current screen for clicks by name. */
+export function instantAction(s: InstantStep, snap: Snapshot, homeDir: string): ModelAction | { openPath: string } | { problem: string } {
+  switch (s.kind) {
+    case 'key':
+      return { do: 'key', keys: s.combo };
+    case 'scroll':
+      return { do: 'scroll', direction: s.direction, amount: s.amount };
+    case 'openApp':
+      return { do: 'open', app: s.name };
+    case 'activateApp':
+      return { do: 'switch', app: s.name };
+    case 'typeText':
+      return { do: 'type', text: s.text };
+    case 'openFolder': {
+      const known = WELL_KNOWN_FOLDERS[s.folder.toLowerCase()];
+      const path = known ?? s.folder;
+      return { openPath: path === '~' ? homeDir : path.startsWith('~/') ? `${homeDir}/${path.slice(2)}` : path };
+    }
+    case 'clickByName': {
+      const want = basic(s.name);
+      const hits = snap.elements.filter((e) => e.enabled && basic(e.name) === want);
+      const pressable = hits.filter((e) => e.actions.includes('press'));
+      const pick = pressable.length ? pressable : hits;
+      if (!pick.length) return { problem: `I can't see "${s.name}" on the screen.` };
+      if (pick.length > 1) return { problem: `There is more than one "${s.name}" on the screen. Say which one, or ask Bungee in more words.` };
+      return { do: 'click', ref: pick[0]!.ref };
+    }
+    case 'control':
+      return { problem: `${s.what} is handled by the app, not the engine.` };
+  }
+}
+
+/** What the screen shows, compressed: used to tell whether anything changed. */
+function fingerprint(snap: Snapshot): string {
+  let h = 0x811c9dc5;
+  const add = (s: string) => {
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+  };
+  add(snap.window?.id ?? '');
+  add(snap.window?.title ?? '');
+  for (const e of snap.elements) add(`${e.role}|${e.name}|${e.value ?? ''}|${String(e.checked)}|${e.selected ? 1 : 0}|${e.focused ? 1 : 0}|${e.enabled ? 1 : 0}\n`);
+  return (h >>> 0).toString(36);
+}
+
+function emptyStream<T>(): AsyncIterable<T> {
+  return {
+    [Symbol.asyncIterator]: () => ({ next: () => Promise.resolve({ done: true as const, value: undefined as never }) }),
+  };
+}
+
+function failureNote(described: string, r: ActionReceipt): string {
+  const why: Record<string, string> = {
+    'target-gone': 'the element is no longer there',
+    'target-changed': 'the element changed since the screen was read, so Bungee did not act',
+    'not-supported': 'the app does not allow that here',
+    'background-not-possible': 'the app only accepts input when it is in front',
+    'secure-field': 'it is a password field',
+    timeout: 'the app did not respond in time',
+    paused: 'the person took over',
+    'own-window': "it is one of Bungee's own windows",
+    'driver-error': 'the desktop helper reported an error',
+    'permission-missing': 'Bungee is missing a permission',
+  };
+  return `Not done: ${described}, because ${why[r.reason ?? 'driver-error'] ?? 'it failed'}${r.detail ? ` (${r.detail})` : ''}.`;
+}
+
+const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, twenty: 20 };
+
+/** "rename the five screenshots" → 5. Only a number followed by a plural noun counts. */
+export function countInRequest(request: string): number | null {
+  const unquoted = request.replace(/(["'“‘]).*?(["'”’])/g, ' ');
+  const m = unquoted.match(/\b(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\s+(?:[a-z-]+\s+)?[a-z]+s\b/i);
+  if (!m) return null;
+  const n = m[1]!.toLowerCase();
+  return /^\d+$/.test(n) ? Number(n) : (NUMBER_WORDS[n] ?? null);
+}

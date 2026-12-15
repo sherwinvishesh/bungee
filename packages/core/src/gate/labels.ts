@@ -382,12 +382,6 @@ export const SECURITY_FEATURES: WordTable = {
   id: ['perlindungan real-time'],
 };
 
-interface CompiledEntry {
-  lang: Language;
-  entry: string;
-  test: (reading: string) => boolean;
-}
-
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -395,30 +389,56 @@ function escapeRe(s: string): string {
 const B_BEFORE = '(?<![\\p{L}\\p{N}\\p{M}])';
 const B_AFTER = '(?![\\p{L}\\p{N}\\p{M}])';
 
-function compileEntry(lang: Language, entry: string): CompiledEntry {
-  const whole = entry.startsWith('=');
-  const stem = entry.endsWith('*');
-  // Entries go through the same clean-up as labels, so punctuation in them can't stop a match.
-  const text = basic(entry.replace(/^=/, '').replace(/\*$/, ''));
-  // Labels are also read without accents, so entries are matched both ways.
-  const forms = [...new Set([text, stripAccents(text)])];
-  if (whole) return { lang, entry, test: (v) => forms.includes(v) };
-  if (NO_SPACES.has(lang)) return { lang, entry, test: (v) => forms.some((f) => v.includes(f)) };
-  const res = forms.map((f) => new RegExp(`${B_BEFORE}${f.split(' ').map(escapeRe).join('\\s+')}${stem ? '[\\p{L}\\p{M}]*' : ''}${B_AFTER}`, 'u'));
-  return { lang, entry, test: (v) => res.some((re) => re.test(v)) };
-}
-
 export interface WordMatch {
   lang: Language;
   entry: string;
 }
 
-/** Compiles a word table into a function that finds the first entry any reading matches. */
+/**
+ * Compiles a word table into a function that finds an entry any reading matches.
+ * Entries are joined into one expression per table: a thousand small expressions
+ * cost about half a second to compile on first use, one large one a few milliseconds.
+ */
 export function wordMatcher(table: WordTable): (readings: string[]) => WordMatch | null {
-  const entries: CompiledEntry[] = [];
-  for (const [lang, list] of Object.entries(table) as [Language, string[]][]) for (const e of list) entries.push(compileEntry(lang, e));
+  const whole = new Map<string, WordMatch>();
+  const contains: { form: string; m: WordMatch }[] = [];
+  const alts: string[] = [];
+  const altInfo: WordMatch[] = [];
+  for (const [lang, list] of Object.entries(table) as [Language, string[]][]) {
+    for (const entry of list) {
+      const isWhole = entry.startsWith('=');
+      const stem = entry.endsWith('*');
+      // Entries go through the same clean-up as labels, so punctuation in them can't stop a match.
+      const text = basic(entry.replace(/^=/, '').replace(/\*$/, ''));
+      const m = { lang, entry };
+      // Labels are also read without accents, so entries are matched both ways.
+      for (const f of new Set([text, stripAccents(text)])) {
+        if (!f) continue;
+        if (isWhole) {
+          if (!whole.has(f)) whole.set(f, m);
+        } else if (NO_SPACES.has(lang)) contains.push({ form: f, m });
+        else {
+          alts.push(`(${f.split(' ').map(escapeRe).join('\\s+')}${stem ? '[\\p{L}\\p{M}]*' : ''})`);
+          altInfo.push(m);
+        }
+      }
+    }
+  }
+  const re = alts.length ? new RegExp(`${B_BEFORE}(?:${alts.join('|')})${B_AFTER}`, 'u') : null;
   return (readings) => {
-    for (const c of entries) if (readings.some((r) => c.test(r))) return { lang: c.lang, entry: c.entry };
+    for (const r of readings) {
+      const w = whole.get(r);
+      if (w) return w;
+    }
+    for (const r of readings) for (const c of contains) if (r.includes(c.form)) return c.m;
+    if (re) {
+      for (const r of readings) {
+        const x = re.exec(r);
+        if (!x) continue;
+        const i = x.findIndex((g, k) => k > 0 && g !== undefined);
+        return altInfo[i - 1] ?? altInfo[0]!;
+      }
+    }
     return null;
   };
 }

@@ -1,0 +1,115 @@
+// Decides, before a step runs, how it could be reversed (brief section 14.2).
+// The plan is written to the journal with the intent, so it exists even if the
+// step crashes half-way.
+
+import type { ClipboardContents, ElementState, SnapshotElement, Target } from '@bungee/driver';
+import type { ModelAction } from '../actions/types';
+import type { OsFamily } from '../instant/commands';
+import { parseCombo } from '../gate/gate';
+import type { Verdict } from '../gate/gate';
+import type { Reversibility, Undo } from './journal';
+
+export interface UndoContext {
+  action: ModelAction;
+  target: SnapshotElement | null;
+  /** How the driver should find the target again. */
+  targetRef: Target | null;
+  before: ElementState | null;
+  verdict: Verdict;
+  os: OsFamily;
+  appId: string | null;
+  frontmostAppId: string | null;
+  clipboard: ClipboardContents | null;
+}
+
+export interface UndoPlan {
+  undo: Undo[];
+  reversibility: Reversibility;
+  why?: string;
+}
+
+const TOGGLES = new Set(['checkbox', 'switch', 'radio']);
+const TEXT_ROLES = new Set(['textfield', 'textarea', 'searchfield', 'combobox']);
+const FOCUS_ONLY = new Set(['tab', 'menu', 'menubar', 'popup', 'combobox', 'row', 'cell', 'list', 'listitem', 'textfield', 'textarea', 'searchfield', 'webarea', 'group', 'text', 'heading', 'image', 'scrollarea', 'window']);
+/** Keys that only move focus, the caret or the view. */
+const MOVE_KEYS = new Set(['tab', 'up', 'down', 'left', 'right', 'home', 'end', 'pageup', 'pagedown', 'escape']);
+/** Keys that edit the focused text. */
+const EDIT_KEYS = new Set(['backspace', 'delete', 'enter', 'space']);
+
+/** Most text a step may save. Bigger values are not saved and the step is marked "may not snap back". */
+export const MAX_SAVED_TEXT = 1_000_000;
+
+export function planUndo(c: UndoContext): UndoPlan {
+  if (c.verdict.reversibility === 'cannot') {
+    return { undo: [], reversibility: 'cannot', why: c.verdict.why || "This can't be undone." };
+  }
+  const t = c.targetRef;
+  const el = c.target;
+  const value = c.before?.value;
+  const savedText = typeof value === 'string' && value.length <= MAX_SAVED_TEXT;
+  const setBack = (): Undo[] => (t && savedText ? [{ kind: 'set-value', target: t, value: value as string, ...(c.before?.selection ? { selection: c.before.selection } : {}) }] : []);
+
+  switch (c.action.do) {
+    case 'fill':
+    case 'type': {
+      if (el?.secure) return { undo: [], reversibility: 'may-not', why: 'Bungee never saves what is in a password field.' };
+      const u = setBack();
+      if (u.length) return { undo: u, reversibility: 'can' };
+      if (c.appId) return { undo: [{ kind: 'app-undo', appId: c.appId, count: 1 }], reversibility: 'may-not', why: "Bungee couldn't read the field first, so it will try the app's own undo." };
+      return { undo: [], reversibility: 'may-not', why: "Bungee couldn't read the field first." };
+    }
+    case 'check': {
+      if (t && c.before?.checked !== undefined) return { undo: [{ kind: 'set-checked', target: t, checked: c.before.checked }], reversibility: 'can' };
+      return { undo: [], reversibility: 'may-not', why: "Bungee couldn't read the setting first." };
+    }
+    case 'select': {
+      if (t && c.before?.selectedOption !== undefined) return { undo: [{ kind: 'select', target: t, option: c.before.selectedOption }], reversibility: 'can' };
+      return { undo: [], reversibility: 'may-not', why: "Bungee couldn't read the choice first." };
+    }
+    case 'click': {
+      if (el && TOGGLES.has(el.role) && t && c.before?.checked !== undefined && !('right' in c.action && c.action.right)) {
+        return { undo: [{ kind: 'set-checked', target: t, checked: c.before.checked }], reversibility: 'can' };
+      }
+      if (el?.role === 'link') return { undo: [], reversibility: 'may-not', why: 'A link can open or change a page in ways Bungee cannot reverse.' };
+      // These only move focus or the view, or select something. Nothing is lost if they are left.
+      if (el && FOCUS_ONLY.has(el.role) && !('right' in c.action && c.action.right)) return { undo: [], reversibility: 'can' };
+      return { undo: [], reversibility: 'may-not', why: 'Bungee cannot tell what this click changed.' };
+    }
+    case 'key': {
+      const combo = parseCombo(c.action.keys);
+      const mods = [...combo.mods];
+      const copyKey = c.os === 'mac' ? 'cmd' : 'ctrl';
+      const isClipboardWrite = mods.length === 1 && mods[0] === copyKey && (combo.key === 'c' || combo.key === 'x');
+      const isPaste = mods.length === 1 && mods[0] === copyKey && combo.key === 'v';
+      const undo: Undo[] = [];
+      if (isClipboardWrite && c.clipboard?.text !== undefined && c.clipboard.text.length <= MAX_SAVED_TEXT && c.clipboard.otherTypes.length === 0) {
+        undo.push({ kind: 'restore-clipboard', text: c.clipboard.text });
+      } else if (isClipboardWrite) {
+        return { undo: [], reversibility: 'may-not', why: 'The clipboard held something Bungee cannot save, like a picture.' };
+      }
+      if (mods.length === 0 && MOVE_KEYS.has(combo.key)) return { undo, reversibility: 'can' };
+      // Enter in a one-line field usually submits something, so it is not just an edit.
+      const editKey = EDIT_KEYS.has(combo.key) && (combo.key !== 'enter' || el?.role === 'textarea');
+      const editsText = el && TEXT_ROLES.has(el.role) && ((mods.length === 0 && (editKey || combo.key.length === 1)) || isPaste || (isClipboardWrite && combo.key === 'x'));
+      if (editsText) {
+        const u = setBack();
+        if (!u.length) return { undo, reversibility: 'may-not', why: "Bungee couldn't read the field first." };
+        return { undo: [...undo, ...u], reversibility: 'can' };
+      }
+      if (isClipboardWrite && combo.key === 'c') return { undo, reversibility: 'can' };
+      return { undo, reversibility: 'may-not', why: `Bungee cannot tell what ${c.action.keys} changed.` };
+    }
+    case 'scroll':
+      return { undo: [], reversibility: 'can' };
+    case 'open':
+      // Completed after acting, when the driver says whether it started the app or opened a window.
+      return { undo: c.frontmostAppId ? [{ kind: 'activate-app', appId: c.frontmostAppId }] : [], reversibility: 'can' };
+    case 'switch':
+      return { undo: c.frontmostAppId ? [{ kind: 'activate-app', appId: c.frontmostAppId }] : [], reversibility: 'can' };
+    case 'wait':
+    case 'ask':
+    case 'done':
+    case 'fail':
+      return { undo: [], reversibility: 'can' };
+  }
+}

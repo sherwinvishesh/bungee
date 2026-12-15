@@ -1,0 +1,88 @@
+// Turns the model's choice of target into something the driver can find again.
+//
+// A reference must come from the latest snapshot. A point must carry the name
+// of what is there, and it snaps to the nearest visible, enabled element with
+// exactly that name. Destructive labels never move far, and ties go to the
+// person.
+
+import type { Point, Rect, Snapshot, SnapshotElement, Target } from '@bungee/driver';
+import type { ModelAction } from '../actions/types';
+import { basic, variants } from '../gate/normalise';
+import { matchLabels } from '../gate/labels';
+
+export type Resolution =
+  | { ok: true; element: SnapshotElement | null; target: Target | null; point?: Point; snappedFrom?: Point }
+  | { ok: false; problem: 'unknown-ref' | 'no-match' | 'ambiguous' | 'too-far'; message: string; candidates?: SnapshotElement[] };
+
+/** Furthest a click on a destructive label may be moved, in points. */
+export const MAX_SNAP_DESTRUCTIVE = 24;
+/** Furthest any other click may be moved, in points. */
+export const MAX_SNAP = 400;
+/** Two candidates closer than this to each other's distance are a tie. */
+const TIE_MARGIN = 4;
+
+export function targetFor(snap: Snapshot, el: SnapshotElement): Target {
+  return { snapshotId: snap.id, ref: el.ref, expect: { role: el.role, name: el.name } };
+}
+
+function distance(p: Point, r: Rect): number {
+  const dx = Math.max(r.x - p.x, 0, p.x - (r.x + r.width));
+  const dy = Math.max(r.y - p.y, 0, p.y - (r.y + r.height));
+  return Math.hypot(dx, dy);
+}
+
+function contains(r: Rect, p: Point): boolean {
+  return p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height;
+}
+
+function isDestructive(name: string): boolean {
+  return matchLabels(variants(name)).length > 0;
+}
+
+export function resolveTarget(action: ModelAction, snap: Snapshot): Resolution {
+  const byRef = new Map(snap.elements.map((e) => [e.ref, e]));
+  const ref = 'ref' in action && typeof action.ref === 'string' ? action.ref : undefined;
+  if (ref !== undefined) {
+    const el = byRef.get(ref);
+    if (!el) return { ok: false, problem: 'unknown-ref', message: `${ref} is not on the current screen. Choose a reference from the latest list.` };
+    return { ok: true, element: el, target: targetFor(snap, el) };
+  }
+  if (action.do === 'click' && 'x' in action) {
+    const p = { x: action.x, y: action.y };
+    const want = basic(action.name);
+    const named = snap.elements.filter((e) => e.bounds && e.enabled && want !== '' && basic(e.name) === want);
+    if (named.length) {
+      const ranked = named.map((e) => ({ e, d: distance(p, e.bounds as Rect) })).sort((a, b) => a.d - b.d);
+      const best = ranked[0]!;
+      const limit = isDestructive(action.name) ? MAX_SNAP_DESTRUCTIVE : MAX_SNAP;
+      if (best.d > limit) {
+        return { ok: false, problem: 'too-far', message: `The nearest "${action.name}" is ${Math.round(best.d)} points from where you pointed. Use its reference instead.` };
+      }
+      const ties = ranked.filter((r) => r.d - best.d < TIE_MARGIN);
+      if (ties.length > 1) {
+        return { ok: false, problem: 'ambiguous', message: `There are ${ties.length} elements called "${action.name}" near that point.`, candidates: ties.map((t) => t.e) };
+      }
+      const b = best.e.bounds as Rect;
+      return { ok: true, element: best.e, target: targetFor(snap, best.e), point: { x: b.x + b.width / 2, y: b.y + b.height / 2 }, snappedFrom: p };
+    }
+    // Nothing with that name. Click the point itself; the gate treats an unknown target with care.
+    const under = snap.elements.filter((e) => e.bounds && contains(e.bounds, p)).sort((a, b) => area(a.bounds as Rect) - area(b.bounds as Rect))[0];
+    if (under && !under.enabled && basic(under.name) === want) {
+      return { ok: false, problem: 'no-match', message: `"${action.name}" is disabled right now.` };
+    }
+    if (under && under.name && !under.unnamed) {
+      return { ok: false, problem: 'no-match', message: `At that point is ${under.role} "${under.name}", not "${action.name}". Use a reference.` };
+    }
+    return { ok: true, element: null, target: null, point: p };
+  }
+  // Actions without a target, and ref-less typing (which goes to the focused element).
+  if (action.do === 'type' || action.do === 'key') {
+    const f = snap.elements.find((e) => e.focused) ?? null;
+    return { ok: true, element: f, target: f ? targetFor(snap, f) : null };
+  }
+  return { ok: true, element: null, target: null };
+}
+
+function area(r: Rect): number {
+  return r.width * r.height;
+}
