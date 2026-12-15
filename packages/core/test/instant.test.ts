@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as fc from 'fast-check';
 import { INSTANT_COMMANDS, listInstantCommands, matchInstant, normalise } from '../src/index';
 
@@ -24,6 +24,7 @@ describe('instant command table', () => {
         .replace(/\(([^|)]+)[^)]*\)/g, '$1')
         .replace(/\{n\}/g, '3')
         .replace(/\{folder\}/g, 'downloads')
+        .replace(/\{literal\}/g, '"Safari"')
         .replace(/\{[a-z]+\}/g, 'Safari')
         .replace(/\s+/g, ' ')
         .trim();
@@ -189,6 +190,15 @@ describe('robustness', () => {
     );
   });
 
+  it('types only quoted text', () => {
+    expect(matchInstant('type "Hello there, world."', mac)?.steps).toEqual([{ kind: 'typeText', text: 'Hello there, world.' }]);
+    expect(matchInstant("please write 'Dear Sam'", mac)?.steps).toEqual([{ kind: 'typeText', text: 'Dear Sam' }]);
+    expect(id('type hello world')).toBeNull();
+    expect(id('write an email to Sam')).toBeNull();
+    expect(id('type "a" and then press enter')).toBeNull();
+    expect(id('type "a" "b"')).toBeNull();
+  });
+
   it('matches in well under a millisecond on average', () => {
     const inputs = ['scroll down', 'fill in the sign-up form', 'open TextEdit', "search for 'undo'", 'click the Create account button'];
     matchInstant('warm up', mac);
@@ -196,5 +206,13 @@ describe('robustness', () => {
     for (let i = 0; i < 1000; i++) matchInstant(inputs[i % inputs.length] ?? '', mac);
     const per = (performance.now() - start) / 1000;
     expect(per).toBeLessThan(1);
+  });
+});
+
+describe('the first match after start-up', () => {
+  it('already prefers fixed phrases over free-text slots', async () => {
+    vi.resetModules();
+    const fresh = await import('../src/instant/matcher');
+    expect(fresh.matchInstant('show desktop', mac)?.command.id).toBe('show-desktop');
   });
 });

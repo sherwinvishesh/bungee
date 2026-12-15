@@ -215,6 +215,13 @@ export const INSTANT_COMMANDS: InstantCommandDef[] = [
     changes: true,
   },
   {
+    id: 'type',
+    summary: 'Type quoted text where the cursor is',
+    phrases: { en: ['(type|enter|write) {literal}', '(type|enter|write) [out] {literal} here'] },
+    steps: (s) => [{ kind: 'typeText', text: s.literal ?? '' }],
+    changes: true,
+  },
+  {
     id: 'find',
     summary: 'Find on the page',
     phrases: { en: ['find', 'find (on|in) [this|the] page', '(find|search for) {text}'] },

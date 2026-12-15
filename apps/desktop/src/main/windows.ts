@@ -1,0 +1,298 @@
+// Bungee's windows: the bar, the overlay (one per display) and the approval
+// prompt. Every window is sandboxed, isolated, loads only local pages, and can't
+// navigate or open new windows.
+
+import { BrowserWindow, screen, session, type Display, type WebContents } from 'electron';
+import { APPROVE, BAR, LIMITS, OVERLAY, type ApprovalView, type BarView, type OverlayMark } from '../shared/ipc';
+import { page, preload } from './paths';
+
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+
+let hardened = false;
+
+/** Applies to every window and to the default session, once. */
+export function hardenSessions(): void {
+  if (hardened) return;
+  hardened = true;
+  const s = session.defaultSession;
+  s.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+  s.setPermissionCheckHandler(() => false);
+  s.webRequest.onHeadersReceived((d, cb) => cb({ responseHeaders: { ...d.responseHeaders, 'Content-Security-Policy': [CSP] } }));
+  // Bungee's own pages are files. Nothing else may load.
+  s.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !(d.url.startsWith('file://') || d.url.startsWith('devtools://')) }));
+}
+
+function lockDown(wc: WebContents): void {
+  wc.on('will-navigate', (e) => e.preventDefault());
+  wc.on('will-redirect', (e) => e.preventDefault());
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  wc.on('will-attach-webview', (e) => e.preventDefault());
+}
+
+function secure(name: string) {
+  return {
+    preload: preload(name),
+    sandbox: true,
+    contextIsolation: true,
+    nodeIntegration: false,
+    nodeIntegrationInWorker: false,
+    webSecurity: true,
+    allowRunningInsecureContent: false,
+    spellcheck: false,
+    devTools: process.env.BUNGEE_DEVTOOLS === '1',
+    backgroundThrottling: false,
+  } as const;
+}
+
+// ---------------------------------------------------------------------------
+// The bar
+
+export const BAR_WIDTH = 600;
+
+export class Bar {
+  readonly win: BrowserWindow;
+  private loaded: Promise<void>;
+  private view: BarView | null = null;
+  shownAt = 0;
+
+  constructor() {
+    this.win = new BrowserWindow({
+      width: BAR_WIDTH,
+      height: LIMITS.heightMin,
+      show: false,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      movable: true,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      hasShadow: true,
+      alwaysOnTop: true,
+      // A non-activating panel on macOS: typing here does not make Bungee the active app.
+      type: process.platform === 'darwin' ? 'panel' : 'toolbar',
+      title: 'Bungee',
+      backgroundColor: '#00000000',
+      webPreferences: secure('bar'),
+    });
+    this.win.setAlwaysOnTop(true, 'floating');
+    this.win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    this.win.setContentProtection(true);
+    lockDown(this.win.webContents);
+    this.loaded = this.win.loadFile(page('bar'));
+    this.win.on('blur', () => {
+      if (this.view && !this.view.busy && !this.view.message) this.hide();
+    });
+  }
+
+  get visible(): boolean {
+    return this.win.isVisible();
+  }
+
+  async show(focus: boolean): Promise<void> {
+    await this.loaded;
+    if (!this.win.isVisible()) this.place();
+    if (focus) {
+      this.win.show();
+      this.win.focus();
+      this.win.webContents.send(BAR.focus);
+    } else if (!this.win.isVisible()) {
+      this.win.showInactive();
+    }
+    this.shownAt = Date.now();
+  }
+
+  hide(): void {
+    if (this.win.isVisible()) this.win.hide();
+  }
+
+  update(v: BarView): void {
+    this.view = v;
+    void this.loaded.then(() => this.win.webContents.send(BAR.view, v));
+  }
+
+  resize(height: number): void {
+    const h = Math.round(Math.min(LIMITS.heightMax, Math.max(LIMITS.heightMin, height)));
+    const b = this.win.getBounds();
+    if (b.height !== h) this.win.setBounds({ ...b, height: h });
+  }
+
+  /** Near the top of the display the pointer is on, like a search field. */
+  private place(): void {
+    const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    const wa = d.workArea;
+    const x = Math.round(wa.x + (wa.width - BAR_WIDTH) / 2);
+    const y = Math.round(wa.y + wa.height * 0.18);
+    this.win.setBounds({ x, y, width: BAR_WIDTH, height: this.win.getBounds().height });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The overlay: transparent, click-through, one window per display.
+
+export class Overlays {
+  private readonly wins = new Map<number, { win: BrowserWindow; display: Display; loaded: Promise<void> }>();
+  private hideTimer: NodeJS.Timeout | null = null;
+
+  constructor() {
+    for (const d of screen.getAllDisplays()) this.add(d);
+    screen.on('display-added', (_e, d) => this.add(d));
+    screen.on('display-removed', (_e, d) => this.remove(d.id));
+    screen.on('display-metrics-changed', (_e, d) => {
+      const w = this.wins.get(d.id);
+      if (w) {
+        w.display = d;
+        w.win.setBounds(d.bounds);
+      }
+    });
+  }
+
+  private add(d: Display): void {
+    if (this.wins.has(d.id)) return;
+    const win = new BrowserWindow({
+      ...d.bounds,
+      show: false,
+      frame: false,
+      transparent: true,
+      focusable: false,
+      resizable: false,
+      movable: false,
+      skipTaskbar: true,
+      hasShadow: false,
+      enableLargerThanScreen: true,
+      type: process.platform === 'darwin' ? 'panel' : 'toolbar',
+      backgroundColor: '#00000000',
+      webPreferences: secure('overlay'),
+    });
+    win.setIgnoreMouseEvents(true);
+    win.setAlwaysOnTop(true, 'screen-saver');
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    win.setContentProtection(true);
+    lockDown(win.webContents);
+    this.wins.set(d.id, { win, display: d, loaded: win.loadFile(page('overlay')) });
+  }
+
+  private remove(id: number): void {
+    const w = this.wins.get(id);
+    if (!w) return;
+    this.wins.delete(id);
+    if (!w.win.isDestroyed()) w.win.destroy();
+  }
+
+  /** Marks a spot given in global screen points. */
+  mark(m: Omit<OverlayMark, 'rect' | 'point'> & { rect: OverlayMark['rect']; point: OverlayMark['point'] }): void {
+    if (this.hideTimer) clearTimeout(this.hideTimer);
+    this.hideTimer = null;
+    const at = m.point ?? (m.rect ? { x: m.rect.x + m.rect.width / 2, y: m.rect.y + m.rect.height / 2 } : null);
+    if (!at) return;
+    const target = screen.getDisplayNearestPoint({ x: Math.round(at.x), y: Math.round(at.y) });
+    for (const [id, w] of this.wins) {
+      if (id !== target.id) {
+        if (w.win.isVisible()) w.win.webContents.send(OVERLAY.clear);
+        continue;
+      }
+      const o = w.display.bounds;
+      const local: OverlayMark = {
+        ...m,
+        rect: m.rect ? { x: m.rect.x - o.x, y: m.rect.y - o.y, width: m.rect.width, height: m.rect.height } : null,
+        point: m.point ? { x: m.point.x - o.x, y: m.point.y - o.y } : null,
+      };
+      void w.loaded.then(() => {
+        if (w.win.isDestroyed()) return;
+        if (!w.win.isVisible()) w.win.showInactive();
+        w.win.webContents.send(OVERLAY.mark, local);
+      });
+    }
+  }
+
+  /** Clears every mark now, or after a short delay so the last one can be seen. */
+  clear(afterMs = 0): void {
+    if (this.hideTimer) clearTimeout(this.hideTimer);
+    const run = () => {
+      this.hideTimer = null;
+      for (const w of this.wins.values()) {
+        if (w.win.isDestroyed()) continue;
+        w.win.webContents.send(OVERLAY.clear);
+        w.win.hide();
+      }
+    };
+    if (afterMs > 0) this.hideTimer = setTimeout(run, afterMs);
+    else run();
+  }
+
+  windowIds(): number[] {
+    return [...this.wins.values()].map((w) => w.win.webContents.id);
+  }
+
+  destroy(): void {
+    for (const id of [...this.wins.keys()]) this.remove(id);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The approval prompt
+
+export const APPROVAL_SIZE = { width: 400, height: 236 } as const;
+
+export class ApprovalWindow {
+  readonly win: BrowserWindow;
+  readonly shownAt: number;
+
+  constructor(
+    readonly view: ApprovalView,
+    near: { x: number; y: number; width: number; height: number } | null,
+  ) {
+    const { x, y } = placeNear(near, APPROVAL_SIZE);
+    this.win = new BrowserWindow({
+      x,
+      y,
+      ...APPROVAL_SIZE,
+      show: false,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      hasShadow: true,
+      title: 'Bungee needs your answer',
+      backgroundColor: '#00000000',
+      webPreferences: secure('approve'),
+    });
+    this.win.setAlwaysOnTop(true, 'pop-up-menu');
+    this.win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    this.win.setContentProtection(true);
+    lockDown(this.win.webContents);
+    this.shownAt = Date.now();
+    void this.win.loadFile(page('approve')).then(() => {
+      if (this.win.isDestroyed()) return;
+      this.win.webContents.send(APPROVE.show, view);
+      this.win.show();
+      this.win.focus();
+    });
+  }
+
+  close(): void {
+    if (!this.win.isDestroyed()) this.win.destroy();
+  }
+}
+
+/** Beside the target if there is room, otherwise centred on the display. */
+export function placeNear(
+  near: { x: number; y: number; width: number; height: number } | null,
+  size: { width: number; height: number },
+): { x: number; y: number } {
+  const d = near ? screen.getDisplayNearestPoint({ x: Math.round(near.x), y: Math.round(near.y) }) : screen.getPrimaryDisplay();
+  const wa = d.workArea;
+  const gap = 16;
+  const clampX = (x: number) => Math.round(Math.min(wa.x + wa.width - size.width - 8, Math.max(wa.x + 8, x)));
+  const clampY = (y: number) => Math.round(Math.min(wa.y + wa.height - size.height - 8, Math.max(wa.y + 8, y)));
+  if (!near) return { x: clampX(wa.x + (wa.width - size.width) / 2), y: clampY(wa.y + (wa.height - size.height) / 3) };
+  if (near.x + near.width + gap + size.width <= wa.x + wa.width) return { x: clampX(near.x + near.width + gap), y: clampY(near.y + near.height / 2 - size.height / 2) };
+  if (near.x - gap - size.width >= wa.x) return { x: clampX(near.x - gap - size.width), y: clampY(near.y + near.height / 2 - size.height / 2) };
+  if (near.y + near.height + gap + size.height <= wa.y + wa.height) return { x: clampX(near.x + near.width / 2 - size.width / 2), y: clampY(near.y + near.height + gap) };
+  return { x: clampX(near.x + near.width / 2 - size.width / 2), y: clampY(near.y - gap - size.height) };
+}

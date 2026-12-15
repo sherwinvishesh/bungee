@@ -95,7 +95,7 @@ function compileAll(locale: string): Compiled[] {
   const free = out.filter((c) => !fixed.includes(c) && !counted.includes(c));
   compiled = [...fixed, ...counted, ...free];
   compiledLocale = locale;
-  return out;
+  return compiled;
 }
 
 /** Restores quoted spans inside a captured slot, and rejects slots made only of filler. */
@@ -127,6 +127,11 @@ export function matchInstant(input: string, o: MatchOptions): InstantMatch | nul
       const raw = m.groups?.[name];
       if (raw === undefined) continue;
       const hasQuote = raw.includes(Q_OPEN);
+      // A {literal} slot takes exactly one quoted span, so only quoted text is ever typed.
+      if (name === 'literal' && !/^⟦\d+⟧$/.test(raw.trim())) {
+        rejected = true;
+        break;
+      }
       if (!hasQuote && SLOT_STOPWORDS.test(raw)) {
         rejected = true;
         break;

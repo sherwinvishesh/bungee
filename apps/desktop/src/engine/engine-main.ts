@@ -89,9 +89,13 @@ async function start(c: EngineConfig): Promise<void> {
   config = c;
   const d = new HelperDriver({ command: c.helperPath, args: c.ownPids.flatMap((p) => ['--own-pid', String(p)]), platform: process.platform as 'darwin' });
   driver = d;
+  // If the helper dies, stop the task safely, tell the main process, and exit.
+  // The main process starts a fresh engine and helper on the next request.
   d.onExit((why) => {
     send({ t: 'helper-died', why });
-    void engine?.stop('driver-died');
+    void Promise.resolve(engine?.stop('driver-died'))
+      .catch(() => undefined)
+      .finally(() => setTimeout(() => process.exit(3), 50));
   });
   const journal = new Journal(new FileJournalStore(join(c.dataDir, 'journal', 'journal.jsonl')));
   engine = new Engine({ driver: d, model, journal, approver, os: c.os, onEvent });
