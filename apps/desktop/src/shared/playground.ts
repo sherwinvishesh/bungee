@@ -2,7 +2,7 @@
 
 export const PLAYGROUND_LOG = 'playground:log';
 
-export const SCENES = ['grid', 'form', 'notes', 'toggles', 'actions', 'icons', 'modal', 'moving', 'duplicates'] as const;
+export const SCENES = ['grid', 'form', 'notes', 'toggles', 'actions', 'icons', 'modal', 'moving', 'duplicates', 'long'] as const;
 export type SceneName = (typeof SCENES)[number];
 
 /** Twenty buttons with different names, for "click <name>" tests. */

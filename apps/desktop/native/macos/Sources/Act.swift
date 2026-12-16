@@ -251,9 +251,19 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
                 return .good("event-global")
             }
         }
-        guard drive else { return .bad("background-not-possible", "Scrolling without a target needs Drive mode.") }
+        // No target: the app's focused element, then the biggest scroll area in its window.
+        guard let pid = implicitPid(a.str("appId")) else { return .bad("target-gone", "No app to scroll.") }
+        if ownPids.contains(pid) { return .bad("own-window", "Bungee does not scroll its own windows.") }
+        let appEl = AXUIElementCreateApplication(pid)
+        let win = axEl(appEl, "AXFocusedWindow") ?? axEl(appEl, "AXMainWindow")
+        if let f = axEl(appEl, "AXFocusedUIElement"), viaScrollBar(f) { return .good("accessibility") }
+        if let win, let area = biggestScrollArea(in: win, vertical: vertical), viaScrollBar(area) { return .good("accessibility") }
+        guard drive else { return .bad("background-not-possible", "This window has no scroll bar Bungee can move from the background.") }
+        // Over the app's own window, never wherever the pointer happens to be.
+        guard let win, let middle = center(win) else { return .bad("target-gone", "The app has no window to scroll.") }
+        _ = activate(pid: pid)
         let lines = Int32(amount * 3) * Int32(-sign)
-        scrollAt(nil, dx: vertical ? 0 : lines, dy: vertical ? lines : 0)
+        scrollAt(middle, dx: vertical ? 0 : lines, dy: vertical ? lines : 0)
         return .good("event-global")
 
     case "setChecked":
@@ -397,4 +407,22 @@ func openApp(_ name: String, activate: Bool) -> Receipt {
     var r = Receipt.good("system")
     if !wasRunning, let id = app.bundleIdentifier { r.created = ["apps": [id]] }
     return r
+}
+
+/// The largest scroll area in a window that has a scroll bar in the wanted direction.
+func biggestScrollArea(in win: AXUIElement, vertical: Bool) -> AXUIElement? {
+    var queue: [(AXUIElement, Int)] = [(win, 0)]
+    var best: (AXUIElement, CGFloat)?
+    var seen = 0
+    while !queue.isEmpty, seen < 600 {
+        let (el, depth) = queue.removeFirst()
+        seen += 1
+        if axStr(el, "AXRole") == "AXScrollArea", axEl(el, vertical ? "AXVerticalScrollBar" : "AXHorizontalScrollBar") != nil {
+            let f = axFrame(el) ?? .zero
+            if best == nil || f.width * f.height > best!.1 { best = (el, f.width * f.height) }
+            continue
+        }
+        if depth < 10 { queue += axEls(el, "AXChildren").map { ($0, depth + 1) } }
+    }
+    return best?.0
 }

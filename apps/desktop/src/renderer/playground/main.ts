@@ -25,6 +25,22 @@ function show(scene: string): void {
 window.addEventListener('hashchange', () => show(location.hash.slice(1)));
 
 // ---------------------------------------------------------------------------
+// A long, wide page: the log records where it ends up after each scroll.
+
+const rows = $<HTMLOListElement>('rows');
+for (let i = 1; i <= 80; i++) {
+  const li = document.createElement('li');
+  li.textContent = `Row ${i}`;
+  rows.append(li);
+}
+const main = $<HTMLElement>('main');
+let settle: ReturnType<typeof setTimeout> | undefined;
+main.addEventListener('scroll', () => {
+  clearTimeout(settle);
+  settle = setTimeout(() => pg.log('scrolled', { top: Math.round(main.scrollTop), left: Math.round(main.scrollLeft) }), 120);
+});
+
+// ---------------------------------------------------------------------------
 // Buttons by name: twenty different names, for "click <name>" tests.
 
 
@@ -84,6 +100,20 @@ signup.addEventListener('submit', (e) => {
 $('n-save').addEventListener('click', () => {
   $('n-saved').hidden = false;
   pg.log('note-save', { scene: 'notes', title: $<HTMLInputElement>('n-title').value, body: $<HTMLTextAreaElement>('n-body').value });
+});
+
+// Every edit and selection in the two note fields, so typing, undo, cut and paste can be checked.
+const noteFields = { title: $<HTMLInputElement>('n-title'), body: $<HTMLTextAreaElement>('n-body') };
+for (const [field, el] of Object.entries(noteFields)) {
+  el.addEventListener('input', () => pg.log('text', { scene: 'notes', field, value: el.value }));
+}
+let selecting: ReturnType<typeof setTimeout> | undefined;
+document.addEventListener('selectionchange', () => {
+  clearTimeout(selecting);
+  selecting = setTimeout(() => {
+    const entry = Object.entries(noteFields).find(([, el]) => el === document.activeElement);
+    if (entry) pg.log('selected', { scene: 'notes', field: entry[0], start: entry[1].selectionStart ?? 0, end: entry[1].selectionEnd ?? 0 });
+  }, 80);
 });
 
 // ---------------------------------------------------------------------------
