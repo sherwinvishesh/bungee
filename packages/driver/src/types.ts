@@ -184,6 +184,8 @@ export interface Snapshot {
   truncated: boolean;
   /** A secure field has keyboard focus. Frames must be held back. */
   secureFocus: boolean;
+  /** The session is locked, or another user has the console. Nothing may be done. */
+  screenLocked?: boolean;
   /** Wall time the backend spent, for budgets. */
   elapsedMs: number;
 }
@@ -260,7 +262,8 @@ export interface ActionReceipt {
     | 'paused'
     | 'own-window'
     | 'driver-error'
-    | 'permission-missing';
+    | 'permission-missing'
+    | 'screen-locked';
   detail?: string;
   elapsedMs: number;
   /** Facts the action created that snap back needs (e.g. the window it opened). */

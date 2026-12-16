@@ -428,12 +428,13 @@ func windowJSON(_ win: AXUIElement, app: NSRunningApplication) -> [String: Any] 
 func snapshot(_ p: Params) throws -> [String: Any] {
     guard AXIsProcessTrusted() else { throw HelperError(code: "permission", msg: "Accessibility permission is not granted.") }
     let started = nowMs()
+    let locked = screenLocked()
     let timeout = max(200, p.num("timeoutMs") ?? 3000)
     let maxEls = max(10, p.int("maxElements") ?? 400)
     let app: NSRunningApplication?
     if let id = p.str("appId") { app = runningApp(id) } else { app = frontApp() }
     guard let app else {
-        return ["app": NSNull(), "window": NSNull(), "elements": [] as [Any], "truncated": false, "secureFocus": IsSecureEventInputEnabled(),
+        return ["app": NSNull(), "window": NSNull(), "elements": [] as [Any], "truncated": false, "secureFocus": IsSecureEventInputEnabled(), "screenLocked": locked,
                 "elapsedMs": nowMs() - started, "takenAt": Date().timeIntervalSince1970 * 1000, "id": snapshots.put(StoredSnapshot(pid: 0, elements: [], roles: [], names: []))]
     }
     let pid = app.processIdentifier
@@ -451,7 +452,7 @@ func snapshot(_ p: Params) throws -> [String: Any] {
         // Bungee never describes its own windows to a model.
         let id = snapshots.put(StoredSnapshot(pid: pid, elements: [], roles: [], names: []))
         return ["id": id, "app": appJSON(app), "window": NSNull(), "elements": [] as [Any], "truncated": false,
-                "secureFocus": secureFocus, "elapsedMs": nowMs() - started, "takenAt": Date().timeIntervalSince1970 * 1000]
+                "secureFocus": secureFocus, "screenLocked": locked, "elapsedMs": nowMs() - started, "takenAt": Date().timeIntervalSince1970 * 1000]
     }
 
     let win = targetWindow(appEl, windowId: p.str("window"), pid: pid)
@@ -470,7 +471,7 @@ func snapshot(_ p: Params) throws -> [String: Any] {
     return [
         "id": id, "takenAt": Date().timeIntervalSince1970 * 1000, "app": appJSON(app),
         "window": win.map { windowJSON($0, app: app) } ?? NSNull(), "elements": walker.out, "truncated": walker.truncated,
-        "secureFocus": secureFocus, "elapsedMs": nowMs() - started,
+        "secureFocus": secureFocus, "screenLocked": locked, "elapsedMs": nowMs() - started,
     ]
 }
 

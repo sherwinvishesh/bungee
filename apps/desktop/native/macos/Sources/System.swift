@@ -162,3 +162,10 @@ func waitForQuiet(_ p: Params) -> [String: Any] {
         usleep(10_000)
     }
 }
+
+/// True while the session is locked, or while another user has the console after a user switch.
+func screenLocked() -> Bool {
+    guard let d = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+    if (d["CGSSessionScreenIsLocked"] as? Bool) == true { return true }
+    return (d["kCGSSessionOnConsoleKey"] as? Bool) == false
+}

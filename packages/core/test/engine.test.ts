@@ -322,6 +322,18 @@ describe('engine: targets', () => {
     expect(desk.node('com.apple.calculator', 'display').value).toBe('111');
   });
 
+  it('does nothing and stops while the screen is locked', async () => {
+    const r = await rig([scenes.calculatorApp()], [{ actions: [{ do: 'click', ref: 'e2' }] }]);
+    await r.desk.act({ kind: 'openApp', name: 'Calculator' }, { mode: 'background', timeoutMs: 1000 });
+    r.desk.recorded.length = 0;
+    r.desk.screenLocked = true;
+    const res = await r.engine.run('press 1 in Calculator', { ...FAST, mode: 'drive' });
+    expect(res.status).toBe('needs-person');
+    expect(res.summary).toContain('screen is locked');
+    expect(r.desk.recorded).toHaveLength(0);
+    expect(r.model.requests).toHaveLength(1);
+  });
+
   it('asks the person to switch to Drive mode when an app only takes input in front', async () => {
     const r = await rig([scenes.foregroundOnlyApp()], [{ actions: [{ do: 'click', ref: 'e2' }] }]);
     const res = await r.engine.run('pick the brush', FAST);

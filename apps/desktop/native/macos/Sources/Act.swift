@@ -73,6 +73,8 @@ func typingBlocked(_ el: AXUIElement?) -> Bool {
 func act(_ p: Params) throws -> [String: Any] {
     let started = nowMs()
     guard AXIsProcessTrusted() else { return receiptJSON(.bad("permission-missing", "Accessibility permission is not granted."), started: started) }
+    // Keys sent while the screen is locked would land in the password field. Checked here as well as in the engine.
+    if screenLocked() { return receiptJSON(.bad("screen-locked", "The screen is locked."), started: started) }
     guard let a = p.obj("action"), let kind = a.str("kind") else { throw HelperError(code: "protocol", msg: "act needs an action") }
     let drive = p.str("mode") == "drive"
     let r = doAct(kind, a, drive: drive)
@@ -201,6 +203,21 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
             _ = activate(pid: pid)
             pressKey(combo, pid: nil)
             return .good("event-global")
+        }
+        // An app in the background has no key window, so it may drop a posted shortcut.
+        // Its own menu command for that shortcut works either way.
+        if NSRunningApplication(processIdentifier: pid)?.isActive != true {
+            switch pressMenuShortcut(combo, pid: pid) {
+            case .pressed(let title):
+                var r = Receipt.good("accessibility")
+                r.detail = "Chose \(title) from the app's menu."
+                return r
+            case .unavailable(let title):
+                // Commands for the focused document are greyed out while the app is in the background.
+                return .bad("background-not-possible", "\(title.isEmpty ? "That command" : title) is greyed out while the app is in the background.")
+            case .notFound:
+                break
+            }
         }
         pressKey(combo, pid: pid)
         return .good("event-to-app")

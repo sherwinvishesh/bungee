@@ -438,6 +438,7 @@ export class FakeDesktop implements DesktopDriver {
       elements,
       truncated,
       secureFocus,
+      screenLocked: this.screenLocked,
       elapsedMs: this.now() - started,
     };
   }
@@ -658,7 +659,7 @@ export class FakeDesktop implements DesktopDriver {
   }
 
   private perform(a: DriverAction, o: ActOptions): Omit<ActionReceipt, 'elapsedMs'> {
-    if (this.screenLocked) return { ok: false, delivered: 'none', reason: 'permission-missing', detail: 'screen locked' };
+    if (this.screenLocked) return { ok: false, delivered: 'none', reason: 'screen-locked', detail: 'The screen is locked.' };
     type Via = { error: Omit<ActionReceipt, 'elapsedMs'> } | { found: { app: FakeApp; win: FakeWindow; node: FakeNode } };
     const viaTarget = (t: Target): Via => {
       const found = this.resolve(t);

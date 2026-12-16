@@ -549,12 +549,15 @@ export class Engine {
       personWords: r.personWords.join('\n'),
       level: r.o.level,
       extraExcludedApps: r.o.extraExcludedApps,
-      screenLocked: false,
+      screenLocked: snap.screenLocked === true,
     });
     const targetInfo = el ? { name: el.name, role: el.role, ...(el.bounds ? { bounds: el.bounds } : {}) } : null;
 
     if (verdict.decision === 'never') {
       this.emit({ type: 'step', task: r.task, step: null, described, status: 'refused', reason: verdict.why, target: targetInfo });
+      if (verdict.rule === 'screen-locked') {
+        return { kind: 'stop', result: this.result(r, 'needs-person', 'The screen is locked. Unlock it, then ask again.') };
+      }
       this.emit({ type: 'note', task: r.task, text: `I won't do that: ${verdict.why}` });
       return { kind: 'not-acted', note: `Refused: ${described}. ${verdict.why} Bungee never does this. Find another way or stop.` };
     }
@@ -615,6 +618,9 @@ export class Engine {
       this.d.journal.outcome(r.task, step, { ok: false, reason: receipt.reason ?? 'driver-error' });
       const note = failureNote(described, receipt);
       this.emit({ type: 'step', task: r.task, step, described, status: 'failed', reason: note, target: targetInfo });
+      if (receipt.reason === 'screen-locked') {
+        return { kind: 'stop', result: this.result(r, 'needs-person', 'The screen is locked. Unlock it, then ask again.') };
+      }
       if (receipt.reason === 'background-not-possible') {
         return { kind: 'stop', result: this.result(r, 'needs-person', `${receipt.detail ?? 'This app only accepts input when it is in front.'} Switch to Drive mode to let Bungee use the real pointer and keyboard.`) };
       }
@@ -996,6 +1002,7 @@ function failureNote(described: string, r: ActionReceipt): string {
     'own-window': "it is one of Bungee's own windows",
     'driver-error': 'the desktop helper reported an error',
     'permission-missing': 'Bungee is missing a permission',
+    'screen-locked': 'the screen is locked',
   };
   return `Not done: ${described}, because ${why[r.reason ?? 'driver-error'] ?? 'it failed'}${r.detail ? ` (${r.detail})` : ''}.`;
 }

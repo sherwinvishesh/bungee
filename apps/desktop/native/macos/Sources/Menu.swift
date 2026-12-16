@@ -1,0 +1,72 @@
+import ApplicationServices
+import Foundation
+
+// Bits of AXMenuItemCmdModifiers. Zero means Command alone.
+private let MENU_SHIFT = 1
+private let MENU_OPTION = 2
+private let MENU_CONTROL = 4
+
+enum MenuShortcut {
+    case pressed(String)
+    case unavailable(String)
+    case notFound
+}
+
+/// Looks through an app's menu bar for the command bound to a key combination and presses it
+/// through accessibility. A key event posted to an app in the background is often dropped,
+/// because the app has no key window to route it to; a menu command works either way.
+/// The Apple menu (the first menu bar item) belongs to the system and is never searched.
+func pressMenuShortcut(_ c: Combo, pid: pid_t, budgetMs: Double = 250) -> MenuShortcut {
+    guard c.flags.contains(.maskCommand) else { return .notFound }
+    let keyName = String(c.canonical.split(separator: "+").last ?? "")
+    var want = 0
+    if c.flags.contains(.maskShift) { want |= MENU_SHIFT }
+    if c.flags.contains(.maskAlternate) { want |= MENU_OPTION }
+    if c.flags.contains(.maskControl) { want |= MENU_CONTROL }
+
+    let app = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(app, 0.25)
+    guard let bar = axEl(app, "AXMenuBar") else { return .notFound }
+    let started = nowMs()
+    var visited = 0
+    var greyed: String?
+
+    func bound(_ item: AXUIElement) -> Bool {
+        guard let mods = (axGet(item, "AXMenuItemCmdModifiers") as? NSNumber)?.intValue, mods == want else { return false }
+        if let ch = axStr(item, "AXMenuItemCmdChar"), !ch.isEmpty {
+            return keyName.count == 1 && ch.lowercased() == keyName
+        }
+        // Named keys (Return, arrows, Delete) are reported as a virtual key code instead of a character.
+        if keyName.count > 1, let vk = (axGet(item, "AXMenuItemCmdVirtualKey") as? NSNumber)?.intValue {
+            return vk == Int(c.key)
+        }
+        return false
+    }
+
+    func search(_ menu: AXUIElement, depth: Int) -> AXUIElement? {
+        for item in axEls(menu, "AXChildren") {
+            visited += 1
+            if visited > 3000 || nowMs() - started > budgetMs { return nil }
+            let children = axEls(item, "AXChildren")
+            if let sub = children.first(where: { axStr($0, "AXRole") == "AXMenu" }) {
+                if depth < 3, let hit = search(sub, depth: depth + 1) { return hit }
+                continue
+            }
+            guard bound(item) else { continue }
+            if axBoolean(item, "AXEnabled") == true { return item }
+            if greyed == nil { greyed = axStr(item, "AXTitle") ?? "" }
+        }
+        return nil
+    }
+
+    for (i, top) in axEls(bar, "AXChildren").enumerated() where i > 0 {
+        guard let menu = axEls(top, "AXChildren").first(where: { axStr($0, "AXRole") == "AXMenu" }) else { continue }
+        if let item = search(menu, depth: 1) {
+            let title = axStr(item, "AXTitle") ?? ""
+            return AXUIElementPerformAction(item, "AXPress" as CFString) == .success ? .pressed(title) : .notFound
+        }
+        if nowMs() - started > budgetMs { break }
+    }
+    if let greyed { return .unavailable(greyed) }
+    return .notFound
+}
