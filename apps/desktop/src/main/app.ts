@@ -5,7 +5,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { app, globalShortcut, ipcMain, Menu, nativeImage, Tray, type IpcMainEvent } from 'electron';
+import { app, globalShortcut, ipcMain, Menu, nativeImage, powerSaveBlocker, Tray, type IpcMainEvent } from 'electron';
 import {
   controlEndpoint,
   ControlServer,
@@ -194,11 +194,23 @@ function sentence(s: string): string {
 // ---------------------------------------------------------------------------
 // Engine events
 
+// Bungee's input is not the person's, so the system does not count it as activity. Without
+// this, a task left to run would be stopped part-way by the display sleeping and locking.
+let awake: number | null = null;
+function keepDisplayAwake(on: boolean): void {
+  if (on && awake === null) awake = powerSaveBlocker.start('prevent-display-sleep');
+  if (!on && awake !== null) {
+    powerSaveBlocker.stop(awake);
+    awake = null;
+  }
+}
+
 function onEvent(e: EngineEvent): void {
   control?.broadcast({ ev: 'engine', e });
   switch (e.type) {
     case 'task-start':
       setView({ busy: true, status: 'Starting', step: e.request, message: '', tone: 'neutral', mode: e.mode, from: pendingFrom ?? 'bar' });
+      keepDisplayAwake(true);
       void bar.show(false);
       return;
     case 'state':
@@ -224,6 +236,7 @@ function onEvent(e: EngineEvent): void {
     case 'task-end': {
       const w = END_WORDS[e.result.status];
       setView({ busy: false, status: w.status, tone: w.tone, message: e.result.summary });
+      keepDisplayAwake(false);
       pendingFrom = null;
       overlays.clear(view.mode === 'preview' ? 4000 : 900);
       return;
@@ -235,6 +248,7 @@ function onEvent(e: EngineEvent): void {
 
 function onProblem(text: string): void {
   setView({ message: text, tone: 'bad', busy: false });
+  keepDisplayAwake(false);
   overlays.clear();
   for (const w of approvals.values()) w.close();
   approvals.clear();
@@ -439,8 +453,15 @@ async function tellOwnPids(): Promise<void> {
 // ---------------------------------------------------------------------------
 // The local control channel, for the CLI, the MCP server and tests. It can never approve.
 
+/** Test mode only: what the engine's network guard refused, or null when the guard is off. */
+async function engineNetworkGuard(): Promise<{ refused: string[] } | null> {
+  if (!engine.ready) return null;
+  const s = await engine.call<{ networkGuard?: { refused: string[] } | null }>('status', {}, 1000).catch(() => null);
+  return s?.networkGuard ?? null;
+}
+
 const handlers: Record<string, ControlHandler> = {
-  status: () => ({
+  status: async () => ({
     app: appName,
     version: app.getVersion(),
     pid: process.pid,
@@ -456,6 +477,7 @@ const handlers: Record<string, ControlHandler> = {
     playground: playground?.pid ?? null,
     mode: settings.get().mode,
     level: settings.get().level,
+    networkGuard: await engineNetworkGuard(),
   }),
   run: async (p, ctx) => {
     const t = check.text(p);
@@ -534,6 +556,7 @@ async function startControl(): Promise<void> {
 
 async function cleanUp(): Promise<void> {
   globalShortcut.unregisterAll();
+  keepDisplayAwake(false);
   for (const w of approvals.values()) w.close();
   approvals.clear();
   closePlayground();

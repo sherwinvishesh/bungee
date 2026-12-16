@@ -8,6 +8,7 @@ import {
   describeScreen,
   Engine,
   FileJournalStore,
+  installNetworkGuard,
   Journal,
   matchInstant,
   ProviderError,
@@ -75,6 +76,10 @@ class WindowApprover implements Approver {
   }
 }
 
+// Test mode only (the e2e runner sets this): every connection that does not stay on this
+// computer is refused and recorded, which proves a run made no model or network call.
+const networkGuard = process.env.BUNGEE_TEST_NETWORK_GUARD === '1' ? installNetworkGuard() : null;
+
 let config: EngineConfig | null = null;
 let driver: HelperDriver | null = null;
 let engine: Engine | null = null;
@@ -141,6 +146,8 @@ async function look(p: Record<string, unknown>): Promise<unknown> {
     window: snap.window,
     elapsedMs: snap.elapsedMs,
     count: snap.elements.length,
+    secureFocus: snap.secureFocus,
+    screenLocked: snap.screenLocked === true,
     text: describeScreen(snap, { maxElements: 400, maxValueChars: 400 }),
     elements: p.elements ? snap.elements : undefined,
   };
@@ -161,7 +168,7 @@ async function call(m: string, p: Record<string, unknown>): Promise<unknown> {
     case 'steer':
       return engine.steer(String(p.text ?? ''), p.from === 'person' ? 'person' : 'agent');
     case 'status':
-      return { busy: engine.busy, helper: driver.alive };
+      return { busy: engine.busy, helper: driver.alive, networkGuard: networkGuard ? { refused: [...networkGuard.refused] } : null };
     case 'permissions':
       return driver.permissions();
     case 'request-permission':
