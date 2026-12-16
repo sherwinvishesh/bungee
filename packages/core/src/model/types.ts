@@ -63,11 +63,20 @@ export type TurnEvent =
   | { type: 'action'; action: ModelAction; index: number; repaired: string[] }
   | { type: 'bad-action'; error: string; raw: string; index: number }
   | { type: 'usage'; usage: Usage }
-  | { type: 'done'; stop: 'end' | 'length' | 'aborted'; problem: string | null };
+  | {
+      type: 'done';
+      stop: 'end' | 'length' | 'aborted';
+      /** Why the reply could not be read, if it could not. */
+      problem: string | null;
+      /** Something the person should know about this turn, e.g. the server cut off the start of the request. */
+      warning?: string;
+    };
 
 export type ProviderErrorCode =
   | 'auth'
   | 'rate-limit'
+  /** The account has no credit or has reached a hard limit. Waiting does not help. */
+  | 'quota'
   | 'server'
   | 'timeout'
   | 'network'
@@ -83,6 +92,8 @@ export class ProviderError extends Error {
     readonly code: ProviderErrorCode,
     message: string,
     readonly retryAfterMs: number | null = null,
+    /** How many times the request was sent, counting retries the adapter already made. */
+    readonly attempts = 1,
   ) {
     super(message);
     this.name = 'ProviderError';

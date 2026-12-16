@@ -431,6 +431,7 @@ export class Engine {
           }
           if (ev.type === 'done') {
             if (ev.stop === 'length') notes.push('Your reply was cut off. Send fewer actions at a time.');
+            if (ev.warning) this.emit({ type: 'note', task: r.task, text: ev.warning });
             break;
           }
           if (ev.type === 'bad-action') {
@@ -851,7 +852,8 @@ export class Engine {
         if (r.ac.signal.aborted) throw new Stopped(r.stopReason ?? 'person');
         // Steered or paused before the first word arrived: an empty turn, then look again.
         if (signal.aborted) return emptyStream<TurnEvent>();
-        if (!(err instanceof ProviderError) || attempt >= 1) throw err;
+        // Adapters retry passing trouble themselves; only add one try for those that did not.
+        if (!(err instanceof ProviderError) || attempt >= 1 || err.attempts > 1) throw err;
         if (!['rate-limit', 'server', 'timeout', 'network'].includes(err.code)) throw err;
         attempt += 1;
         const wait = err.code === 'rate-limit' ? Math.min(err.retryAfterMs ?? 2000, 30_000) : 1000;
