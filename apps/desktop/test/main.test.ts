@@ -1,0 +1,103 @@
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { DEFAULTS, parseSettings, prettyShortcut, SettingsStore } from '../src/main/settings';
+import * as check from '../src/main/validate';
+import { checkLog, GRID_NAMES, SCENES } from '../src/shared/playground';
+
+describe('settings', () => {
+  let dir = '';
+  afterEach(() => {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+    dir = '';
+  });
+
+  it('falls back per value, not all or nothing', () => {
+    expect(parseSettings(null)).toEqual(DEFAULTS);
+    expect(parseSettings({ mode: 'drive', level: 'reckless', shortcut: '' })).toEqual({ ...DEFAULTS, mode: 'drive' });
+    expect(parseSettings({ shortcut: 'x'.repeat(200) }).shortcut).toBe(DEFAULTS.shortcut);
+  });
+
+  it('survives a restart, and a broken file', () => {
+    dir = mkdtempSync(join(tmpdir(), 'bungee-settings-'));
+    new SettingsStore(dir).update({ mode: 'preview', level: 'every-step' });
+    const file = join(dir, 'settings.json');
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(new SettingsStore(dir).get()).toMatchObject({ mode: 'preview', level: 'every-step' });
+    writeFileSync(file, '{ not json');
+    expect(new SettingsStore(dir).get()).toEqual(DEFAULTS);
+  });
+
+  it('cannot be talked into an unknown mode', () => {
+    dir = mkdtempSync(join(tmpdir(), 'bungee-settings-'));
+    const s = new SettingsStore(dir);
+    s.update({ mode: 'warp' as never });
+    expect(JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8')).mode).toBe(DEFAULTS.mode);
+  });
+
+  it('shows shortcuts the way people read them', () => {
+    expect(prettyShortcut('CommandOrControl+Shift+Space', 'darwin')).toBe('⌘⇧Space');
+    expect(prettyShortcut('CommandOrControl+Shift+Space', 'win32')).toBe('Ctrl+Shift+Space');
+    expect(prettyShortcut('Alt+K', 'linux')).toBe('Alt+K');
+  });
+});
+
+describe('window message checks', () => {
+  it('accepts only sensible text', () => {
+    expect(check.text({ text: '  open Calculator ' })).toBe('open Calculator');
+    expect(check.text({ text: '   ' })).toBeNull();
+    expect(check.text({ text: 'x'.repeat(4001) })).toBeNull();
+    expect(check.text('open Calculator')).toBeNull();
+    expect(check.text({ text: 42 })).toBeNull();
+  });
+
+  it('accepts only known modes, panes and finite heights', () => {
+    expect(check.mode({ mode: 'drive' })).toBe('drive');
+    expect(check.mode({ mode: 'free' })).toBeNull();
+    expect(check.pane({ pane: 'screenRecording' })).toBe('screenRecording');
+    expect(check.pane({ pane: 'fullDiskAccess' })).toBeNull();
+    expect(check.height({ height: 120 })).toBe(120);
+    expect(check.height({ height: Number.NaN })).toBeNull();
+  });
+
+  it('reads approval answers strictly', () => {
+    expect(check.answer({ id: 'a3', answer: 'yes', trusted: true })).toEqual({ id: 'a3', answer: 'yes', trusted: true });
+    expect(check.answer({ id: 'a3', answer: 'YES', trusted: true })).toBeNull();
+    expect(check.answer({ id: '../a3', answer: 'yes', trusted: true })).toBeNull();
+    expect(check.answer({ id: 'a3', answer: 'no' })).toBeNull();
+  });
+
+  it('counts a yes only from the person, in the window, after the delay, with focus', () => {
+    const ok = { fromWindow: true, trusted: true, sinceShownMs: 900, armMs: 700, focused: true };
+    expect(check.yesCounts(ok)).toBe(true);
+    expect(check.yesCounts({ ...ok, fromWindow: false })).toBe(false);
+    expect(check.yesCounts({ ...ok, trusted: false })).toBe(false);
+    expect(check.yesCounts({ ...ok, sinceShownMs: 200 })).toBe(false);
+    // Not shown yet: the window records an infinite show time until it is on screen.
+    expect(check.yesCounts({ ...ok, sinceShownMs: Date.now() - Number.POSITIVE_INFINITY })).toBe(false);
+    expect(check.yesCounts({ ...ok, focused: false })).toBe(false);
+  });
+});
+
+describe('the Playground state log', () => {
+  it('keeps plain, small entries', () => {
+    expect(checkLog({ event: 'click', data: { scene: 'grid', name: 'Basil', trusted: true } })).toEqual({ event: 'click', data: { scene: 'grid', name: 'Basil', trusted: true } });
+    expect(checkLog({ event: 'form-submit', data: { errors: ['Enter your name.'], ok: false } })).not.toBeNull();
+  });
+
+  it('drops anything odd', () => {
+    expect(checkLog({ event: 'Click', data: {} })).toBeNull();
+    expect(checkLog({ event: 'click', data: [] })).toBeNull();
+    expect(checkLog({ event: 'click', data: { nested: { a: 1 } } })).toBeNull();
+    expect(checkLog({ event: 'click', data: { 'bad key': 1 } })).toBeNull();
+    expect(checkLog({ event: 'click', data: { n: Number.POSITIVE_INFINITY } })).toBeNull();
+    expect(checkLog({ event: 'click', data: { body: 'x'.repeat(2001) } })).toBeNull();
+  });
+
+  it('has twenty different button names and the scenes the tests use', () => {
+    expect(new Set(GRID_NAMES.map((n) => n.toLowerCase())).size).toBe(20);
+    expect(SCENES).toContain('grid');
+    expect(SCENES).toContain('actions');
+  });
+});

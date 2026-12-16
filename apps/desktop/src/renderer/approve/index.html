@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+<title>Bungee needs your answer</title>
+<link rel="stylesheet" href="../shared/theme.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="card" role="alertdialog" aria-labelledby="title" aria-describedby="what why">
+  <header><span class="mark" aria-hidden="true"></span><h1 id="title">Bungee wants to go ahead</h1></header>
+  <p id="what" class="what"></p>
+  <dl class="facts">
+    <div id="app-row"><dt>App</dt><dd id="app"></dd></div>
+    <div id="target-row"><dt>On</dt><dd id="target"></dd></div>
+  </dl>
+  <p id="why" class="why"></p>
+  <div class="buttons">
+    <button id="no" type="button" class="no">Don’t allow</button>
+    <button id="yes" type="button" class="yes" disabled>Allow once</button>
+  </div>
+  <div class="timer" aria-hidden="true"><span id="bar"></span></div>
+</main>
+<script src="main.js"></script>
+</body>
+</html>

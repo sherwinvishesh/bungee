@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+<title>Bungee</title>
+<link rel="stylesheet" href="../shared/theme.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="bar" class="bar">
+  <div class="row">
+    <span class="mark" aria-hidden="true"></span>
+    <label class="sr" for="ask">Tell Bungee what to do</label>
+    <input id="ask" type="text" autocomplete="off" spellcheck="false" maxlength="4000" placeholder="Tell Bungee what to do">
+    <label class="sr" for="mode">How Bungee acts</label>
+    <select id="mode">
+      <option value="background">Background</option>
+      <option value="drive">Drive</option>
+      <option value="preview">Preview</option>
+    </select>
+    <button id="stop" class="stop" type="button" hidden>Stop</button>
+  </div>
+  <section id="status" class="status" aria-live="polite" hidden>
+    <div class="line"><span id="dot" class="dot" aria-hidden="true"></span><span id="state"></span><span id="from" class="from"></span></div>
+    <p id="step" class="step"></p>
+    <p id="message" class="message"></p>
+  </section>
+  <section id="perm" class="notice" hidden>
+    <p id="perm-text"></p>
+    <div class="actions">
+      <button id="perm-ax" type="button">Open Accessibility settings</button>
+      <button id="perm-sr" type="button">Open Screen Recording settings</button>
+    </div>
+  </section>
+  <section id="keys" class="notice" hidden><p id="keys-text"></p></section>
+  <p id="hint" class="hint"></p>
+</main>
+<script src="main.js"></script>
+</body>
+</html>

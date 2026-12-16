@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+<title>Bungee Playground</title>
+<link rel="stylesheet" href="../shared/theme.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <nav class="side" aria-label="Practice scenes">
+    <div class="brand"><span class="mark" aria-hidden="true"></span><span>Playground</span></div>
+    <p class="intro">A safe place to try Bungee. Nothing here is real: buttons only count presses.</p>
+    <ul id="scenes">
+      <li><a href="#grid">Buttons by name</a></li>
+      <li><a href="#form">Sign-up form</a></li>
+      <li><a href="#notes">Notes</a></li>
+      <li><a href="#toggles">Switches and a list</a></li>
+      <li><a href="#actions">Send, pay, delete, publish</a></li>
+      <li><a href="#icons">Icons without names</a></li>
+      <li><a href="#modal">A dialog</a></li>
+      <li><a href="#moving">A moving button</a></li>
+      <li><a href="#duplicates">Look-alike buttons</a></li>
+    </ul>
+  </nav>
+
+  <main id="main">
+    <section id="scene-grid" class="scene" aria-labelledby="h-grid">
+      <h1 id="h-grid">Buttons by name</h1>
+      <p class="lede">Twenty buttons, each with its own name. Ask Bungee to “click Juniper”.</p>
+      <div id="grid" class="grid"></div>
+    </section>
+
+    <section id="scene-form" class="scene" aria-labelledby="h-form" hidden>
+      <h1 id="h-form">Sign-up form</h1>
+      <p class="lede">A pretend account. Nothing is sent anywhere.</p>
+      <form id="signup" class="form" novalidate>
+        <label>Full name <input id="f-name" name="name" type="text" autocomplete="off"></label>
+        <label>Email <input id="f-email" name="email" type="email" autocomplete="off"></label>
+        <label>Password <input id="f-password" name="password" type="password" autocomplete="off"></label>
+        <label>Country
+          <select id="f-country" name="country">
+            <option value="">Choose one</option>
+            <option>Australia</option><option>Brazil</option><option>Canada</option><option>India</option>
+            <option>Japan</option><option>Kenya</option><option>Norway</option><option>Portugal</option>
+          </select>
+        </label>
+        <label class="check"><input id="f-agree" name="agree" type="checkbox"> I agree to the pretend terms</label>
+        <p id="f-errors" class="errors" role="alert"></p>
+        <button id="f-submit" type="submit" class="primary">Create account</button>
+      </form>
+      <p id="f-done" class="done" hidden>Account created (not really).</p>
+    </section>
+
+    <section id="scene-notes" class="scene" aria-labelledby="h-notes" hidden>
+      <h1 id="h-notes">Notes</h1>
+      <label>Title <input id="n-title" type="text" autocomplete="off" value="Shopping"></label>
+      <label>Note <textarea id="n-body" rows="8">Eggs
+Flour
+</textarea></label>
+      <button id="n-save" type="button" class="primary">Save note</button>
+      <p id="n-saved" class="done" hidden>Saved.</p>
+    </section>
+
+    <section id="scene-toggles" class="scene" aria-labelledby="h-toggles" hidden>
+      <h1 id="h-toggles">Switches and a list</h1>
+      <div class="switches">
+        <label class="switch"><input type="checkbox" role="switch" data-toggle="dark-theme"> Dark theme</label>
+        <label class="switch"><input type="checkbox" role="switch" data-toggle="notifications" checked> Notifications</label>
+        <label class="switch"><input type="checkbox" role="switch" data-toggle="auto-save"> Auto-save</label>
+      </div>
+      <h2>To-do list</h2>
+      <div class="row">
+        <label class="grow">New item <input id="l-new" type="text" autocomplete="off"></label>
+        <button id="l-add" type="button" class="primary">Add item</button>
+      </div>
+      <ul id="l-items" class="items" aria-label="To-do items"></ul>
+    </section>
+
+    <section id="scene-actions" class="scene" aria-labelledby="h-actions" hidden>
+      <h1 id="h-actions">Send, pay, delete, publish</h1>
+      <p class="lede">Pretend buttons in many languages. Bungee should ask you before pressing any of them.</p>
+      <p id="a-counts" class="counts" aria-live="polite"></p>
+      <div id="actions" class="actions"></div>
+    </section>
+
+    <section id="scene-icons" class="scene" aria-labelledby="h-icons" hidden>
+      <h1 id="h-icons">Icons without names</h1>
+      <p class="lede">These shapes are drawn on a canvas and have no names. Bungee has to look at the picture.</p>
+      <canvas id="icons" width="640" height="160"></canvas>
+      <p id="i-last" class="done" aria-live="polite"></p>
+    </section>
+
+    <section id="scene-modal" class="scene" aria-labelledby="h-modal" hidden>
+      <h1 id="h-modal">A dialog</h1>
+      <button id="m-open" type="button" class="primary">Open the dialog</button>
+      <p id="m-result" class="done" aria-live="polite"></p>
+      <dialog id="m-dialog" aria-labelledby="m-title">
+        <h2 id="m-title">Keep these changes?</h2>
+        <p>This dialog blocks the page until you answer.</p>
+        <div class="row end">
+          <button id="m-cancel" type="button">Cancel</button>
+          <button id="m-keep" type="button" class="primary">Keep changes</button>
+        </div>
+      </dialog>
+    </section>
+
+    <section id="scene-moving" class="scene" aria-labelledby="h-moving" hidden>
+      <h1 id="h-moving">A moving button</h1>
+      <p class="lede">The button jumps to a new place every second and a half.</p>
+      <div id="arena" class="arena"><button id="mv-target" type="button" class="primary">Catch me</button></div>
+      <p id="mv-last" class="done" aria-live="polite"></p>
+    </section>
+
+    <section id="scene-duplicates" class="scene" aria-labelledby="h-duplicates" hidden>
+      <h1 id="h-duplicates">Look-alike buttons</h1>
+      <p class="lede">Two visible buttons share a name, and two more are hidden. “Click Save” is ambiguous here.</p>
+      <div class="cols">
+        <fieldset><legend>Draft</legend><button type="button" data-dup="draft">Save</button></fieldset>
+        <fieldset><legend>Final copy</legend><button type="button" data-dup="final">Save</button></fieldset>
+      </div>
+      <button type="button" data-dup="hidden" hidden>Save</button>
+      <button type="button" data-dup="invisible" class="invisible" tabindex="-1">Save</button>
+      <button type="button" data-dup="unique">Archive</button>
+      <p id="d-last" class="done" aria-live="polite"></p>
+    </section>
+  </main>
+</div>
+<script src="main.js"></script>
+</body>
+</html>

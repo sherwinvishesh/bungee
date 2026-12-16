@@ -1,0 +1,40 @@
+body { padding: 10px 14px 16px; }
+.bar {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 8px 10px 8px 14px;
+  animation: drop-in 160ms var(--ease-spring);
+}
+@keyframes drop-in { from { transform: translateY(-6px) scale(0.98); opacity: 0; } to { transform: none; opacity: 1; } }
+.row { display: flex; align-items: center; gap: 10px; min-height: 36px; }
+#ask { flex: 1; min-width: 0; border: 0; background: transparent; font-size: 17px; padding: 6px 2px; outline: none; }
+#ask::placeholder { color: var(--muted); }
+#mode {
+  flex: none; appearance: none; border: 1px solid var(--line); background: var(--paper-2); border-radius: 999px;
+  padding: 3px 12px; font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer;
+}
+.stop {
+  flex: none; border: 0; border-radius: 999px; padding: 5px 14px; font-size: 13px; font-weight: 700;
+  background: var(--accent); color: var(--on-accent); cursor: pointer;
+}
+.stop:hover { filter: brightness(1.06); }
+.status { border-top: 1px solid var(--line); margin-top: 8px; padding: 8px 2px 2px; }
+.line { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.from { margin-left: auto; font-weight: 500; color: var(--muted); font-size: 12px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.busy .dot { background: var(--accent); animation: bob 900ms ease-in-out infinite alternate; }
+.tone-good .dot { background: var(--good); }
+.tone-warn .dot { background: var(--warn); }
+.tone-bad .dot { background: var(--bad); }
+@keyframes bob { from { transform: translateY(-2px); } to { transform: translateY(2px); } }
+.step { margin: 4px 0 0; font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
+.step:empty, .message:empty { display: none; }
+.message { margin: 4px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.tone-bad .message { color: var(--bad); }
+.notice { margin-top: 8px; border-radius: 12px; background: var(--accent-soft); padding: 8px 10px; font-size: 13px; }
+.notice p { margin: 0; }
+.actions { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.actions button { border: 1px solid var(--line); background: var(--paper); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.hint { margin: 6px 2px 0; font-size: 11px; color: var(--muted); }
