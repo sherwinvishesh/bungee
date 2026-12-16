@@ -99,6 +99,10 @@ async function runCommand(c: Command, p: Parsed, io: Io, client: ControlClient):
       print(p, io, s, `The Playground is open (process ${s.pid}).`);
       return EXIT.ok;
     }
+    case 'permissions-open':
+      await client.call('permissions-open', { pane: c.pane });
+      print(p, io, { opened: c.pane }, 'Opened the settings pane. Turn on Bungee there.');
+      return EXIT.ok;
     case 'playground-close':
       await client.call('playground-close');
       print(p, io, { closed: true }, 'The Playground is closed.');

@@ -167,6 +167,12 @@ function setPermissions(p: PermissionStatus): void {
   setView({ permissions: { accessibility: permissionWord(p.accessibility), screenRecording: permissionWord(p.screenRecording) } });
 }
 
+/** Asking once is what puts Bungee in the system's list. The person flips the switch. */
+async function openPermission(pane: 'accessibility' | 'screenRecording'): Promise<void> {
+  await engine.call('request-permission', { kind: pane }, 5000).catch(() => undefined);
+  await engine.call('open-settings', { pane }, 5000);
+}
+
 async function refreshPermissions(): Promise<void> {
   try {
     setPermissions(await engine.call<PermissionStatus>('permissions', {}, 5000));
@@ -332,13 +338,7 @@ function registerIpc(): void {
   });
   ipcMain.on(BAR.openSettings, (e, raw: unknown) => {
     const p = check.pane(raw);
-    if (!fromBar(e) || !p) return;
-    // Asking once is what puts Bungee in the system's list; the person flips the switch.
-    void engine
-      .call('request-permission', { kind: p }, 5000)
-      .catch(() => undefined)
-      .then(() => engine.call('open-settings', { pane: p }, 5000))
-      .catch(() => undefined);
+    if (fromBar(e) && p) void openPermission(p).catch(() => undefined);
   });
   ipcMain.on(BAR.painted, (e) => {
     if (!fromBar(e) || !shortcutAt) return;
@@ -480,6 +480,12 @@ const handlers: Record<string, ControlHandler> = {
   },
   look: (p) => engine.call('look', { ...(typeof p.app === 'string' ? { app: p.app } : {}), elements: p.elements === true }, 10_000),
   permissions: () => engine.call('permissions', {}, 5000),
+  'permissions-open': async (p) => {
+    const pane = check.pane(p);
+    if (!pane) throw new Error('Name accessibility or screenRecording.');
+    await openPermission(pane);
+    return true;
+  },
   mode: (p) => {
     const m = check.mode(p);
     if (m) {

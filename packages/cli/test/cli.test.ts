@@ -6,6 +6,15 @@ import { ControlServer, controlEndpoint, ensurePrivateDir, tokenPath, writeToken
 import { EXIT, exitForStatus, main, parseArgs, UsageError } from '../src/index';
 
 describe('parseArgs', () => {
+  it('opens a permission pane by its plain name', () => {
+    expect(parseArgs(['permissions']).command).toEqual({ cmd: 'permissions' });
+    expect(parseArgs(['permissions', 'open', 'screen-recording']).command).toEqual({ cmd: 'permissions-open', pane: 'screenRecording' });
+    expect(parseArgs(['permissions', 'open', 'accessibility']).command).toEqual({ cmd: 'permissions-open', pane: 'accessibility' });
+    expect(() => parseArgs(['permissions', 'open', 'camera'])).toThrow(UsageError);
+    expect(() => parseArgs(['permissions', 'open'])).toThrow(UsageError);
+    expect(() => parseArgs(['permissions', 'now'])).toThrow(UsageError);
+  });
+
   it('joins the words of a task and reads its options', () => {
     expect(parseArgs(['run', 'open', 'Calculator', '--preview', '--app', 'Calculator', '--json'])).toEqual({
       command: { cmd: 'run', task: 'open Calculator', preview: true, app: 'Calculator' },

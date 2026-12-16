@@ -3,6 +3,7 @@
 export type Command =
   | { cmd: 'run'; task: string; preview: boolean; app: string | null }
   | { cmd: 'stop' | 'status' | 'permissions' | 'show' | 'hide' | 'quit' | 'help' | 'version' | 'playground-close' }
+  | { cmd: 'permissions-open'; pane: 'accessibility' | 'screenRecording' }
   | { cmd: 'look'; app: string | null; elements: boolean }
   | { cmd: 'playground'; scene: string | null }
   | { cmd: 'mode'; mode: 'preview' | 'background' | 'drive' | null };
@@ -36,6 +37,8 @@ Usage:
   bungee status                Show what Bungee is doing
   bungee look [--app <name>]   Describe what Bungee can see in the front app
   bungee permissions           Show which permissions Bungee has
+  bungee permissions open accessibility|screen-recording
+                               Ask macOS for it and open its settings pane
   bungee playground [--scene <name>]   Open the practice app
   bungee playground close      Close it
   bungee mode [preview|background|drive]   Show or change how Bungee acts
@@ -99,6 +102,7 @@ export function parseArgs(argv: string[]): Parsed {
   const [verb, ...rest] = words;
   if (help || verb === undefined || verb === 'help') return { ...base, command: { cmd: 'help' } };
 
+  const PANES: Record<string, 'accessibility' | 'screenRecording'> = { accessibility: 'accessibility', 'screen-recording': 'screenRecording' };
   const noArgs = (cmd: 'stop' | 'status' | 'permissions' | 'show' | 'hide' | 'quit'): Parsed => {
     if (rest.length) throw new UsageError(`bungee ${verb} takes no words after it.`);
     return { ...base, command: { cmd } };
@@ -110,9 +114,16 @@ export function parseArgs(argv: string[]): Parsed {
       if (!task) throw new UsageError('Say what Bungee should do, for example: bungee run "open Calculator"');
       return { ...base, command: { cmd: 'run', task, preview: flags.preview, app } };
     }
+    case 'permissions': {
+      if (rest[0] === 'open') {
+        const pane = rest.length === 2 ? PANES[rest[1]!] : undefined;
+        if (!pane) throw new UsageError('Use bungee permissions open accessibility or bungee permissions open screen-recording.');
+        return { ...base, command: { cmd: 'permissions-open', pane } };
+      }
+      return noArgs(verb);
+    }
     case 'stop':
     case 'status':
-    case 'permissions':
     case 'show':
     case 'hide':
     case 'quit':
