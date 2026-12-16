@@ -1,0 +1,265 @@
+// OpenAI's own API (Responses) and every server that speaks the older Chat
+// Completions shape: OpenRouter, Groq, DeepSeek, LM Studio, llama.cpp's
+// server, vLLM, MLX servers and Ollama's compatible endpoint.
+
+import OpenAI from 'openai';
+import { ProviderError, type ChatMessage, type ProviderInfo, type StructuredOutput, type TurnEvent, type TurnRequest } from '@bungee/core';
+import { HttpProvider, type CommonOptions } from './shared/base';
+import { costOf, priceOf } from './shared/pricing';
+import { base64 } from './shared/png';
+import { runTurn } from './shared/turn';
+import { openWire, type Wire } from './shared/http';
+
+const OPENAI_URL = 'https://api.openai.com/v1';
+
+function dataUrl(png: Uint8Array): string {
+  return `data:image/png;base64,${base64(png)}`;
+}
+
+function client(baseURL: string, apiKey: string, wire: Wire): OpenAI {
+  // Retries and timeouts are Bungee's own (shared/http), so the SDK's are off.
+  return new OpenAI({ apiKey, baseURL, fetch: wire.fetch, maxRetries: 0, timeout: 30 * 60_000 });
+}
+
+type Effort = 'none' | 'minimal' | 'low' | 'medium' | 'high';
+
+/** The lowest reasoning setting each model family accepts, or null for models with no such switch. */
+export function lowestEffort(model: string): Effort | null {
+  if (/^gpt-5(-|$)/.test(model)) return 'minimal';
+  if (/^(gpt-5\.\d|gpt-6)/.test(model)) return 'none';
+  if (/^o\d/.test(model)) return 'low';
+  return null;
+}
+
+export interface OpenAIOptions extends CommonOptions {
+  apiKey: string;
+  /** For proxies that serve the Responses API elsewhere. */
+  baseUrl?: string;
+}
+
+/** OpenAI's Responses API. */
+export class OpenAIProvider extends HttpProvider {
+  readonly id = 'openai';
+
+  constructor(private readonly o: OpenAIOptions) {
+    super(o.baseUrl ?? OPENAI_URL, o);
+  }
+
+  describe(): ProviderInfo {
+    return { id: this.id, label: 'OpenAI', model: this.model, where: this.where, endpoint: this.endpoint, receives: { text: true, screenshots: true, audio: false } };
+  }
+
+  private input(messages: ChatMessage[]) {
+    return messages.map((m) =>
+      m.role === 'assistant'
+        ? { role: 'assistant' as const, content: m.content.map((p) => (p.type === 'text' ? p.text : '')).join('\n') }
+        : {
+            role: 'user' as const,
+            content: m.content.map((p) => (p.type === 'text' ? { type: 'input_text' as const, text: p.text } : { type: 'input_image' as const, image_url: dataUrl(p.png), detail: 'auto' as const })),
+          },
+    );
+  }
+
+  private body(req: TurnRequest) {
+    const effort = lowestEffort(this.model);
+    const reasoning = effort === null ? undefined : req.thinking === 'off' ? effort : req.thinking === 'low' ? 'low' : undefined;
+    return {
+      model: this.model,
+      instructions: req.system,
+      input: this.input(req.messages),
+      stream: true as const,
+      store: false,
+      max_output_tokens: req.maxOutputTokens,
+      // Reasoning models choose their own sampling.
+      ...(effort === null ? { temperature: req.temperature } : {}),
+      ...(reasoning ? { reasoning: { effort: reasoning } } : {}),
+      ...(req.schema ? { text: { format: { type: 'json_schema' as const, name: 'bungee_reply', schema: req.schema as Record<string, unknown>, strict: false } } } : {}),
+    };
+  }
+
+  stream(req: TurnRequest, signal: AbortSignal): AsyncIterable<TurnEvent> {
+    const price = priceOf('openai', this.model);
+    return runTurn<OpenAI.Responses.ResponseStreamEvent>(
+      {
+        agent: this.agent,
+        timeouts: this.timeouts,
+        context: this.context('OpenAI'),
+        retry: this.common.retry,
+        open: (wire, s) => client(this.baseUrl, this.o.apiKey, wire).responses.create(this.body(req), { signal: s }),
+        read: (ev) => {
+          switch (ev.type) {
+            case 'response.output_text.delta':
+              return { text: ev.delta };
+            case 'response.completed':
+            case 'response.incomplete': {
+              const u = ev.response.usage;
+              const length = ev.type === 'response.incomplete' && ev.response.incomplete_details?.reason === 'max_output_tokens';
+              return {
+                ...(u ? { usage: { inputTokens: u.input_tokens, outputTokens: u.output_tokens, cachedInputTokens: u.input_tokens_details?.cached_tokens ?? 0 } } : {}),
+                ...(length ? { stop: 'length' as const } : {}),
+              };
+            }
+            case 'response.failed':
+              throw new ProviderError('server', `OpenAI couldn't finish the reply: ${ev.response.error?.message ?? 'no reason given'}.`);
+            case 'error':
+              throw new ProviderError('server', `OpenAI reported a problem: ${ev.message}.`);
+            default:
+              return null;
+          }
+        },
+        price: (u) => costOf(price, u),
+      },
+      signal,
+    );
+  }
+
+  async probeTools(signal: AbortSignal): Promise<boolean> {
+    const wire = openWire(this.agent, this.timeouts, signal);
+    try {
+      const r = await client(this.baseUrl, this.o.apiKey, wire).responses.create(
+        {
+          model: this.model,
+          input: 'Set the colour to red.',
+          store: false,
+          max_output_tokens: 200,
+          tools: [{ type: 'function', name: 'set_colour', description: 'Sets the colour.', strict: false, parameters: { type: 'object', properties: { colour: { type: 'string' } }, required: ['colour'] } }],
+          tool_choice: 'required',
+          ...(lowestEffort(this.model) ? { reasoning: { effort: lowestEffort(this.model)! } } : {}),
+        },
+        { signal },
+      );
+      return r.output.some((o) => o.type === 'function_call' && o.name === 'set_colour');
+    } finally {
+      wire.close();
+    }
+  }
+}
+
+export interface CompatibleOptions extends CommonOptions {
+  /** e.g. http://127.0.0.1:1234/v1 */
+  baseUrl: string;
+  apiKey?: string;
+  /** "LM Studio", "OpenRouter"; defaults to the host. */
+  label?: string;
+  /** From the probe. Unknown means try a JSON schema and fall back if the server refuses it. */
+  structuredOutput?: StructuredOutput;
+}
+
+/** Any server with an OpenAI-style Chat Completions endpoint. */
+export class CompatibleProvider extends HttpProvider {
+  readonly id = 'openai-compatible';
+  private structured: StructuredOutput;
+  /** Some servers reject stream_options; learned on the first refusal. */
+  private usageOption = true;
+
+  constructor(private readonly o: CompatibleOptions) {
+    super(o.baseUrl.replace(/\/+$/, ''), o);
+    this.structured = o.structuredOutput ?? 'unknown';
+  }
+
+  get label(): string {
+    return this.o.label ?? this.endpoint;
+  }
+
+  describe(): ProviderInfo {
+    return { id: this.id, label: this.label, model: this.model, where: this.where, endpoint: this.endpoint, receives: { text: true, screenshots: true, audio: false } };
+  }
+
+  private messages(req: TurnRequest) {
+    return [
+      { role: 'system' as const, content: req.system },
+      ...req.messages.map((m) =>
+        m.role === 'assistant'
+          ? { role: 'assistant' as const, content: m.content.map((p) => (p.type === 'text' ? p.text : '')).join('\n') }
+          : {
+              role: 'user' as const,
+              content: m.content.map((p) => (p.type === 'text' ? { type: 'text' as const, text: p.text } : { type: 'image_url' as const, image_url: { url: dataUrl(p.png) } })),
+            },
+      ),
+    ];
+  }
+
+  private body(req: TurnRequest) {
+    const format =
+      req.schema && (this.structured === 'json-schema' || this.structured === 'unknown')
+        ? { response_format: { type: 'json_schema' as const, json_schema: { name: 'bungee_reply', schema: req.schema as Record<string, unknown>, strict: false } } }
+        : req.schema && this.structured === 'json-mode'
+          ? { response_format: { type: 'json_object' as const } }
+          : {};
+    return {
+      model: this.model,
+      messages: this.messages(req),
+      stream: true as const,
+      ...(this.usageOption ? { stream_options: { include_usage: true } } : {}),
+      max_tokens: req.maxOutputTokens,
+      temperature: req.temperature,
+      ...format,
+    };
+  }
+
+  async *stream(req: TurnRequest, signal: AbortSignal): AsyncIterable<TurnEvent> {
+    // A server that refuses an optional field gets one more try without it, and keeps that setting.
+    for (let tries = 0; ; tries++) {
+      let handed = false;
+      try {
+        for await (const e of this.once(req, signal)) {
+          handed = true;
+          yield e;
+        }
+        return;
+      } catch (e) {
+        if (handed || tries >= 2 || !(e instanceof ProviderError) || e.code !== 'bad-request') throw e;
+        if (req.schema && this.structured !== 'none' && /response_format|json_schema|schema|json/i.test(e.message)) this.structured = this.structured === 'json-mode' ? 'none' : 'json-mode';
+        else if (this.usageOption && /stream_options|include_usage/i.test(e.message)) this.usageOption = false;
+        else throw e;
+      }
+    }
+  }
+
+  private once(req: TurnRequest, signal: AbortSignal): AsyncIterable<TurnEvent> {
+    const price = this.where === 'this-computer' ? { input: 0, cachedInput: 0, output: 0 } : undefined;
+    return runTurn<OpenAI.Chat.Completions.ChatCompletionChunk>(
+      {
+        agent: this.agent,
+        timeouts: this.timeouts,
+        context: this.context(this.label),
+        retry: this.common.retry,
+        open: (wire, s) => client(this.baseUrl, this.o.apiKey || 'no-key', wire).chat.completions.create(this.body(req), { signal: s }),
+        read: (c) => {
+          const choice = c.choices?.[0];
+          const u = c.usage;
+          return {
+            ...(choice?.delta?.content ? { text: choice.delta.content } : {}),
+            ...(choice?.finish_reason === 'length' ? { stop: 'length' as const } : {}),
+            ...(u ? { usage: { inputTokens: u.prompt_tokens, outputTokens: u.completion_tokens, cachedInputTokens: u.prompt_tokens_details?.cached_tokens ?? 0 } } : {}),
+          };
+        },
+        price: (u) => costOf(price, u),
+      },
+      signal,
+    );
+  }
+
+  /** What the server did with the last schema request, for the probe. */
+  get structuredOutput(): StructuredOutput {
+    return this.structured;
+  }
+
+  async probeTools(signal: AbortSignal): Promise<boolean> {
+    const wire = openWire(this.agent, this.timeouts, signal);
+    try {
+      const r = await client(this.baseUrl, this.o.apiKey || 'no-key', wire).chat.completions.create(
+        {
+          model: this.model,
+          messages: [{ role: 'user', content: 'Set the colour to red.' }],
+          max_tokens: 200,
+          tools: [{ type: 'function', function: { name: 'set_colour', description: 'Sets the colour.', parameters: { type: 'object', properties: { colour: { type: 'string' } }, required: ['colour'] } } }],
+        },
+        { signal },
+      );
+      return !!r.choices[0]?.message.tool_calls?.some((t) => t.type === 'function' && t.function.name === 'set_colour');
+    } finally {
+      wire.close();
+    }
+  }
+}

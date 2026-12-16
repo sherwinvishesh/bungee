@@ -1,0 +1,360 @@
+// The one HTTP path every adapter uses. Each vendor SDK is handed a fetch from
+// here, so timeouts, cancelling, retries and error wording are the same for all
+// of them and are tested once against fake servers.
+//
+// undici's own fetch is used rather than the global one, so behaviour is the
+// same in Electron (Node 24) and in tests (Node 22).
+
+import { Agent, fetch as undiciFetch } from 'undici';
+import { ProviderError, type ProviderErrorCode } from '@bungee/core';
+import { sleep } from './text-events';
+
+export interface Timeouts {
+  /** Opening the connection. */
+  connectMs: number;
+  /** From sending the request to the first byte of the reply body. Local servers may load the model first. */
+  firstByteMs: number;
+  /** Longest wait for the next piece of a streamed reply, counted only while Bungee is waiting for it. */
+  idleMs: number;
+}
+
+export const CLOUD_TIMEOUTS: Timeouts = {
+  connectMs: 10_000,
+  firstByteMs: 60_000,
+  idleMs: 30_000,
+};
+export const LOCAL_TIMEOUTS: Timeouts = {
+  connectMs: 3_000,
+  firstByteMs: 180_000,
+  idleMs: 60_000,
+};
+
+export type Phase = 'connect' | 'first-byte' | 'idle';
+
+export class TimedOut extends Error {
+  constructor(
+    readonly phase: Phase,
+    readonly ms: number,
+  ) {
+    super(`No ${phase === 'idle' ? 'data' : phase === 'connect' ? 'connection' : 'reply'} within ${ms} ms.`);
+    this.name = 'TimedOut';
+  }
+}
+
+/** What happened on the wire during one request. */
+export interface WireRecord {
+  /** The first failure the fetch itself saw: more reliable than what an SDK wraps it in. */
+  failure: unknown;
+  status: number | null;
+  /** The server's Retry-After, kept here because some SDKs drop headers from their errors. */
+  retryAfter: string | null;
+  sentAt: number | null;
+  firstByteAt: number | null;
+}
+
+type Fetch = typeof globalThis.fetch;
+
+export interface Wire {
+  /** Hand this to the SDK. */
+  readonly fetch: Fetch;
+  readonly record: WireRecord;
+  /** Aborts anything in flight and closes the connection. */
+  close(): void;
+}
+
+/**
+ * SDKs add headers describing this computer (operating system, processor,
+ * runtime version). Bungee sends none of that: only what the API needs.
+ */
+export function scrubHeaders(h: HeadersInit | undefined): [string, string][] {
+  const out = new Headers(h);
+  for (const k of [...out.keys()]) if (k.startsWith('x-stainless-') || k === 'x-goog-api-client') out.delete(k);
+  out.set('user-agent', 'Bungee');
+  return [...out.entries()];
+}
+
+/** Shared connection pool for one adapter. Keeping connections open saves a handshake per turn. */
+export function makeAgent(t: Timeouts): Agent {
+  // Bungee's own timers cover first byte and idle; undici's are switched off so they cannot fire first.
+  return new Agent({
+    connect: { timeout: t.connectMs },
+    headersTimeout: 0,
+    bodyTimeout: 0,
+    keepAliveTimeout: 30_000,
+  });
+}
+
+/**
+ * A fetch for one request. It stops when `signal` aborts, times out by phase,
+ * and records what went wrong.
+ */
+export function openWire(agent: Agent, t: Timeouts, signal: AbortSignal, now: () => number = () => performance.now()): Wire {
+  const own = new AbortController();
+  const record: WireRecord = {
+    failure: null,
+    status: null,
+    retryAfter: null,
+    sentAt: null,
+    firstByteAt: null,
+  };
+  const fail = (e: unknown) => {
+    if (record.failure === null) record.failure = e;
+  };
+
+  const wireFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    if (typeof input !== 'string' && !(input instanceof URL)) throw new Error('Bungee passes URLs, not Request objects, to fetch.');
+    const ac = new AbortController();
+    const merged = AbortSignal.any([ac.signal, own.signal, signal, ...(init?.signal ? [init.signal] : [])]);
+    let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => ac.abort(new TimedOut('first-byte', t.firstByteMs)), t.firstByteMs);
+    const stopTimer = () => {
+      if (timer) clearTimeout(timer);
+      timer = undefined;
+    };
+    const reason = (e: unknown) => (ac.signal.aborted ? ac.signal.reason : signal.aborted ? signal.reason : e);
+    record.sentAt = now();
+
+    let res: Awaited<ReturnType<typeof undiciFetch>>;
+    try {
+      res = await undiciFetch(input, {
+        ...(init as object),
+        headers: scrubHeaders(init?.headers),
+        signal: merged,
+        dispatcher: agent,
+      } as Parameters<typeof undiciFetch>[1]);
+    } catch (e) {
+      stopTimer();
+      fail(reason(e));
+      throw reason(e);
+    }
+    record.status = res.status;
+    record.retryAfter = res.headers.get('retry-after-ms') ? `${Number(res.headers.get('retry-after-ms')) / 1000}` : res.headers.get('retry-after');
+    if (!res.body) {
+      stopTimer();
+      return res as unknown as Response;
+    }
+
+    const reader = res.body.getReader();
+    let first = true;
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        // The idle clock runs only while Bungee waits for data, never while the engine is busy acting.
+        if (!first) timer = setTimeout(() => ac.abort(new TimedOut('idle', t.idleMs)), t.idleMs);
+        try {
+          const { value, done } = await reader.read();
+          stopTimer();
+          if (done) return controller.close();
+          if (first) {
+            first = false;
+            record.firstByteAt = now();
+          }
+          controller.enqueue(value);
+        } catch (e) {
+          stopTimer();
+          fail(reason(e));
+          controller.error(reason(e));
+        }
+      },
+      cancel(why) {
+        stopTimer();
+        ac.abort();
+        return reader.cancel(why).catch(() => undefined);
+      },
+    });
+    return new Response(body, {
+      status: res.status,
+      statusText: res.statusText,
+      headers: res.headers as unknown as Headers,
+    });
+  }) as Fetch;
+
+  return { fetch: wireFetch, record, close: () => own.abort() };
+}
+
+/** Whom an error message is about. */
+export interface ErrorContext {
+  /** "OpenAI", "Ollama", "LM Studio at 127.0.0.1:1234". */
+  vendor: string;
+  model: string;
+  /** host:port */
+  endpoint: string;
+  local: boolean;
+  /** For local servers: the way to fix a missing model, e.g. "run: ollama pull qwen3-vl:2b". */
+  pullHint?: string;
+}
+
+function chain(e: unknown): unknown[] {
+  const out: unknown[] = [];
+  let cur = e;
+  for (let i = 0; i < 8 && cur && typeof cur === 'object' && !out.includes(cur); i++) {
+    out.push(cur);
+    cur = (cur as { cause?: unknown }).cause;
+  }
+  return out;
+}
+
+function codeOf(e: unknown): string | undefined {
+  return e && typeof e === 'object' ? ((e as { code?: unknown }).code as string | undefined) : undefined;
+}
+
+function statusOf(e: unknown): number | null {
+  if (!e || typeof e !== 'object') return null;
+  const o = e as { status?: unknown; status_code?: unknown };
+  const s = typeof o.status === 'number' ? o.status : typeof o.status_code === 'number' ? o.status_code : null;
+  return s !== null && s >= 400 && s < 600 ? s : null;
+}
+
+function headerOf(e: unknown, name: string): string | null {
+  const h = e && typeof e === 'object' ? (e as { headers?: unknown }).headers : undefined;
+  if (!h) return null;
+  if (typeof (h as Headers).get === 'function') return (h as Headers).get(name);
+  const rec = h as Record<string, unknown>;
+  const key = Object.keys(rec).find((k) => k.toLowerCase() === name);
+  return key && typeof rec[key] === 'string' ? (rec[key] as string) : null;
+}
+
+/** Milliseconds the server asked Bungee to wait, from retry-after-ms or Retry-After (seconds or a date). */
+export function retryAfterMs(e: unknown, nowMs = Date.now()): number | null {
+  const ms = headerOf(e, 'retry-after-ms');
+  if (ms && Number.isFinite(Number(ms))) return Math.max(0, Number(ms));
+  const ra = headerOf(e, 'retry-after');
+  if (!ra) return null;
+  if (/^\s*\d+(\.\d+)?\s*$/.test(ra)) return Math.max(0, Number(ra) * 1000);
+  const at = Date.parse(ra);
+  return Number.isFinite(at) ? Math.max(0, at - nowMs) : null;
+}
+
+function clip(s: string, n = 200): string {
+  const one = s.replace(/\s+/g, ' ').trim();
+  return one.length > n ? `${one.slice(0, n)}…` : one;
+}
+
+function serverMessage(e: unknown): string {
+  if (!e || typeof e !== 'object') return '';
+  const o = e as { error?: unknown; message?: unknown };
+  const inner = o.error && typeof o.error === 'object' ? (o.error as { message?: unknown }).message : o.error;
+  let m = typeof inner === 'string' ? inner : typeof o.message === 'string' ? o.message : '';
+  // Some SDKs put the whole JSON body in the message.
+  const json = m.indexOf('{');
+  if (json >= 0) {
+    try {
+      const body = JSON.parse(m.slice(json)) as {
+        error?: { message?: unknown } | string;
+        message?: unknown;
+      };
+      const said = typeof body.error === 'object' ? body.error?.message : (body.error ?? body.message);
+      if (typeof said === 'string') m = said;
+    } catch {
+      // Not JSON after all; keep the text as it is.
+    }
+  }
+  // Some servers echo part of a rejected key. Never pass anything key-like on.
+  return clip(m.replace(/\b(sk|key|AIza)[-_A-Za-z0-9]{6,}/g, '[key]'));
+}
+
+function err(code: ProviderErrorCode, message: string, retryAfter: number | null = null): ProviderError {
+  return new ProviderError(code, message, retryAfter);
+}
+
+/** Turns anything a request can throw into an error a person can act on. */
+export function classify(e: unknown, wire: Wire | null, c: ErrorContext, signal?: AbortSignal): ProviderError {
+  if (e instanceof ProviderError) return e;
+  if (signal?.aborted) return err('aborted', 'Stopped.');
+  const all = [...chain(wire?.record.failure), ...chain(e)];
+
+  const timeout = all.find((x): x is TimedOut => x instanceof TimedOut);
+  if (timeout) {
+    const s = Math.round(timeout.ms / 1000);
+    if (timeout.phase === 'first-byte')
+      return err(
+        'timeout',
+        c.local ? `${c.vendor} didn't start answering within ${s} s. The model may still be loading; try again.` : `${c.vendor} didn't start answering within ${s} s.`,
+      );
+    if (timeout.phase === 'idle') return err('timeout', `${c.vendor} stopped answering part-way (nothing for ${s} s).`);
+    return err('timeout', `Bungee couldn't connect to ${c.endpoint} within ${s} s.`);
+  }
+  const refused = all.find((x) => x instanceof Error && x.name === 'NetworkRefused');
+  if (refused) return err('network', (refused as Error).message);
+
+  const status = all.map(statusOf).find((s) => s !== null) ?? null;
+  if (status !== null) {
+    const holder = all.find((x) => statusOf(x) === status);
+    const msg = serverMessage(holder);
+    const after = retryAfterMs(holder) ?? retryAfterMs({ headers: { 'retry-after': wire?.record.retryAfter ?? undefined } });
+    if (status === 401 || (status === 400 && /api[_ ]?key[_ ]?(not valid|invalid)|invalid[_ ]api[_ ]?key/i.test(msg)))
+      return err('auth', c.local ? `${c.vendor} refused the key.` : `Your ${c.vendor} key was rejected. Paste a new one in Settings.`);
+    if (status === 403) return err('auth', `Your ${c.vendor} key isn't allowed to use ${c.model}.${msg ? ` ${c.vendor} said: ${msg}` : ''}`);
+    if (status === 404 && (!msg || /model|not found|does not exist|unknown/i.test(msg)))
+      return err(
+        'model-missing',
+        c.local ? `${c.vendor} doesn't have ${c.model}.${c.pullHint ? ` ${c.pullHint}` : ''}` : `${c.vendor} has no model called "${c.model}" for this key.`,
+      );
+    if (status === 429 || status === 402) {
+      if (status === 402 || /quota|billing|credit|insufficient|exceeded your current/i.test(msg))
+        return err('quota', `Your ${c.vendor} account is out of credit or has reached its limit.`);
+      return err('rate-limit', `${c.vendor} is limiting requests right now.`, after);
+    }
+    if (status === 413 || /context|too long|too many tokens|maximum.*tokens|token limit/i.test(msg)) return err('context-too-long', `The request was too long for ${c.model}.`);
+    if (status === 408) return err('timeout', `${c.vendor} took too long to answer.`);
+    if (status >= 500) return err('server', `${c.vendor} had a problem on its side (error ${status}). Try again in a moment.`, after);
+    return err('bad-request', `${c.vendor} refused the request${msg ? `: ${msg}` : ` (error ${status})`}.`);
+  }
+
+  const codes = all.map(codeOf).filter(Boolean) as string[];
+  if (codes.includes('ECONNREFUSED'))
+    return c.local ? err('not-running', `${c.vendor} isn't running. Start it and try again.`) : err('network', `Bungee couldn't reach ${c.endpoint}.`);
+  if (codes.includes('UND_ERR_CONNECT_TIMEOUT')) return err('timeout', `Bungee couldn't connect to ${c.endpoint} in time.`);
+  if (codes.some((x) => x === 'ENOTFOUND' || x === 'EAI_AGAIN')) return err('network', `Bungee couldn't find ${c.endpoint}. Check your internet connection.`);
+  if (codes.some((x) => ['ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET', 'UND_ERR_CLOSED', 'ETIMEDOUT'].includes(x)))
+    return err('network', `The connection to ${c.endpoint} was cut off.`);
+  if (all.some((x) => x instanceof Error && /abort/i.test(x.name))) return err('aborted', 'Stopped.');
+  const m = e instanceof Error ? clip(e.message) : '';
+  return err('network', `Something went wrong talking to ${c.vendor}${m ? `: ${m}` : '.'}`);
+}
+
+export interface RetryPolicy {
+  /** Retries after the first try. */
+  retries: number;
+  baseMs: number;
+  /** Longest single wait. A server that asks for longer is reported, not waited for. */
+  maxWaitMs: number;
+  random?: () => number;
+}
+
+export const DEFAULT_RETRY: RetryPolicy = {
+  retries: 2,
+  baseMs: 600,
+  maxWaitMs: 20_000,
+};
+
+function retryable(e: ProviderError): boolean {
+  if (e.code === 'rate-limit' || e.code === 'server') return true;
+  // A cut connection is worth one more go; a refused destination or a missing server is not.
+  return e.code === 'network' && /cut off/.test(e.message);
+}
+
+/**
+ * Runs `attempt` until it succeeds, retrying rate limits and server errors with
+ * jittered backoff and honouring Retry-After. Only use it for the part of a
+ * request before any reply has been handed on, so nothing is ever done twice.
+ */
+export async function withRetries<T>(attempt: (n: number) => Promise<T>, toError: (e: unknown) => ProviderError, signal: AbortSignal, p: RetryPolicy = DEFAULT_RETRY): Promise<T> {
+  const random = p.random ?? Math.random;
+  for (let n = 1; ; n++) {
+    let pe: ProviderError;
+    try {
+      return await attempt(n);
+    } catch (e) {
+      pe = toError(e);
+    }
+    if (signal.aborted || pe.code === 'aborted') throw new ProviderError('aborted', 'Stopped.', null, n);
+    const asked = pe.retryAfterMs;
+    if (!retryable(pe) || n > p.retries || (asked !== null && asked > p.maxWaitMs)) throw new ProviderError(pe.code, pe.message, pe.retryAfterMs, n);
+    const backoff = Math.min(p.maxWaitMs, p.baseMs * 2 ** (n - 1));
+    const wait = asked !== null ? asked + random() * 250 : backoff / 2 + (random() * backoff) / 2;
+    try {
+      await sleep(wait, signal);
+    } catch {
+      throw new ProviderError('aborted', 'Stopped.', null, n);
+    }
+  }
+}
