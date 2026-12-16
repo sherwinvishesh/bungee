@@ -1,25 +1,26 @@
 // Bungee's windows: the bar, the overlay (one per display) and the approval
-// prompt. Every window is sandboxed, isolated, loads only local pages, and can't
-// navigate or open new windows.
+// prompt. Every window is sandboxed, isolated, loads only Bungee's own pages
+// (bungee://app/), and can't navigate or open new windows.
 
 import { BrowserWindow, screen, session, type Display, type WebContents } from 'electron';
 import { APPROVE, BAR, LIMITS, OVERLAY, type ApprovalView, type BarView, type OverlayMark } from '../shared/ipc';
-import { page, preload } from './paths';
-
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+import { CSP, ORIGIN, pageUrl } from './page-path';
+import { servePages } from './pages';
+import { preload } from './paths';
 
 let hardened = false;
 
-/** Applies to every window and to the default session, once. */
+/** Applies to every window and to the default session, once. Call registerScheme() before the app is ready. */
 export function hardenSessions(): void {
   if (hardened) return;
   hardened = true;
   const s = session.defaultSession;
+  servePages(s);
   s.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   s.setPermissionCheckHandler(() => false);
   s.webRequest.onHeadersReceived((d, cb) => cb({ responseHeaders: { ...d.responseHeaders, 'Content-Security-Policy': [CSP] } }));
-  // Bungee's own pages are files. Nothing else may load.
-  s.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !(d.url.startsWith('file://') || d.url.startsWith('devtools://')) }));
+  // Only Bungee's own pages may load: no file://, no network.
+  s.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !(d.url.startsWith(`${ORIGIN}/`) || d.url.startsWith('devtools://')) }));
 }
 
 export function lockDown(wc: WebContents): void {
@@ -81,7 +82,7 @@ export class Bar {
     this.win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     this.win.setContentProtection(true);
     lockDown(this.win.webContents);
-    this.loaded = this.win.loadFile(page('bar'));
+    this.loaded = this.win.loadURL(pageUrl('bar'));
     this.win.on('blur', () => {
       if (this.view && !this.view.busy && !this.view.message) this.hide();
     });
@@ -171,7 +172,7 @@ export class Overlays {
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     win.setContentProtection(true);
     lockDown(win.webContents);
-    this.wins.set(d.id, { win, display: d, loaded: win.loadFile(page('overlay')) });
+    this.wins.set(d.id, { win, display: d, loaded: win.loadURL(pageUrl('overlay')) });
   }
 
   private remove(id: number): void {
@@ -268,7 +269,7 @@ export class ApprovalWindow {
     this.win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     this.win.setContentProtection(true);
     lockDown(this.win.webContents);
-    void this.win.loadFile(page('approve')).then(() => {
+    void this.win.loadURL(pageUrl('approve')).then(() => {
       if (this.win.isDestroyed()) return;
       this.win.webContents.send(APPROVE.show, view);
       this.win.show();

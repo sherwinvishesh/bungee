@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { pageUrl, resolvePagePath } from '../src/main/page-path';
 import { DEFAULTS, parseSettings, prettyShortcut, SettingsStore } from '../src/main/settings';
 import * as check from '../src/main/validate';
 import { checkLog, GRID_NAMES, SCENES } from '../src/shared/playground';
@@ -99,5 +100,38 @@ describe('the Playground state log', () => {
     expect(new Set(GRID_NAMES.map((n) => n.toLowerCase())).size).toBe(20);
     expect(SCENES).toContain('grid');
     expect(SCENES).toContain('actions');
+  });
+});
+
+describe('bungee://app pages', () => {
+  const root = join(tmpdir(), 'bungee-pages', 'renderer');
+
+  it('maps page URLs to files under the renderer folder', () => {
+    expect(pageUrl('bar')).toBe('bungee://app/bar/index.html');
+    expect(pageUrl('playground', 'form')).toBe('bungee://app/playground/index.html#form');
+    expect(resolvePagePath('bungee://app/bar/index.html', root)).toBe(join(root, 'bar', 'index.html'));
+    expect(resolvePagePath('bungee://app/shared/theme.css', root)).toBe(join(root, 'shared', 'theme.css'));
+    expect(resolvePagePath('bungee://app/bar/index.html?x=1#top', root)).toBe(join(root, 'bar', 'index.html'));
+  });
+
+  it('refuses anything outside it, or not ours', () => {
+    for (const url of [
+      'bungee://app/../main.cjs',
+      'bungee://app/%2e%2e/main.cjs',
+      'bungee://app/bar/..%2F..%2Fmain.cjs',
+      'bungee://app/..%5Cmain.js',
+      'bungee://app/bar/%00.html',
+      'bungee://app/bar/main.js.map',
+      'bungee://app/preload-bar.cjs',
+      'bungee://other/bar/index.html',
+      'bungee://user:pw@app/bar/index.html',
+      'file:///etc/hosts',
+      'https://app/bar/index.html',
+      'bungee://app/%E0%A4%A.html',
+      'not a url',
+    ]) {
+      expect(resolvePagePath(url, root), url).toBeNull();
+    }
+    expect(() => pageUrl('../main')).toThrow();
   });
 });

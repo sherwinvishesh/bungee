@@ -5,7 +5,9 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { app, BrowserWindow, ipcMain } from 'electron';
-import { page, playgroundDataDir } from '../main/paths';
+import { pageUrl } from '../main/page-path';
+import { registerScheme } from '../main/pages';
+import { playgroundDataDir } from '../main/paths';
 import { hardenSessions, lockDown, secure } from '../main/windows';
 import { checkLog, PLAYGROUND_LOG, SCENES } from '../shared/playground';
 
@@ -26,6 +28,7 @@ export function startPlayground(): void {
     return;
   }
   app.enableSandbox();
+  registerScheme();
 
   const write = (event: string, data: Record<string, unknown>) => {
     try {
@@ -71,6 +74,6 @@ export function startPlayground(): void {
     win.once('ready-to-show', () => win?.show());
     win.on('closed', () => (win = null));
     write('start', { pid: process.pid, scene });
-    void win.loadFile(page('playground'), { hash: scene });
+    void win.loadURL(pageUrl('playground', scene));
   });
 }

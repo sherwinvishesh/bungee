@@ -24,6 +24,7 @@ import { EngineHost } from './engine-host';
 import { appName, asset, dataDir, helperPath, playgroundDataDir } from './paths';
 import { prettyShortcut, SettingsStore } from './settings';
 import * as check from './validate';
+import { registerScheme } from './pages';
 import { ApprovalWindow, Bar, hardenSessions, Overlays } from './windows';
 
 type From = NonNullable<BarView['from']>;
@@ -47,6 +48,15 @@ let shortcutAt = 0;
 let lastBarMs: number | null = null;
 /** Cold start: from the main process starting to the bar loaded and the engine ready. */
 let startupMs: number | null = null;
+/** Milliseconds since the main process was created, at each step of starting. */
+const startup: Record<string, number> = {};
+let jsStartedAt = 0;
+function mark(step: string): void {
+  const born = app.getAppMetrics().find((m) => m.pid === process.pid)?.creationTime;
+  if (!born) return;
+  if (startup.js === undefined && jsStartedAt) startup.js = Math.round(jsStartedAt - born);
+  startup[step] = Math.round(Date.now() - born);
+}
 let cleaned = false;
 
 const STATE_WORDS: Record<string, string> = {
@@ -70,6 +80,7 @@ const END_WORDS: Record<TaskStatus, { status: string; tone: BarView['tone'] }> =
 };
 
 export function startApp(): void {
+  jsStartedAt = Date.now();
   app.setName(appName);
   app.setPath('userData', dataDir());
   if (!app.requestSingleInstanceLock()) {
@@ -78,6 +89,7 @@ export function startApp(): void {
     return;
   }
   app.enableSandbox();
+  registerScheme();
   app.on('second-instance', () => void showBar(true));
   // Bungee lives in the menu bar, so closing its windows never quits it.
   app.on('window-all-closed', () => undefined);
@@ -96,6 +108,7 @@ export function startApp(): void {
 }
 
 async function ready(): Promise<void> {
+  mark('appReady');
   ensurePrivateDir(dataDir());
   hardenSessions();
   if (process.platform === 'darwin') app.dock?.hide();
@@ -109,15 +122,17 @@ async function ready(): Promise<void> {
   registerShortcut(s.shortcut);
   engine = new EngineHost(engineConfig, { onEvent, onApproval, onApprovalClosed, onProblem });
   await startControl();
+  mark('control');
   try {
     const r = await engine.start();
+    mark('engine');
     if (r.helper) setPermissions(r.helper.permissions);
   } catch (e) {
     onProblem((e as Error).message);
   }
   await bar.loaded.catch(() => undefined);
-  const born = app.getAppMetrics().find((m) => m.pid === process.pid)?.creationTime;
-  startupMs = born ? Math.round(Date.now() - born) : Math.round(process.uptime() * 1000);
+  mark('bar');
+  startupMs = startup.bar ?? Math.round(process.uptime() * 1000);
   // On first start, or when something is missing, show the bar so the person can see why.
   if (process.argv.includes('--show-bar') || !view.permissions || view.permissions.accessibility !== 'granted' || view.shortcutProblem) void showBar(false);
 }
@@ -430,6 +445,7 @@ const handlers: Record<string, ControlHandler> = {
     problem: engine.ready?.problem ?? null,
     bar: { visible: bar.visible, lastShowMs: lastBarMs },
     startupMs,
+    startup,
     shortcut: { keys: view.shortcut, problem: view.shortcutProblem },
     playground: playground?.pid ?? null,
     mode: settings.get().mode,

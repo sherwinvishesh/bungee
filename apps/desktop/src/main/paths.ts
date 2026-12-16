@@ -41,10 +41,6 @@ export function helperPath(): string {
   return join(projectRoot!, 'build', 'helper', name);
 }
 
-export function page(name: string): string {
-  return join(distDir, 'renderer', name, 'index.html');
-}
-
 export function preload(name: string): string {
   return join(distDir, `preload-${name}.cjs`);
 }

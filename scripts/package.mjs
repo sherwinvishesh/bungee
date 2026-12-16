@@ -1,0 +1,150 @@
+#!/usr/bin/env node
+// Packages Bungee for release with electron-builder.
+//
+//   node scripts/package.mjs            this platform and architecture
+//
+// Output goes to ./release/. On macOS: Bungee.app and a zip of it, signed ad hoc
+// (no Apple Developer ID; see RELEASING.md for what that means for people
+// downloading it).
+//
+// The app is staged first in build/release-app/ with only what it runs: the
+// minified bundles and a package.json with no dependencies. esbuild has already
+// inlined every library, so electron-builder has nothing to collect or rebuild.
+
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const require = createRequire(import.meta.url);
+const { build, Platform, Arch } = require('electron-builder');
+const { getCurrentFuseWire, FuseV1Options } = require('@electron/fuses');
+
+const node = process.execPath;
+const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], ...opts }).toString();
+const appPkg = JSON.parse(readFileSync(join(root, 'apps', 'desktop', 'package.json'), 'utf8'));
+const electronVersion = JSON.parse(readFileSync(join(root, 'node_modules', 'electron', 'package.json'), 'utf8')).version;
+const version = appPkg.version;
+const stage = join(root, 'build', 'release-app');
+const out = join(root, 'release');
+const helperName = process.platform === 'win32' ? 'bungee-helper.exe' : 'bungee-helper';
+const helper = join(root, 'build', 'helper', helperName);
+
+// Never let electron-builder look through the keychain for a signing identity.
+process.env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
+
+console.log('• Building release bundles');
+run(node, [join(root, 'scripts', 'build.mjs'), '--release']);
+if (process.platform === 'darwin' && !existsSync(helper)) {
+  console.log('• Building the macOS helper');
+  run(node, [join(root, 'scripts', 'build-helper.mjs')]);
+}
+
+console.log('• Staging the app');
+rmSync(stage, { recursive: true, force: true });
+mkdirSync(stage, { recursive: true });
+cpSync(join(root, 'apps', 'desktop', 'dist'), join(stage, 'dist'), { recursive: true, filter: (p) => !p.endsWith('.map') });
+writeFileSync(
+  join(stage, 'package.json'),
+  JSON.stringify({ name: 'bungee', productName: 'Bungee', version, description: 'An open-source desktop agent.', author: 'Bungee contributors', license: 'MIT', main: 'dist/main.cjs' }, null, 2) + '\n',
+);
+
+let icon;
+if (process.platform === 'darwin') {
+  const iconset = join(stage, 'res', 'icon.iconset');
+  mkdirSync(iconset, { recursive: true });
+  const png = join(root, 'apps', 'desktop', 'assets', 'icon.png');
+  for (const s of [16, 32, 128, 256, 512]) {
+    run('sips', ['-z', String(s), String(s), png, '--out', join(iconset, `icon_${s}x${s}.png`)]);
+    run('sips', ['-z', String(s * 2), String(s * 2), png, '--out', join(iconset, `icon_${s}x${s}@2x.png`)]);
+  }
+  icon = join(stage, 'res', 'icon.icns');
+  run('iconutil', ['-c', 'icns', iconset, '-o', icon]);
+  rmSync(iconset, { recursive: true, force: true });
+}
+
+const voice = 'Bungee listens only while you hold the talk shortcut, so you can say what to do.';
+const config = {
+  appId: 'app.bungee.desktop',
+  productName: 'Bungee',
+  copyright: 'Copyright © 2026 Bungee contributors. MIT licence.',
+  electronVersion,
+  electronDist: join(root, 'node_modules', 'electron', 'dist'),
+  directories: { output: out, buildResources: join(stage, 'res') },
+  files: ['dist/**/*', 'package.json'],
+  asar: true,
+  npmRebuild: false,
+  nodeGypRebuild: false,
+  extraResources: existsSync(helper) ? [{ from: helper, to: join('helper', helperName) }] : [],
+  // Locks the packaged app down: no running as plain Node, no NODE_OPTIONS or
+  // --inspect, code only from the signed archive, and the archive checked.
+  electronFuses: {
+    runAsNode: false,
+    enableCookieEncryption: true,
+    enableNodeOptionsEnvironmentVariable: false,
+    enableNodeCliInspectArguments: false,
+    enableEmbeddedAsarIntegrityValidation: true,
+    onlyLoadAppFromAsar: true,
+    grantFileProtocolExtraPrivileges: false,
+  },
+  afterPack: join(root, 'scripts', 'after-pack.cjs'),
+  mac: {
+    target: 'dir',
+    // Ad hoc: there is no Apple Developer ID. Hardened runtime only matters for notarising.
+    identity: '-',
+    hardenedRuntime: false,
+    category: 'public.app-category.productivity',
+    minimumSystemVersion: '14.0',
+    darkModeSupport: true,
+    icon,
+    extendInfo: { LSUIElement: true, NSMicrophoneUsageDescription: voice, NSAudioCaptureUsageDescription: voice },
+  },
+  publish: null,
+};
+
+const arch = process.arch === 'arm64' ? Arch.arm64 : Arch.x64;
+const platform = process.platform === 'darwin' ? Platform.MAC : process.platform === 'win32' ? Platform.WINDOWS : Platform.LINUX;
+if (platform !== Platform.MAC) {
+  console.error('Packaging is wired up for macOS so far. Windows and Linux come with their drivers.');
+  process.exit(1);
+}
+
+console.log(`• Packaging with electron-builder (Electron ${electronVersion}, ${process.arch})`);
+const t = Date.now();
+await build({ projectDir: stage, config, targets: platform.createTarget(['dir'], arch), publish: 'never' });
+
+const appPath = join(out, process.arch === 'arm64' ? 'mac-arm64' : 'mac', 'Bungee.app');
+if (!existsSync(appPath)) throw new Error(`electron-builder finished but ${appPath} is missing.`);
+
+// Checks: signature, fuses, identity.
+run('codesign', ['--verify', '--deep', '--strict', appPath]);
+const exe = join(appPath, 'Contents', 'MacOS', 'Bungee');
+const wire = await getCurrentFuseWire(exe);
+const fuseState = Object.fromEntries(
+  Object.entries(FuseV1Options)
+    .filter(([k]) => Number.isNaN(Number(k)))
+    .map(([name, idx]) => [name, String.fromCharCode(wire[idx])]),
+);
+const bad = [
+  ['RunAsNode', '0'],
+  ['EnableNodeOptionsEnvironmentVariable', '0'],
+  ['EnableNodeCliInspectArguments', '0'],
+  ['EnableEmbeddedAsarIntegrityValidation', '1'],
+  ['OnlyLoadAppFromAsar', '1'],
+].filter(([k, want]) => fuseState[k] !== want);
+if (bad.length) throw new Error(`Fuses not set as intended: ${JSON.stringify(bad)}`);
+const id = run('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleIdentifier', join(appPath, 'Contents', 'Info.plist')]).trim();
+if (id !== config.appId) throw new Error(`Unexpected bundle id ${id}`);
+if (existsSync(helper) && !existsSync(join(appPath, 'Contents', 'Resources', 'helper', helperName))) throw new Error('The helper is missing from the app.');
+
+const zip = join(out, `Bungee-${version}-mac-${process.arch}.zip`);
+rmSync(zip, { force: true });
+run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', appPath, zip]);
+const mb = (p) => (Number(run('du', ['-sk', p]).split('\t')[0]) / 1024).toFixed(0);
+console.log(`
+Packaged in ${((Date.now() - t) / 1000).toFixed(1)} s
+  ${appPath}  (${mb(appPath)} MB)
+  ${zip}  (${(statSync(zip).size / 1048576).toFixed(0)} MB)
+  signed ad hoc, fuses: ${Object.entries(fuseState).map(([k, v]) => `${k}=${v}`).join(' ')}`);

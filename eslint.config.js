@@ -17,7 +17,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['apps/*/src/renderer/**/*.ts', 'apps/playground/src/**/*.ts'],
+    files: ['apps/*/src/renderer/**/*.ts'],
     languageOptions: { globals: { ...globals.browser } },
   },
   {
@@ -26,5 +26,11 @@ export default tseslint.config(
     rules: {
       'no-restricted-imports': ['error', { paths: [{ name: 'electron', message: 'Engine packages must not import Electron.' }] }],
     },
+  },
+  {
+    // CommonJS hooks that tools load with require (electron-builder's afterPack).
+    files: ['scripts/**/*.cjs'],
+    languageOptions: { sourceType: 'commonjs' },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
 );
