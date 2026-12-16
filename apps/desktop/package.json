@@ -6,7 +6,7 @@
   "type": "module",
   "license": "MIT",
   "description": "Bungee: an open-source desktop agent that can snap back what it did.",
-  "main": "dist/main.js",
+  "main": "dist/main.cjs",
   "dependencies": {
     "@bungee/core": "0.1.0",
     "@bungee/driver": "0.1.0"
