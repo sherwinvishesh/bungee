@@ -8,6 +8,9 @@
 //    install script we allow, run by name).
 // 3. On macOS, builds the Swift helper and the "Bungee Dev" app wrapper.
 // 4. Builds the app bundles and the bungee command.
+//
+// Options: --no-install skips step 1; --no-dev-app skips the Bungee Dev wrapper
+// (for CI, or a second checkout that should not replace the staged copy).
 
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -43,11 +46,12 @@ if (process.platform === 'darwin') {
   else console.log('• Skipped the macOS helper: install the Xcode command line tools (xcode-select --install).');
 }
 step('Building the app', process.execPath, [join(root, 'scripts', 'build.mjs')]);
-if (process.platform === 'darwin') step('Making Bungee Dev.app', process.execPath, [join(root, 'scripts', 'dev-bundle.mjs')]);
+const devApp = process.platform === 'darwin' && !process.argv.includes('--no-dev-app');
+if (devApp) step('Making Bungee Dev.app', process.execPath, [join(root, 'scripts', 'dev-bundle.mjs')]);
 
 console.log(`
 Ready. Next:
   npm run check                    typecheck, lint and tests
-  ${process.platform === 'darwin' ? 'open "build/Bungee Dev.app"       start Bungee (development build)' : 'npx electron apps/desktop/dist/main.cjs   start Bungee (development build)'}
+  ${devApp ? 'open "build/Bungee Dev.app"       start Bungee (development build)' : 'npx electron apps/desktop/dist/main.cjs   start Bungee (development build)'}
   node packages/cli/dist/bungee.cjs --help
 `);
