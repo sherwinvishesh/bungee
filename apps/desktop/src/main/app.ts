@@ -45,6 +45,8 @@ const approvals = new Map<string, ApprovalWindow>();
 let playground: ChildProcess | null = null;
 let shortcutAt = 0;
 let lastBarMs: number | null = null;
+/** Cold start: from the main process starting to the bar loaded and the engine ready. */
+let startupMs: number | null = null;
 let cleaned = false;
 
 const STATE_WORDS: Record<string, string> = {
@@ -113,6 +115,9 @@ async function ready(): Promise<void> {
   } catch (e) {
     onProblem((e as Error).message);
   }
+  await bar.loaded.catch(() => undefined);
+  const born = app.getAppMetrics().find((m) => m.pid === process.pid)?.creationTime;
+  startupMs = born ? Math.round(Date.now() - born) : Math.round(process.uptime() * 1000);
   // On first start, or when something is missing, show the bar so the person can see why.
   if (process.argv.includes('--show-bar') || !view.permissions || view.permissions.accessibility !== 'granted' || view.shortcutProblem) void showBar(false);
 }
@@ -424,6 +429,7 @@ const handlers: Record<string, ControlHandler> = {
     helper: engine.ready?.helper ?? null,
     problem: engine.ready?.problem ?? null,
     bar: { visible: bar.visible, lastShowMs: lastBarMs },
+    startupMs,
     shortcut: { keys: view.shortcut, problem: view.shortcutProblem },
     playground: playground?.pid ?? null,
     mode: settings.get().mode,

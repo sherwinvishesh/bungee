@@ -51,7 +51,8 @@ export const BAR_WIDTH = 600;
 
 export class Bar {
   readonly win: BrowserWindow;
-  private loaded: Promise<void>;
+  /** Settles when the bar's page has loaded and it can be shown. */
+  readonly loaded: Promise<void>;
   private view: BarView | null = null;
   shownAt = 0;
 

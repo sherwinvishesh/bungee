@@ -1,6 +1,6 @@
 // Where things are. The bundles in dist/ work out every path from their own
-// location, so the same code runs from the project folder (Bungee Dev) and from
-// inside a packaged app.
+// location, so the same code runs from the project folder, from the staged copy
+// that Bungee Dev.app runs on macOS, and from inside a packaged app.
 
 import { existsSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
@@ -15,8 +15,16 @@ export const isRelease = typeof process.resourcesPath === 'string' && distDir.st
 /** The development build has its own name and app id, so it never collides with a real install. */
 export const appName: AppName = isRelease ? 'Bungee' : 'Bungee Dev';
 
-/** The project folder, in development only. */
-export const projectRoot = isRelease ? null : resolve(distDir, '..', '..', '..');
+/**
+ * On macOS, Bungee Dev.app runs a copy of dist/ that scripts/dev-bundle.mjs stages
+ * in Bungee Dev's app-data folder, with the helper beside it. The project may sit in
+ * a folder macOS guards (Downloads, Documents, Desktop), and an app reading from
+ * there would have to ask for that whole folder.
+ */
+export const isStaged = !isRelease && existsSync(join(distDir, 'dev-stage.json'));
+
+/** The project folder, when running straight from it. */
+export const projectRoot = isRelease || isStaged ? null : resolve(distDir, '..', '..', '..');
 
 export function dataDir(): string {
   return appDataDir(appName);
@@ -29,6 +37,7 @@ export function playgroundDataDir(): string {
 export function helperPath(): string {
   const name = process.platform === 'win32' ? 'bungee-helper.exe' : 'bungee-helper';
   if (isRelease) return join(process.resourcesPath, 'helper', name);
+  if (isStaged) return join(distDir, '..', 'helper', name);
   return join(projectRoot!, 'build', 'helper', name);
 }
 
@@ -46,10 +55,4 @@ export function asset(name: string): string {
 
 export function engineEntry(): string {
   return join(distDir, 'engine.cjs');
-}
-
-export function sandboxDir(): string | null {
-  if (!projectRoot) return null;
-  const d = join(projectRoot, 'sandbox');
-  return existsSync(d) ? d : null;
 }
