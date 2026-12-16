@@ -332,7 +332,13 @@ function registerIpc(): void {
   });
   ipcMain.on(BAR.openSettings, (e, raw: unknown) => {
     const p = check.pane(raw);
-    if (fromBar(e) && p) void engine.call('open-settings', { pane: p }).catch(() => undefined);
+    if (!fromBar(e) || !p) return;
+    // Asking once is what puts Bungee in the system's list; the person flips the switch.
+    void engine
+      .call('request-permission', { kind: p }, 5000)
+      .catch(() => undefined)
+      .then(() => engine.call('open-settings', { pane: p }, 5000))
+      .catch(() => undefined);
   });
   ipcMain.on(BAR.painted, (e) => {
     if (!fromBar(e) || !shortcutAt) return;
