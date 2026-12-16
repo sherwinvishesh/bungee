@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
-import { ActionStreamParser, REPLY_SCHEMA, normaliseRef, parseReply, repairJsonText, validateAction, type ModelAction } from '../src/index';
+import { ActionStreamParser, INSTRUCTIONS, REPLY_SCHEMA, normaliseRef, parseReply, repairJsonText, validateAction, type ModelAction } from '../src/index';
 
 const actionsOf = (text: string, truncated = false) => {
   const r = parseReply(text, truncated);
@@ -172,5 +172,14 @@ describe('streaming', () => {
 describe('reply schema', () => {
   it('is flat so local grammar decoders can follow it', () => {
     expect(JSON.stringify(REPLY_SCHEMA)).not.toMatch(/oneOf|anyOf|allOf|\$ref/);
+  });
+
+  it('allows every field the instructions offer, so constrained decoding never rules one out', () => {
+    // Field names quoted in the instructions' action list, e.g. "double":true.
+    const offered = new Set([...INSTRUCTIONS.matchAll(/"([a-z]+)":/g)].map((m) => m[1]!));
+    offered.delete('actions');
+    const allowed = Object.keys(REPLY_SCHEMA.properties.actions.items.properties);
+    expect([...offered].filter((f) => !allowed.includes(f))).toEqual([]);
+    expect(offered.size).toBeGreaterThan(10);
   });
 });

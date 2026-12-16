@@ -14,6 +14,8 @@ export const ACTION_ITEM_SCHEMA = {
     name: { type: 'string' },
     x: { type: 'number' },
     y: { type: 'number' },
+    double: { type: 'boolean' },
+    right: { type: 'boolean' },
     text: { type: 'string' },
     on: { type: 'boolean' },
     option: { type: 'string' },
