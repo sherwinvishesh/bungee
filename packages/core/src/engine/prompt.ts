@@ -31,6 +31,21 @@ Rules:
 - Say done only after you have seen the result on the screen. If an action did not change anything, do not repeat it blindly; try another way or ask.
 - The summary is one short line for the person.`;
 
+/**
+ * Added to the instructions only when the person has approved folders for the file tools.
+ * These are more reliable and easier to reverse than clicking through a file manager.
+ */
+export function fileToolsBlock(folders: readonly string[]): string {
+  return `File tools. Use these for files and folders inside the approved folders, instead of clicking in a file manager. Paths are full paths.
+Approved folders: ${folders.map((f) => JSON.stringify(f)).join(', ')}
+- {"do":"list","path":"/full/path/folder"}: see what is in a folder. The listing comes back to you.
+- {"do":"rename","path":"/full/path/a.txt","to":"b.txt"}: a new name in the same folder.
+- {"do":"move","path":"/full/path/a.txt","to":"/full/path/other-folder"}: move into a folder.
+- {"do":"copy","path":"/full/path/a.txt","to":"/full/path/other-folder"}: copy into a folder.
+- {"do":"bin","path":"/full/path/a.txt"}: move to the bin. There is no permanent delete.
+Bungee never replaces an existing item unless you add "replace":true to move or copy, and only do that when the person asked to replace it. Nothing outside the approved folders can be touched this way.`;
+}
+
 /** Roles a person can act on. These are kept first when the list is too long. */
 export const INTERACTIVE: ReadonlySet<string> = new Set([
   'button', 'link', 'textfield', 'textarea', 'securefield', 'searchfield', 'checkbox', 'switch', 'radio', 'combobox', 'popup', 'menuitem', 'tab', 'listitem', 'row', 'cell', 'slider', 'stepper', 'terminal',

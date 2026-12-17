@@ -5,7 +5,7 @@
 export const RISK_FLAGS = ['send', 'pay', 'delete', 'publish', 'share', 'account', 'install', 'permission', 'other'] as const;
 export type RiskFlag = (typeof RISK_FLAGS)[number];
 
-export const ACTION_VERBS = ['click', 'fill', 'type', 'check', 'select', 'key', 'scroll', 'open', 'switch', 'wait', 'ask', 'done', 'fail'] as const;
+export const ACTION_VERBS = ['click', 'fill', 'type', 'check', 'select', 'key', 'scroll', 'open', 'switch', 'wait', 'ask', 'done', 'fail', 'list', 'rename', 'move', 'copy', 'bin'] as const;
 export type ActionVerb = (typeof ACTION_VERBS)[number];
 
 interface Base {
@@ -32,18 +32,27 @@ export type ModelAction =
   | (Base & { do: 'ask'; question: string })
   /** Finished. Evidence names the references that show it worked. */
   | (Base & { do: 'done'; summary: string; evidence?: string[]; count?: number })
-  | (Base & { do: 'fail'; reason: string });
+  | (Base & { do: 'fail'; reason: string })
+  /** File tools, only inside folders the person approved. Paths are full paths. */
+  | (Base & { do: 'list'; path: string })
+  /** `to` is the new name, in the same folder. */
+  | (Base & { do: 'rename'; path: string; to: string })
+  /** `to` is the folder it goes into. `replace` only when the person asked to replace a file already there. */
+  | (Base & { do: 'move'; path: string; to: string; replace?: boolean })
+  | (Base & { do: 'copy'; path: string; to: string; replace?: boolean })
+  /** Move to the system bin. There is no permanent delete. */
+  | (Base & { do: 'bin'; path: string });
 
 export type ActionOf<V extends ActionVerb> = Extract<ModelAction, { do: V }>;
 
 /** Actions that change something on screen, as opposed to talking or waiting. */
 export function changesSomething(a: ModelAction): boolean {
-  return !(a.do === 'wait' || a.do === 'ask' || a.do === 'done' || a.do === 'fail');
+  return !(a.do === 'wait' || a.do === 'ask' || a.do === 'done' || a.do === 'fail' || a.do === 'list');
 }
 
 /** Actions that end a turn's batch: after them the engine must look again or stop. */
 export function endsBatch(a: ModelAction): boolean {
-  return a.do === 'ask' || a.do === 'done' || a.do === 'fail' || a.do === 'open' || a.do === 'switch';
+  return a.do === 'ask' || a.do === 'done' || a.do === 'fail' || a.do === 'open' || a.do === 'switch' || a.do === 'list';
 }
 
 export function describeAction(a: ModelAction): string {
@@ -74,5 +83,15 @@ export function describeAction(a: ModelAction): string {
       return 'finish';
     case 'fail':
       return 'give up';
+    case 'list':
+      return `list the folder ${a.path}`;
+    case 'rename':
+      return `rename ${a.path} to "${a.to}"`;
+    case 'move':
+      return `move ${a.path} into ${a.to}${a.replace ? ', replacing what is there' : ''}`;
+    case 'copy':
+      return `copy ${a.path} into ${a.to}${a.replace ? ', replacing what is there' : ''}`;
+    case 'bin':
+      return `move ${a.path} to the bin`;
   }
 }

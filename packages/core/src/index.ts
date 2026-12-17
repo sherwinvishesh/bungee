@@ -20,3 +20,6 @@ export * from './engine/recheck';
 export * from './privacy/network-guard';
 export * from './control/paths';
 export * from './control/channel';
+export * from './files/vault';
+export * from './files/bin';
+export * from './files/tools';

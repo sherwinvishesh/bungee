@@ -10,6 +10,12 @@ import type { DesktopDriver, ElementState, Snapshot, Target } from '@bungee/driv
 import type { OsFamily } from '../instant/commands';
 import type { ModelAction } from '../actions/types';
 import { SETTLED, type Journal, type ReversalResult, type Reversibility, type StepView, type Undo } from './journal';
+import type { FileUndo } from '../files/tools';
+
+/** What snap back needs from the file tools. */
+export interface FileReverser {
+  reverse(u: FileUndo): Promise<{ result: ReversalResult; reason: string }>;
+}
 
 export interface SnapBackOptions {
   /** The task to snap back. Default: the newest task that was work, not a snap back. */
@@ -24,6 +30,8 @@ export interface SnapBackOptions {
   signal?: AbortSignal;
   /** Each step as it is tried, for the timeline. The first call names the task. */
   onStep?: (task: string, s: StepResult) => void;
+  /** For steps made with the file tools. */
+  files?: FileReverser | null;
 }
 
 export interface StepResult {
@@ -104,7 +112,7 @@ export async function snapBack(driver: DesktopDriver, journal: Journal, o: SnapB
 
   const snapId = `${task.task}~snap~${Date.now().toString(36)}`;
   journal.startTask(snapId, { request: `Snap back: ${task.request}`, provider: 'none', level: 'none', mode: 'background', snapBackOf: task.task });
-  const ctx: Ctx = { driver, os: o.os, waitMs: o.waitMs ?? 3000, snaps: new Map(), ourClipboardStamp: null };
+  const ctx: Ctx = { driver, os: o.os, waitMs: o.waitMs ?? 3000, snaps: new Map(), ourClipboardStamp: null, files: o.files ?? null };
   const steps: StepResult[] = [];
   let stoppedAt: StepResult | null = null;
   for (const s of todo) {
@@ -137,6 +145,7 @@ interface Ctx {
   snaps: Map<string, Snapshot | null>;
   /** The clipboard stamp after snap back itself last set it, so an older step's restore is not mistaken for the person's copy. */
   ourClipboardStamp: string | null;
+  files: FileReverser | null;
 }
 
 async function reverseStep(ctx: Ctx, s: StepView): Promise<Outcome> {
@@ -254,6 +263,12 @@ async function applyUndo(ctx: Ctx, s: StepView, u: Undo): Promise<Outcome> {
         ? { result: 'may-not', reason: "Used the app's own undo. It changed back, but Bungee had no copy of the earlier text to check it against." }
         : { result: 'may-not', reason: "The app's own undo did not change it back." };
     }
+
+    case 'file-move':
+    case 'file-bin':
+    case 'file-unbin':
+    case 'file-vault':
+      return ctx.files ? ctx.files.reverse(u) : { result: 'failed', reason: "Bungee's file tools are not available, so this could not be put back." };
   }
 }
 
@@ -346,12 +361,24 @@ export function sayAction(a: ModelAction, targetName: string | null): string | n
       return `Switched to ${a.app}`;
     case 'scroll':
       return `Scrolled ${a.direction}`;
+    case 'rename':
+      return `Renamed "${clip(leaf(a.path))}" to "${clip(a.to)}"`;
+    case 'move':
+      return `Moved "${clip(leaf(a.path))}" to ${clip(leaf(a.to))}${a.replace ? ', replacing the one there' : ''}`;
+    case 'copy':
+      return `Copied "${clip(leaf(a.path))}" to ${clip(leaf(a.to))}${a.replace ? ', replacing the one there' : ''}`;
+    case 'bin':
+      return `Moved "${clip(leaf(a.path))}" to the bin`;
+    case 'list':
+      return `Looked in ${clip(leaf(a.path))}`;
     default:
       return null;
   }
 }
 
 const clip = (s: string) => (s.length > 60 ? `${s.slice(0, 59)}…` : s);
+/** The last part of a path, for the timeline. */
+const leaf = (p: string) => p.replace(/[/\\]+$/, '').split(/[/\\]/).pop() || p;
 
 function summarize(steps: StepResult[]): string {
   const count = (...r: StepResult['result'][]) => steps.filter((s) => r.includes(s.result));

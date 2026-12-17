@@ -14,13 +14,14 @@ import { WELL_KNOWN_FOLDERS, type InstantStep, type OsFamily } from '../instant/
 import { basic } from '../gate/normalise';
 import { ProviderError, type ChatMessage, type ContentPart, type ModelProvider, type TurnEvent, type TurnRequest, type Usage } from '../model/types';
 import type { Journal, Reversibility, Undo } from './journal';
-import { DEFAULT_SCREEN, describeScreen, INSTRUCTIONS, screenBlock, type ScreenOptions } from './prompt';
+import { DEFAULT_SCREEN, describeScreen, fileToolsBlock, INSTRUCTIONS, screenBlock, type ScreenOptions } from './prompt';
 import { findPlanted } from './planted';
 import { recheckApproval } from './recheck';
 import { decideFrame, DEFAULT_SIGHT, frameNote, type SightOptions } from './sight';
 import { resolveTarget } from './targeting';
 import { planUndo } from './undo-plan';
 import { sayAction, snapBack, timeline, type SnapBackOptions, type SnapBackResult, type StepResult, type Timeline } from './snapback';
+import { isFileAction, type FileAction, type FileTools } from '../files/tools';
 
 export type TaskStatus = 'done' | 'done-unconfirmed' | 'failed' | 'stopped' | 'paused' | 'needs-person' | 'limit' | 'previewed';
 export type StopReason = 'person' | 'escape' | 'time' | 'driver-died' | 'shutdown';
@@ -119,6 +120,8 @@ export interface EngineDeps {
   now?: () => number;
   newId?: () => string;
   onEvent?: (e: EngineEvent) => void;
+  /** List, rename, move, copy and move to the bin, inside approved folders. Without it those actions are refused. */
+  files?: FileTools | null;
 }
 
 export interface TaskOptions {
@@ -151,6 +154,8 @@ export interface TaskOptions {
    * until the task opens or switches to another app.
    */
   appId?: string;
+  /** Folders the person approved for the file tools. Empty: the file tools are not offered. */
+  fileFolders: string[];
 }
 
 export const DEFAULT_TASK: TaskOptions = {
@@ -161,6 +166,7 @@ export const DEFAULT_TASK: TaskOptions = {
   maxCostUsd: 1,
   maxEmptyTurns: 3,
   extraExcludedApps: [],
+  fileFolders: [],
   screen: DEFAULT_SCREEN,
   sight: DEFAULT_SIGHT,
   snapshotTimeoutMs: 3000,
@@ -207,6 +213,9 @@ interface Running {
   turnAc: AbortController | null;
   started: number;
   steps: number;
+  /** File tools steps, which are checked by hash rather than on the screen, and how many of them that check did not confirm. */
+  fileSteps: number;
+  fileUnconfirmed: number;
   turns: number;
   usage: Usage;
   done: string[];
@@ -266,7 +275,7 @@ export class Engine {
     this.snapping = ac;
     this.generation += 1;
     try {
-      const result = await snapBack(this.d.driver, this.d.journal, { ...o, os: this.d.os, signal: ac.signal, onStep: (of, s) => this.emit({ type: 'snap-step', of, result: s }) });
+      const result = await snapBack(this.d.driver, this.d.journal, { ...o, os: this.d.os, signal: ac.signal, files: this.d.files ?? null, onStep: (of, s) => this.emit({ type: 'snap-step', of, result: s }) });
       this.emit({ type: 'snap-end', result });
       return result;
     } finally {
@@ -394,6 +403,8 @@ export class Engine {
       turnAc: null,
       started: this.now(),
       steps: 0,
+      fileSteps: 0,
+      fileUnconfirmed: 0,
       turns: 0,
       usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
       done: [],
@@ -611,6 +622,7 @@ export class Engine {
       const p = modelToDesktop({ x: a.x, y: a.y }, r.frame, r.points);
       a = { ...a, x: Math.round(p.x), y: Math.round(p.y) };
     }
+    if (isFileAction(a)) return this.fileStep(r, a, snap, gen);
     const described = describeAction(a);
     // Inside a hidden app nothing may be named back to the model, not even what lies under a point.
     // The gate refuses anything that acts there; the rest (wait, switch, done) carries on.
@@ -751,6 +763,105 @@ export class Engine {
     r.done.push(described);
     this.emit({ type: 'step', task: r.task, step, described, label, status: 'done', reversibility: plan.reversibility, target: targetInfo, ...(res.point ? { point: res.point } : {}) });
     return { kind: 'acted', ...(check.note ? { note: check.note } : {}), endBatch: approved || verdict.decision === 'ask' };
+  }
+
+  /**
+   * One file tools action. It works on paths, not on the screen, so there is no target to
+   * find and no window to check; the gate, the approval and the journal work as for any step.
+   */
+  private async fileStep(r: Running, a: FileAction, snap: Snapshot, gen: number): Promise<{ kind: 'acted'; note?: string; endBatch: boolean } | { kind: 'not-acted'; note: string } | { kind: 'stale' } | { kind: 'stop'; result: TaskResult }> {
+    const described = describeAction(a);
+    const label = sayAction(a, null) ?? undefined;
+    const tools = this.d.files;
+    const skip = (why: string) => {
+      this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'skipped', reason: why });
+      return { kind: 'not-acted' as const, note: `Not done: ${described}. ${why}` };
+    };
+    if (!tools || !r.o.fileFolders.length) return skip("Bungee's file tools are off: no folders are approved for them. Use the app's own windows instead, or ask the person to approve a folder in Settings.");
+
+    if (a.do === 'list') {
+      const got = await tools.list(a.path, r.o.fileFolders);
+      if (!got.ok) return skip(got.why);
+      this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'done', reversibility: 'can' });
+      return { kind: 'acted', note: got.text, endBatch: true };
+    }
+
+    const planned = await tools.plan(a, r.o.fileFolders);
+    if (!planned.ok) return skip(planned.why);
+    let p = planned.plan;
+    const verdict = evaluate({ action: a, target: null, snapshot: null, app: null, window: null, os: this.d.os, personWords: r.personWords.join('\n'), level: r.o.level, extraExcludedApps: r.o.extraExcludedApps, screenLocked: snap.screenLocked === true });
+    const targetInfo = { name: p.name, role: p.kind };
+    if (verdict.decision === 'never') {
+      this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'refused', reason: verdict.why, target: targetInfo });
+      if (verdict.rule === 'screen-locked') return { kind: 'stop', result: this.result(r, 'needs-person', 'The screen is locked. Unlock it, then ask again.') };
+      return { kind: 'not-acted', note: `Refused: ${described}. ${verdict.why}` };
+    }
+    if (r.o.mode === 'preview') {
+      this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'previewed', reason: verdict.decision === 'ask' ? verdict.why : undefined, target: targetInfo });
+      return { kind: 'acted', endBatch: verdict.decision === 'ask' };
+    }
+
+    let approved = false;
+    if (verdict.decision === 'ask') {
+      this.setState(r.task, 'asking');
+      const answer = await this.ask(r, { task: r.task, action: a, described, app: null, target: targetInfo, verdict, snapshotId: snap.id });
+      if (gen !== this.generation) return { kind: 'stale' };
+      if (answer !== 'yes') {
+        const why = answer === 'timeout' ? 'No answer came in time, so I did not do it.' : 'You said no.';
+        this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'declined', reason: why, target: targetInfo });
+        return { kind: 'not-acted', note: `The person did not approve: ${described}. ${why} Do not try it again unless they ask.` };
+      }
+      approved = true;
+      // The yes was for the item as it was. If it or its destination changed meanwhile, ask again.
+      const changed = await tools.changedSince(p, r.o.fileFolders);
+      if (gen !== this.generation || r.ac.signal.aborted) return { kind: 'stale' };
+      if (changed) {
+        const why = `${changed} Bungee did not go ahead.`;
+        this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'skipped', reason: why, target: targetInfo });
+        this.emit({ type: 'note', task: r.task, text: why });
+        return { kind: 'not-acted', note: `Cancelled after the person said yes: ${described}. ${changed} Ask again only if it is still what they want.` };
+      }
+      const again = await tools.plan(a, r.o.fileFolders);
+      if (!again.ok) return skip(again.why);
+      p = again.plan;
+    }
+
+    // Keep a copy of anything it replaces, then record how to reverse it, then act.
+    this.setState(r.task, 'acting');
+    let kept: Awaited<ReturnType<FileTools['keep']>>;
+    try {
+      kept = await tools.keep(p);
+    } catch (e) {
+      return skip(`Bungee could not keep a copy of the file it would replace (${e instanceof Error ? e.message : String(e)}), so it did not replace it.`);
+    }
+    const step = this.d.journal.intent(r.task, {
+      action: a,
+      described,
+      app: null,
+      target: null,
+      before: null,
+      undo: tools.undoFor(p, kept),
+      reversibility: 'can',
+      ...(approved ? { approved } : {}),
+    });
+    if (gen !== this.generation || r.ac.signal.aborted) {
+      this.d.journal.outcome(r.task, step, { ok: false, reason: 'stopped before acting' });
+      return { kind: 'stale' };
+    }
+    this.emit({ type: 'acting', task: r.task, described, target: targetInfo });
+    const done = await tools.perform(p, kept);
+    r.steps += 1;
+    r.fileSteps += 1;
+    if (done.ok && !done.confirmed) r.fileUnconfirmed += 1;
+    if (!done.ok) {
+      this.d.journal.outcome(r.task, step, { ok: false, reason: done.why });
+      this.emit({ type: 'step', task: r.task, step, described, label, status: 'failed', reason: done.why, target: targetInfo });
+      return { kind: 'not-acted', note: `Failed: ${described}. ${done.why}` };
+    }
+    this.d.journal.outcome(r.task, step, { ok: true, confirmed: done.confirmed, undo: done.undo });
+    r.done.push(described);
+    this.emit({ type: 'step', task: r.task, step, described, label, status: 'done', reversibility: 'can', target: targetInfo });
+    return { kind: 'acted', ...(done.confirmed ? {} : { note: `After ${described}, Bungee could not confirm the result. Check with list before going on.` }), endBatch: approved || verdict.decision === 'ask' };
   }
 
   /** Opens a folder for an instant command. Harmless, but still journaled so snap back can close the window. */
@@ -902,7 +1013,9 @@ export class Engine {
     const problems: string[] = [];
     const refs = new Set(snap.elements.map((e) => e.ref));
     const evidence = a.evidence ?? [];
-    if (r.steps > 0 && !evidence.length) problems.push('no evidence was named on the screen');
+    // File steps were checked by hash when they were done; only steps on the screen need evidence on it.
+    if (r.steps > r.fileSteps && !evidence.length) problems.push('no evidence was named on the screen');
+    if (r.fileUnconfirmed) problems.push(`${r.fileUnconfirmed} file ${r.fileUnconfirmed === 1 ? 'step was' : 'steps were'} not confirmed`);
     const missing = evidence.filter((e) => !refs.has(e));
     if (missing.length) problems.push(`${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not on the screen`);
     const asked = countInRequest(r.request);
@@ -1028,7 +1141,7 @@ export class Engine {
       if (prev && prev.role === t.role) prev.content.push(...parts);
       else messages.push({ role: t.role, content: parts });
     });
-    return { system: INSTRUCTIONS, messages, schema: REPLY_SCHEMA, maxOutputTokens: o.maxOutputTokens, temperature: 0, thinking: 'off' };
+    return { system: o.fileFolders.length ? `${INSTRUCTIONS}\n\n${fileToolsBlock(o.fileFolders)}` : INSTRUCTIONS, messages, schema: REPLY_SCHEMA, maxOutputTokens: o.maxOutputTokens, temperature: 0, thinking: 'off' };
   }
 
   private async openStream(r: Running, req: TurnRequest, signal: AbortSignal) {

@@ -54,6 +54,7 @@ export type GateCategory =
   | 'dialog-default'
   | 'unknown-target'
   | 'move-to-bin'
+  | 'replace-file'
   | 'model-flag'
   | 'every-step'
   | 'impostor';
@@ -643,8 +644,15 @@ export const RULES: Rule[] = [
     check: (c) => {
       if (c.activates && isMoveToBin(c.label)) return { category: 'move-to-bin', why: 'Moves things to the bin.' };
       if (keyIn(c, BIN_KEYS) && appMatches(c.input.app, FILE_MANAGERS)) return { category: 'move-to-bin', why: 'Moves the selection to the bin.' };
+      if (c.action.do === 'bin') return { category: 'move-to-bin', why: 'Moves it to the bin.' };
       return null;
     },
+  },
+  {
+    id: 'replace-file',
+    stage: 'risk-rule',
+    says: 'Replacing a file with the file tools (a copy is kept so snap back can put it back).',
+    check: (c) => ((c.action.do === 'move' || c.action.do === 'copy') && c.action.replace ? { category: 'replace-file', why: 'Replaces a file that is already there.' } : null),
   },
   {
     id: 'unknown-target',

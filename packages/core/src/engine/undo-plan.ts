@@ -121,5 +121,12 @@ export function planUndo(c: UndoContext): UndoPlan {
     case 'done':
     case 'fail':
       return { undo: [], reversibility: 'can' };
+    // The file tools plan their own reversal (files/tools.ts); they never reach here.
+    case 'list':
+    case 'rename':
+    case 'move':
+    case 'copy':
+    case 'bin':
+      return { undo: [], reversibility: 'may-not', why: 'File steps are planned by the file tools.' };
   }
 }

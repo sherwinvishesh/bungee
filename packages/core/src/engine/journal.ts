@@ -24,7 +24,15 @@ export type Undo =
   | { kind: 'quit-app'; appId: string }
   | { kind: 'activate-app'; appId: string }
   | { kind: 'restore-clipboard'; text: string }
-  | { kind: 'app-undo'; appId: string; count: number };
+  | { kind: 'app-undo'; appId: string; count: number }
+  /** File tools: move what is at `from` back to `to`. `fp` is the item's contents, to spot a later change. */
+  | { kind: 'file-move'; from: string; to: string; fp: string }
+  /** File tools: move the copy Bungee made to the bin. */
+  | { kind: 'file-bin'; path: string; fp: string }
+  /** File tools: take an item out of the bin. `binPath` is null if Bungee stopped before the system said where it went. */
+  | { kind: 'file-unbin'; binPath: string | null; to: string; fp: string }
+  /** File tools: put back the copy kept in the vault. `after` is what Bungee put there (null: it should be empty by then). */
+  | { kind: 'file-vault'; id: string; to: string; hash: string; after: string | null };
 
 export interface TaskStartRecord {
   v: number;

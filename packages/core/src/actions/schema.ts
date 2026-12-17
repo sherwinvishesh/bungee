@@ -30,6 +30,9 @@ export const ACTION_ITEM_SCHEMA = {
     count: { type: 'integer' },
     reason: { type: 'string' },
     risk: { type: 'string', enum: [...RISK_FLAGS] },
+    path: { type: 'string' },
+    to: { type: 'string' },
+    replace: { type: 'boolean' },
   },
   required: ['do'],
   additionalProperties: false,
@@ -81,6 +84,18 @@ const VERB_ALIASES: Record<string, string> = {
   stop: 'done',
   give_up: 'fail',
   error: 'fail',
+  ls: 'list',
+  list_folder: 'list',
+  list_files: 'list',
+  mv: 'move',
+  move_file: 'move',
+  cp: 'copy',
+  copy_file: 'copy',
+  rename_file: 'rename',
+  trash: 'bin',
+  move_to_bin: 'bin',
+  move_to_trash: 'bin',
+  recycle: 'bin',
 };
 
 const FIELD_ALIASES: Record<string, string> = {
@@ -103,6 +118,14 @@ const FIELD_ALIASES: Record<string, string> = {
   duration_ms: 'ms',
   message: 'summary',
   why: 'reason',
+  file: 'path',
+  folder: 'path',
+  source: 'path',
+  from: 'path',
+  destination: 'to',
+  dest: 'to',
+  new_name: 'to',
+  overwrite: 'replace',
 };
 
 function str(v: unknown): string | undefined {
@@ -253,6 +276,22 @@ export function validateAction(raw: unknown): Validated {
     case 'fail': {
       const reason = str(o.reason) ?? str(o.text) ?? str(o.summary) ?? 'no reason given';
       return { ok: true, action: { do: 'fail', reason }, repaired };
+    }
+    case 'list':
+    case 'bin': {
+      const path = str(o.path)?.trim();
+      if (!path) return { ok: false, error: `${verb} needs "path"` };
+      return { ok: true, action: withRisk({ do: verb, path }), repaired };
+    }
+    case 'rename':
+    case 'move':
+    case 'copy': {
+      const path = str(o.path)?.trim();
+      const to = str(o.to)?.trim();
+      if (!path) return { ok: false, error: `${verb} needs "path"` };
+      if (!to) return { ok: false, error: verb === 'rename' ? 'rename needs "to", the new name' : `${verb} needs "to", the folder it goes into` };
+      if (verb === 'rename') return { ok: true, action: withRisk({ do: 'rename', path, to }), repaired };
+      return { ok: true, action: withRisk({ do: verb, path, to, ...(bool(o.replace) ? { replace: true } : {}) }), repaired };
     }
   }
   return { ok: false, error: `unknown action "${verb}"` };
