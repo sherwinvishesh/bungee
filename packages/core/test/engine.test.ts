@@ -633,6 +633,7 @@ describe('instant commands and the network guard', () => {
     expect(got).toBe('hi');
     await new Promise((res) => server.close(res));
     expect(guard.refused).toHaveLength(3);
+    expect(guard.allowed).toEqual([`127.0.0.1:${port}`]);
   });
 
   it('knows which addresses are loopback', () => {

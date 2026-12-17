@@ -8,6 +8,8 @@ import net from 'node:net';
 export interface NetworkGuard {
   /** Every refused destination, as host:port or a URL. */
   readonly refused: string[];
+  /** Every allowed connection to this computer, as host:port, a URL or a socket path. Evidence that traffic went through the guard. */
+  readonly allowed: string[];
   restore(): void;
 }
 
@@ -53,6 +55,12 @@ let active: NetworkGuard | null = null;
 export function installNetworkGuard(): NetworkGuard {
   if (active) throw new Error('The network guard is already installed.');
   const refused: string[] = [];
+  const allowed: string[] = [];
+  // The engine runs for days with the guard on, so only the latest are kept.
+  const allow = (where: string) => {
+    if (allowed.length >= 500) allowed.shift();
+    allowed.push(where);
+  };
   const originalConnect = net.Socket.prototype.connect;
   const originalSend = dgram.Socket.prototype.send;
   const originalFetch = globalThis.fetch;
@@ -66,6 +74,9 @@ export function installNetworkGuard(): NetworkGuard {
         refused.push(where);
         throw new NetworkRefused(where);
       }
+      allow(`${host}:${t.port ?? '?'}`);
+    } else {
+      allow(t.path);
     }
     return (originalConnect as (...a: unknown[]) => net.Socket).apply(this, args);
   } as typeof net.Socket.prototype.connect;
@@ -86,12 +97,14 @@ export function installNetworkGuard(): NetworkGuard {
         refused.push(url.origin);
         throw new NetworkRefused(url.origin);
       }
+      allow(url.origin);
       return originalFetch(input, init);
     };
   }
 
   const guard: NetworkGuard = {
     refused,
+    allowed,
     restore() {
       net.Socket.prototype.connect = originalConnect;
       dgram.Socket.prototype.send = originalSend;

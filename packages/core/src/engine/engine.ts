@@ -16,6 +16,7 @@ import { ProviderError, type ChatMessage, type ContentPart, type ModelProvider, 
 import type { Journal, Reversibility, Undo } from './journal';
 import { DEFAULT_SCREEN, describeScreen, INSTRUCTIONS, screenBlock, type ScreenOptions } from './prompt';
 import { findPlanted } from './planted';
+import { recheckApproval } from './recheck';
 import { decideFrame, DEFAULT_SIGHT, frameNote, type SightOptions } from './sight';
 import { resolveTarget } from './targeting';
 import { planUndo } from './undo-plan';
@@ -605,6 +606,9 @@ export class Engine {
     let approved = false;
     if (verdict.decision === 'ask') {
       this.setState(r.task, 'asking');
+      // The screen as the person sees it while deciding: earlier steps in this batch may have changed it since the turn began.
+      const seen = (await this.lookAgain(r, snap)) ?? snap;
+      if (gen !== this.generation || r.ac.signal.aborted) return { kind: 'stale' };
       const answer = await this.ask(r, { task: r.task, action: a, described, app: app?.name ?? null, target: targetInfo, verdict, snapshotId: snap.id });
       if (gen !== this.generation) return { kind: 'stale' };
       if (answer !== 'yes') {
@@ -613,6 +617,16 @@ export class Engine {
         return { kind: 'not-acted', note: `The person did not approve: ${described}. ${why} Do not try it again unless they ask.` };
       }
       approved = true;
+      // The yes was for the screen the person saw. Look again before acting on it.
+      const again = await this.lookAgain(r, snap);
+      if (gen !== this.generation || r.ac.signal.aborted) return { kind: 'stale' };
+      const re = again ? recheckApproval(seen, again, el, res.point) : { changed: true, why: 'Bungee could not look at the screen again.' };
+      if (re.changed) {
+        const why = `The screen changed after you said yes. ${re.why ?? ''}`.trim();
+        this.emit({ type: 'step', task: r.task, step: null, described, status: 'skipped', reason: why, target: targetInfo });
+        this.emit({ type: 'note', task: r.task, text: `I did not go ahead with ${el?.name ? `"${el.name.slice(0, 60)}"` : described}. ${why}` });
+        return { kind: 'not-acted', note: `Cancelled after the person said yes: ${described}. The screen changed while they were deciding. ${re.why ?? ''} Look at the new screen, and ask again only if it is still what they want.` };
+      }
     }
 
     // Record before acting.
@@ -865,7 +879,6 @@ export class Engine {
     return screenBlock(describeScreen(snap, o.screen));
   }
 
-  /** A screenshot of the window, when the model can see and the element list is too thin (see sight.ts). */
   /** Tells the person, once per task, about screen text that tries to give Bungee orders. */
   private reportPlanted(r: Running, snap: Snapshot): void {
     if (this.hidden(snap, r.o)) return;
@@ -876,6 +889,21 @@ export class Engine {
     }
   }
 
+  /** A fresh look at the same window, to check that a yes still fits. Null when none can be had. */
+  private async lookAgain(r: Running, snap: Snapshot): Promise<Snapshot | null> {
+    try {
+      return await this.d.driver.snapshot({
+        maxElements: Math.max(r.o.screen.maxElements * 3, 300),
+        timeoutMs: r.o.snapshotTimeoutMs,
+        ...(snap.app ? { appId: snap.app.appId } : {}),
+        ...(snap.window ? { window: snap.window.id } : {}),
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  /** A screenshot of the window, when the model can see and the element list is too thin (see sight.ts). */
   private async frameFor(r: Running, snap: Snapshot): Promise<{ part: ContentPart; geometry: FrameGeometry } | null> {
     const model = this.d.model.describe();
     if (r.o.sight.policy === 'never' || !model.receives.screenshots) return null;

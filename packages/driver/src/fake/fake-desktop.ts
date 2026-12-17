@@ -289,7 +289,7 @@ export class FakeDesktop implements DesktopDriver {
   }
 
   /** The person (not Bungee) changes something. */
-  userEdit(appId: string, idOrName: string, patch: Partial<Pick<FakeNode, 'value' | 'checked' | 'selectedOption' | 'name' | 'enabled' | 'hidden'>>): void {
+  userEdit(appId: string, idOrName: string, patch: Partial<Pick<FakeNode, 'value' | 'checked' | 'selectedOption' | 'name' | 'enabled' | 'hidden' | 'bounds'>>): void {
     Object.assign(this.node(appId, idOrName), patch);
     this.quietEvents += 1;
   }
