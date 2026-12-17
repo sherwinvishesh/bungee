@@ -187,8 +187,8 @@ describe('recheckApproval', () => {
   });
 
   it('cancels when another window or app came forward, or the screen locked', () => {
-    expect(recheckApproval(snap(list), snap(list, { window: { id: 'w2', title: 'Bank', bounds: { x: 0, y: 0, width: 1, height: 1 }, focused: true, minimized: false } as Snapshot['window'] }), list[2]!).why).toContain('"Bank"');
-    expect(recheckApproval(snap(list), snap(list, { app: { appId: 'app.y', name: 'Y', pid: 2, isOwn: false, frontmost: true } as Snapshot['app'] }), list[2]!).why).toContain('Y');
+    expect(recheckApproval(snap(list), snap(list, { window: { id: 'w2', title: 'Bank', bounds: { x: 0, y: 0, width: 1, height: 1 }, focused: true, minimized: false } as Snapshot['window'] }), list[2]!).why).toBe('The window changed.');
+    expect(recheckApproval(snap(list), snap(list, { app: { appId: 'app.y', name: 'Y', pid: 2, isOwn: false, frontmost: true } as Snapshot['app'] }), list[2]!).why).toBe('A different app is in front now.');
     expect(recheckApproval(snap(list), snap(list, { screenLocked: true }), list[2]!).why).toBe('The screen locked.');
   });
 

@@ -14,6 +14,7 @@ import {
   writeToken,
   type ApprovalRequest,
   type ControlHandler,
+  type TargetPicture,
   type EngineEvent,
   type TaskStatus,
 } from '@bungee/core';
@@ -26,6 +27,7 @@ import { EngineHost } from './engine-host';
 import { appName, asset, dataDir, helperPath, playgroundDataDir } from './paths';
 import { prettyShortcut, SettingsStore, type Settings } from './settings';
 import * as check from './validate';
+import { pictureView } from './picture';
 import { registerScheme } from './pages';
 import { ApprovalWindow, Bar, hardenSessions, Overlays, SettingsWindow } from './windows';
 
@@ -140,7 +142,7 @@ async function ready(): Promise<void> {
   registerIpc();
   makeTray();
   registerShortcut(s.shortcut);
-  engine = new EngineHost(engineConfig, { onEvent, onApproval, onApprovalClosed, onProblem });
+  engine = new EngineHost(engineConfig, { onEvent, onApproval, onApprovalPicture, onApprovalClosed, onProblem });
   await startControl();
   mark('control');
   try {
@@ -332,7 +334,7 @@ function roleWords(role: string): string {
   return role.replace(/^AX/, '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
 }
 
-function onApproval(id: string, r: ApprovalRequest): void {
+function onApproval(id: string, r: Omit<ApprovalRequest, 'picture'>): void {
   const v: ApprovalView = {
     id,
     action: sentence(r.described),
@@ -350,6 +352,11 @@ function onApproval(id: string, r: ApprovalRequest): void {
     approvals.delete(id);
     engine.answer(id, 'no');
   });
+}
+
+function onApprovalPicture(id: string, p: TargetPicture | null): void {
+  const w = approvals.get(id);
+  if (w) w.showPicture(pictureView(id, p));
 }
 
 function onApprovalClosed(id: string): void {

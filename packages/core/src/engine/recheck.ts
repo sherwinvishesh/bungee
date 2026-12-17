@@ -27,9 +27,9 @@ export interface Recheck {
 /** Compares the screen a yes was given for with the screen now. */
 export function recheckApproval(then: Snapshot, now: Snapshot, el: SnapshotElement | null, point?: Point): Recheck {
   if (now.screenLocked) return { changed: true, why: 'The screen locked.' };
-  if ((then.app?.appId ?? null) !== (now.app?.appId ?? null)) return { changed: true, why: `A different app is in front now (${now.app?.name ?? 'none'}).` };
+  if ((then.app?.appId ?? null) !== (now.app?.appId ?? null)) return { changed: true, why: 'A different app is in front now.' };
   if ((then.window?.id ?? null) !== (now.window?.id ?? null) || (then.window?.title ?? '') !== (now.window?.title ?? '')) {
-    return { changed: true, why: `The window changed${now.window?.title ? ` to "${clip(now.window.title)}"` : ''}.` };
+    return { changed: true, why: 'The window changed.' };
   }
 
   // The target.

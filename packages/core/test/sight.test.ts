@@ -94,6 +94,9 @@ describe('sight: whether a picture may leave', () => {
     expect(await base({ canCapture: false })).toMatchObject({ send: false });
     expect(await base({ hidden: true })).toMatchObject({ send: false });
     expect(await base({}, { secureFocus: true })).toMatchObject({ send: false, why: 'a password field has focus' });
+    // A password field past the cut would not be painted over, so no picture.
+    expect(await base({}, { truncated: true })).toMatchObject({ send: false, why: expect.stringContaining('cut short') });
+    expect(await base({ options: { ...DEFAULT_SIGHT, policy: 'every-turn' } }, { truncated: true })).toMatchObject({ send: false });
     expect(await base({}, { screenLocked: true })).toMatchObject({ send: false, why: 'the screen is locked' });
     expect(await base({}, { window: null })).toMatchObject({ send: false });
     const snap = await snapOf([sketchApp()]);

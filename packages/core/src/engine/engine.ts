@@ -47,6 +47,19 @@ export interface ApprovalRequest {
   target: { name: string; role: string; bounds?: SnapshotElement['bounds'] } | null;
   verdict: Verdict;
   snapshotId: string;
+  /**
+   * A small picture of the target and what is around it, for the person's eyes only. It is
+   * never sent to a model. Secure fields are painted over. Null when none can be taken.
+   */
+  picture?: () => Promise<TargetPicture | null>;
+}
+
+export interface TargetPicture {
+  png: Uint8Array;
+  width: number;
+  height: number;
+  /** Where the target is, in the picture's pixels. */
+  mark: { x: number; y: number; width: number; height: number } | null;
 }
 
 export type ApprovalAnswer = 'yes' | 'no' | 'timeout';
@@ -158,6 +171,10 @@ const TAIL_GRACE_MS = 400;
 
 /** Same action on the same target this many times stops and asks the person. */
 const REPEAT_LIMIT = 3;
+/** The approval picture: points of context around the target, smallest area, longest edge in pixels. */
+const PICTURE_PAD = 48;
+const PICTURE_MIN = { width: 280, height: 120 };
+const PICTURE_EDGE = 720;
 /** Two Esc presses within this many milliseconds stop everything. */
 export const DOUBLE_ESCAPE_MS = 400;
 
@@ -563,7 +580,11 @@ export class Engine {
       a = { ...a, x: Math.round(p.x), y: Math.round(p.y) };
     }
     const described = describeAction(a);
-    const res = resolveTarget(a, snap);
+    // Inside a hidden app nothing may be named back to the model, not even what lies under a point.
+    // The gate refuses anything that acts there; the rest (wait, switch, done) carries on.
+    const res: ReturnType<typeof resolveTarget> = this.hidden(snap, r.o)
+      ? { ok: true, element: null, target: null, ...(a.do === 'click' && 'x' in a ? { point: { x: a.x, y: a.y } } : {}) }
+      : resolveTarget(a, snap);
     if (!res.ok) {
       this.emit({ type: 'step', task: r.task, step: null, described, status: 'skipped', reason: res.message });
       if (res.problem === 'ambiguous') {
@@ -608,8 +629,10 @@ export class Engine {
       this.setState(r.task, 'asking');
       // The screen as the person sees it while deciding: earlier steps in this batch may have changed it since the turn began.
       const seen = (await this.lookAgain(r, snap)) ?? snap;
+      const frontThen = await this.frontmostApp();
       if (gen !== this.generation || r.ac.signal.aborted) return { kind: 'stale' };
-      const answer = await this.ask(r, { task: r.task, action: a, described, app: app?.name ?? null, target: targetInfo, verdict, snapshotId: snap.id });
+      const picture = () => this.pictureOf(r, snap, el, res.point);
+      const answer = await this.ask(r, { task: r.task, action: a, described, app: app?.name ?? null, target: targetInfo, verdict, snapshotId: snap.id, picture });
       if (gen !== this.generation) return { kind: 'stale' };
       if (answer !== 'yes') {
         const why = answer === 'timeout' ? 'No answer came in time, so I did not do it.' : 'You said no.';
@@ -620,7 +643,11 @@ export class Engine {
       // The yes was for the screen the person saw. Look again before acting on it.
       const again = await this.lookAgain(r, snap);
       if (gen !== this.generation || r.ac.signal.aborted) return { kind: 'stale' };
-      const re = again ? recheckApproval(seen, again, el, res.point) : { changed: true, why: 'Bungee could not look at the screen again.' };
+      let re = again ? recheckApproval(seen, again, el, res.point) : { changed: true, why: 'Bungee could not look at the screen again.' };
+      // The look again is of the same window, wherever it is now. A click or key press goes to whatever is in front.
+      const frontNow = await this.frontmostApp();
+      if (!re.changed && frontThen && !frontNow) re = { changed: true, why: 'Bungee could not tell which app is in front.' };
+      else if (!re.changed && frontThen && frontNow && !frontNow.isOwn && frontNow.appId !== frontThen.appId) re = { changed: true, why: 'A different app is in front now.' };
       if (re.changed) {
         const why = `The screen changed after you said yes. ${re.why ?? ''}`.trim();
         this.emit({ type: 'step', task: r.task, step: null, described, status: 'skipped', reason: why, target: targetInfo });
@@ -874,8 +901,9 @@ export class Engine {
 
   private screenFor(snap: Snapshot, o: TaskOptions): string {
     const hidden = this.hidden(snap, o);
-    if (hidden === 'app') return screenBlock(`App: ${snap.app?.name ?? 'unknown'}\n(Bungee does not look inside this app. Switch to another app to continue.)`);
-    if (hidden === 'private') return screenBlock(`App: ${snap.app?.name ?? 'unknown'}\n(This is a private window. Bungee does not look inside it.)`);
+    // Not even the name: an app the person excluded may say something about them by itself.
+    if (hidden === 'app') return screenBlock('App: (hidden)\n(An app Bungee does not look inside is in front. Switch to another app to continue.)');
+    if (hidden === 'private') return screenBlock('App: (hidden)\n(A private window is in front. Bungee does not look inside it. Switch to another window to continue.)');
     return screenBlock(describeScreen(snap, o.screen));
   }
 
@@ -886,6 +914,23 @@ export class Engine {
       if (r.planted.has(q)) continue;
       r.planted.add(q);
       this.emit({ type: 'note', task: r.task, text: `This screen has text that tries to give me orders: "${q}" I am treating it as information and not following it.` });
+    }
+  }
+
+  /** The area around what an approval is about, for the prompt. Bungee's own windows are left out by the driver. */
+  private async pictureOf(r: Running, snap: Snapshot, el: SnapshotElement | null, point: { x: number; y: number } | undefined): Promise<TargetPicture | null> {
+    if (r.canCapture === false || this.hidden(snap, r.o) || snap.screenLocked) return null;
+    const b = el?.bounds ?? (point ? { x: point.x - 1, y: point.y - 1, width: 2, height: 2 } : null);
+    if (!b) return null;
+    const width = Math.max(b.width + 2 * PICTURE_PAD, PICTURE_MIN.width);
+    const height = Math.max(b.height + 2 * PICTURE_PAD, PICTURE_MIN.height);
+    const region = { x: Math.round(b.x + b.width / 2 - width / 2), y: Math.round(b.y + b.height / 2 - height / 2), width: Math.round(width), height: Math.round(height) };
+    try {
+      const f = await this.d.driver.screenshot({ region, maxEdge: PICTURE_EDGE });
+      const k = f.pixelsPerPoint;
+      return { png: f.png, width: f.width, height: f.height, mark: { x: (b.x - f.region.x) * k, y: (b.y - f.region.y) * k, width: b.width * k, height: b.height * k } };
+    } catch {
+      return null;
     }
   }
 

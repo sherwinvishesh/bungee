@@ -73,6 +73,8 @@ export function decideFrame(i: SightInput): { send: boolean; why: string } {
   if (snap.window.isSystemPrompt) return { send: false, why: 'the window is a system prompt' };
   // A password field has focus: the picture is held back even though fields are painted over.
   if (snap.secureFocus) return { send: false, why: 'a password field has focus' };
+  // Fields are painted over from the element list. A list that was cut short may miss one.
+  if (snap.truncated) return { send: false, why: 'the element list was cut short, so a password field might not be painted over' };
   if (o.policy === 'every-turn') return { send: true, why: 'screenshots are sent every turn' };
   const thin = thinReason(snap);
   return thin ? { send: true, why: thin } : { send: false, why: 'the element list is enough' };

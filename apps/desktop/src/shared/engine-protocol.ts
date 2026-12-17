@@ -2,7 +2,7 @@
 // The main process never calls the OS layer or a model itself; it asks the
 // engine, which owns the driver helper and the model.
 
-import type { ApprovalLevel, ApprovalRequest, EngineEvent, TaskResult } from '@bungee/core';
+import type { ApprovalLevel, ApprovalRequest, EngineEvent, TargetPicture, TaskResult } from '@bungee/core';
 import type { InputMode, PermissionStatus } from '@bungee/driver';
 import type { ModelChoice } from './models';
 
@@ -53,7 +53,9 @@ export type FromEngine =
   | { t: 'reply'; id: number; ok: true; r: unknown }
   | { t: 'reply'; id: number; ok: false; msg: string }
   | { t: 'event'; e: EngineEvent }
-  | { t: 'approval'; id: string; request: ApprovalRequest }
+  /** The picture is taken separately (see approval-picture), so the prompt is not held up by it. */
+  | { t: 'approval'; id: string; request: Omit<ApprovalRequest, 'picture'> }
+  | { t: 'approval-picture'; id: string; picture: TargetPicture | null }
   | { t: 'approval-closed'; id: string }
   | { t: 'helper-died'; why: string };
 

@@ -3,7 +3,7 @@
 // (bungee://app/), and can't navigate or open new windows.
 
 import { BrowserWindow, screen, session, type Display, type WebContents } from 'electron';
-import { APPROVE, BAR, LIMITS, OVERLAY, SETTINGS, type ApprovalView, type BarView, type OverlayMark } from '../shared/ipc';
+import { APPROVE, BAR, LIMITS, OVERLAY, SETTINGS, type ApprovalPicture, type ApprovalView, type BarView, type OverlayMark } from '../shared/ipc';
 import type { SettingsView } from '../shared/models';
 import { CSP, ORIGIN, pageUrl } from './page-path';
 import { servePages } from './pages';
@@ -236,7 +236,7 @@ export class Overlays {
 // ---------------------------------------------------------------------------
 // The approval prompt
 
-export const APPROVAL_SIZE = { width: 400, height: 236 } as const;
+export const APPROVAL_SIZE = { width: 400, height: 348 } as const;
 
 export class ApprovalWindow {
   readonly win: BrowserWindow;
@@ -270,12 +270,21 @@ export class ApprovalWindow {
     this.win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     this.win.setContentProtection(true);
     lockDown(this.win.webContents);
-    void this.win.loadURL(pageUrl('approve')).then(() => {
+    this.ready = this.win.loadURL(pageUrl('approve')).then(() => {
       if (this.win.isDestroyed()) return;
       this.win.webContents.send(APPROVE.show, view);
       this.win.show();
       this.win.focus();
       this.shownAt = Date.now();
+    });
+  }
+
+  private readonly ready: Promise<void>;
+
+  /** The picture comes after the prompt is up. Its space is kept from the start, so nothing moves under the pointer. */
+  showPicture(p: ApprovalPicture): void {
+    void this.ready.then(() => {
+      if (!this.win.isDestroyed()) this.win.webContents.send(APPROVE.picture, p);
     });
   }
 

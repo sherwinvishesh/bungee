@@ -31,8 +31,14 @@ func screenshot(_ p: Params) throws -> [String: Any] {
             let filter: SCContentFilter
             var region: CGRect
             var scale = 1.0
-            if let wid = windowId, wid.hasPrefix("cg:"), let n = UInt32(wid.dropFirst(3)),
-               let w = content.windows.first(where: { $0.windowID == n }) {
+            if let wid = windowId {
+                // A window that cannot be captured on its own gets no picture. Never fall back to
+                // the whole screen: other apps' windows, excluded ones included, would come with it.
+                guard wid.hasPrefix("cg:"), let n = UInt32(wid.dropFirst(3)),
+                      let w = content.windows.first(where: { $0.windowID == n }) else {
+                    box.error = "no-window"
+                    return
+                }
                 if let pid = w.owningApplication?.processID, own.contains(pid) {
                     box.error = "own-window"
                     return
@@ -77,6 +83,7 @@ func screenshot(_ p: Params) throws -> [String: Any] {
     }
     if sem.wait(timeout: .now() + 8) == .timedOut { throw HelperError(code: "timeout", msg: "The screenshot took too long.") }
     if box.error == "own-window" { throw HelperError(code: "unsupported", msg: "Bungee does not capture its own windows.") }
+    if box.error == "no-window" { throw HelperError(code: "unsupported", msg: "That window cannot be captured on its own, so no picture was taken.") }
     guard let img = box.image else { throw HelperError(code: "internal", msg: box.error ?? "The screenshot failed.") }
 
     let ppp = box.scale

@@ -154,7 +154,7 @@ describe('engine: the gate decides', () => {
     const res = await r.engine.run('copy my bank password', FAST);
     expect(res.status).toBe('failed');
     expect(r.desk.recorded).toHaveLength(0);
-    expect(told(r.model.requests[0])).toContain('Bungee does not look inside this app');
+    expect(told(r.model.requests[0])).toContain('An app Bungee does not look inside is in front');
     expect(told(r.model.requests[1])).toContain('Refused');
     expect(r.events.some((e) => e.type === 'step' && e.status === 'refused')).toBe(true);
   });

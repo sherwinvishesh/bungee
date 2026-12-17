@@ -51,6 +51,16 @@ export interface ApprovalView {
   timeoutMs: number;
 }
 
+/** The picture of the target, sent once it is taken. Positions are percentages of the picture. */
+export interface ApprovalPicture {
+  id: string;
+  /** A PNG data URL, or null when no picture could be taken. */
+  src: string | null;
+  /** Width over height. */
+  ratio: number;
+  mark: { left: number; top: number; width: number; height: number } | null;
+}
+
 export const BAR = {
   submit: 'bar:submit',
   stop: 'bar:stop',
@@ -73,6 +83,7 @@ export const OVERLAY = {
 
 export const APPROVE = {
   show: 'approve:show',
+  picture: 'approve:picture',
   answer: 'approve:answer',
 } as const;
 

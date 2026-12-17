@@ -138,7 +138,13 @@ class WindowApprover implements Approver {
       const onAbort = () => finish('timeout');
       this.waiting.set(id, finish);
       signal.addEventListener('abort', onAbort, { once: true });
-      send({ t: 'approval', id, request: r });
+      const { picture, ...plain } = r;
+      send({ t: 'approval', id, request: plain });
+      void (picture?.() ?? Promise.resolve(null))
+        .catch(() => null)
+        .then((p) => {
+          if (this.waiting.has(id)) send({ t: 'approval-picture', id, picture: p });
+        });
     });
   }
 

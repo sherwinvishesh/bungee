@@ -2,7 +2,7 @@
 // so a hung accessibility call or a slow model never freezes Bungee's windows.
 
 import { utilityProcess, type UtilityProcess } from 'electron';
-import type { ApprovalRequest, EngineEvent } from '@bungee/core';
+import type { ApprovalRequest, EngineEvent, TargetPicture } from '@bungee/core';
 import type { EngineConfig, EngineMethod, FromEngine, ToEngine } from '../shared/engine-protocol';
 import { engineEntry } from './paths';
 
@@ -10,7 +10,8 @@ type Ready = Extract<FromEngine, { t: 'ready' }>;
 
 export interface EngineHostEvents {
   onEvent(e: EngineEvent): void;
-  onApproval(id: string, r: ApprovalRequest): void;
+  onApproval(id: string, r: Omit<ApprovalRequest, 'picture'>): void;
+  onApprovalPicture(id: string, p: TargetPicture | null): void;
   onApprovalClosed(id: string): void;
   onProblem(text: string): void;
 }
@@ -150,6 +151,9 @@ export class EngineHost {
         return;
       case 'approval':
         this.events.onApproval(m.id, m.request);
+        return;
+      case 'approval-picture':
+        this.events.onApprovalPicture(m.id, m.picture);
         return;
       case 'approval-closed':
         this.events.onApprovalClosed(m.id);

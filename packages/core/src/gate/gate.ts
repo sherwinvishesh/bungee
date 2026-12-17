@@ -415,7 +415,7 @@ export const RULES: Rule[] = [
     says: 'Excluded apps (password managers, the keychain, and any the person adds) are never acted in.',
     check: (c) => {
       const hit = appMatches(c.input.app, [...DEFAULT_EXCLUDED_APPS, ...(c.input.extraExcludedApps ?? [])]);
-      return hit && acts(c) ? { category: 'excluded-app', why: `${hit.name} is on the excluded list, so Bungee won't act in it.` } : null;
+      return hit && acts(c) ? { category: 'excluded-app', why: "That app is on the excluded list, so Bungee won't act in it." } : null;
     },
   },
   {

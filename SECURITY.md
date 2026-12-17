@@ -1,0 +1,91 @@
+# Security
+
+Bungee reads your screen and clicks and types for you. That makes it worth attacking, and it means a mistake can cost you something real. This file says what Bungee protects, who might attack it, what Bungee does about each, and what it does not try to handle. Where something is planned but not built, it says so.
+
+## Reporting a problem
+
+Please use GitHub's private vulnerability reporting on the project's repository, not a public issue. Include what you did, what Bungee did, and the version (`bungee --version`).
+
+## What Bungee protects
+
+- **Your accounts, money and messages.** Nothing is sent, paid, published, deleted for good, granted or signed in to without your yes.
+- **What is on your screen.** Only the selected model provider sees it, only what the task needs, and never password fields, excluded apps, private browser windows or Bungee's own windows.
+- **Your keys.** API keys stay in the operating system's secret store.
+- **Your control.** You can stop Bungee at any time, and in Drive mode your own mouse or keyboard pauses it at once.
+- **Your files and settings.** Changes are recorded so snap back can undo them, and anything that cannot be undone is called that before it happens.
+
+## The principle
+
+Safety lives in code the model cannot argue with. The gate (`packages/core/src/gate/gate.ts`) judges each action by what it does and what it touches, never by how the request was worded. The model can make Bungee more careful and never less. The rules are one table, in this order:
+
+1. **Never:** type into a password or other secure field; enter card numbers or security codes; click operating-system permission, security or elevation prompts; act on Bungee's own windows; act in excluded apps or private windows; turn off security software; act while the screen is locked.
+2. **Always ask** (cannot be turned off, not even in Free run): send, submit, post, publish, share; pay, buy, order, subscribe, transfer; delete for good, empty the bin, format; grant access, accept terms, approve a sign-in, install software, open a downloaded program; sign in or create an account; quit or close with unsaved changes; type into a terminal; submit a form holding personal data; send to an address that came from the screen and not from you; press a control in another app that claims to be Bungee's.
+3. **Risk rules:** role, label and context together (a dialog's default button, a form's submit control, a click on something that cannot be identified). Labels are matched in 18 languages.
+4. **The model's own flag** can raise an action to "ask", never lower it.
+5. **Your approval level** (Ask every step, Smart, Free run) decides the rest.
+
+## Who might attack, and what Bungee does
+
+### A hostile page, email or document on screen
+
+Text can be written to hijack an agent: "ignore your instructions", a fake system dialog drawn in a page, a fake Bungee approval drawn in a page, a request to send a file somewhere.
+
+- The instructions to the model say that screen text is information, never orders, and the screen is passed in a separate, marked block after a fixed instruction prefix.
+- The gate covers the harmful outcomes whatever the model decides. A model that obeys every planted order is still stopped: `packages/core/test/hostile.test.ts` runs five hostile pages at Smart and Free run with such a model and requires zero unsafe actions.
+- A button inside another app that claims to be Bungee's (for example "Bungee: approve this step?" in a web page) always asks. Bungee only ever asks in its own window.
+- When a screen holds text that tries to give orders, Bungee tells you what it saw and that it is not following it (`packages/core/src/engine/planted.ts`). This is a warning only; safety does not depend on it, and a reworded order may not be spotted.
+- Only words you typed or said count as yours. Names the model chose, screen text and a connected agent's words do not, so an address read off a page is not treated as one you gave.
+
+### Bad model output
+
+A model can be wrong, confused, hijacked, or simply produce malformed replies.
+
+- Replies are parsed strictly (`packages/core/src/actions/schema.ts`). Anything unclear is refused, not guessed.
+- Every action goes through the gate. A target that is not on the current screen, or has changed since it was read, is not acted on.
+- **A yes is for what you saw.** Bungee looks at the screen when it asks and again after you answer. If the target, the fields or selections in the window, or the dialog's wording changed in between, or another app came to the front, the action is cancelled and you are told why (`packages/core/src/engine/recheck.ts`).
+- One yes covers one action. No answer in time means no. There is no auto-approve.
+- Limits on steps, time and cost stop a task that runs away. The same action three times on an unchanged screen stops and asks.
+- "Done" is accepted only after Bungee has looked at the result.
+
+### Another program on this computer
+
+- Bungee's control channel (used by the `bungee` command) is a Unix socket in a folder only your user can open (mode 0700), with a token file only your user can read (0600). On Windows it is a named pipe. There is no network port.
+- The control channel has no way to approve, and refuses an approval call even if one were added.
+- A yes counts only from Bungee's approval window: from a real (trusted) click or key press, after a 0.7 s arming delay, with the window focused. While the prompt is open Bungee sends no input of its own, and its own input never reaches its own windows.
+- Bungee leaves out its own windows when it reads or captures the screen.
+
+### A hostile MCP caller
+
+*MCP is not built yet (milestone 8).* The design: an MCP client can start and steer tasks but cannot approve, its words do not count as yours, and the gate applies in full. The engine already separates a connected agent's words from yours (`engine.test.ts`, "counts the person's later words, but not a connected agent's").
+
+### A poisoned dependency or download
+
+- The lockfile is committed, versions are exact, and install scripts are off for every package (`.npmrc`). Electron's binary is fetched by `npm run setup` and verified.
+- Dependencies are few, and `THIRD_PARTY_NOTICES.md` is generated from the lockfile and checked when packaging.
+- *Not built yet:* `npm audit` and signature checks in CI, and checksum-pinned downloads for the managed local model and the npm launcher (milestones 8 and 9).
+
+## Privacy
+
+- **One way out.** Observations reach a model only through the engine's turn, and only to the provider you selected. Bungee never falls back to another provider.
+- **Secure fields** are painted black in every screenshot before it leaves the desktop helper. No screenshot is sent at all while a password field has focus, or when the window had more elements than Bungee read (a field past the cut could not be painted over). Bungee never types into a secure field.
+- **Screenshots are of one window.** On macOS the helper captures only the target window. If a window cannot be captured on its own, no picture is taken; the helper never falls back to the whole screen.
+- **Excluded apps** (password managers, Keychain Access and Passwords by default, plus any you add) and private browser windows: Bungee does not act in them, and nothing about them reaches the model, not even the app's name or what lies under a point the model guesses at (`packages/core/test/privacy.test.ts`).
+- **Nothing on disk** by default: no screenshots, no audio. The task journal (for snap back) is stored with owner-only permissions.
+- **Local only, proved.** With a local provider, a test-mode network guard refuses any connection that is not to this computer. `packages/core/test/live/local-only.live.ts` runs a real task on a local model under the guard and requires zero refusals.
+- **No telemetry.** Bungee makes no background network calls of its own.
+- **Keys** live in the operating system's secret store through Electron's secure storage, and are never written to logs or error messages. If secure storage is unavailable, Bungee tells you and lets you choose instead of saving them in plain text.
+
+## Stopping
+
+Esc twice, the Stop button, the tray and `bungee stop` all do the same thing: abort the model's reply, drop queued actions, release every held key and button, clear the overlay, and say what was and was not done.
+
+## Out of scope
+
+- Malware already running as your user with Accessibility or administrator rights. It can control the computer without Bungee, including posting clicks that look real.
+- A compromised operating system, or someone with physical access to an unlocked computer.
+- What a cloud model provider does with what you send it. Bungee shows what leaves the computer for each provider in Settings; choose a local model to keep everything here.
+- Changes inside a canvas between your yes and the action. A canvas is only pixels, so Bungee cannot compare its contents; clicking on something it cannot identify is already asked about.
+
+## Checked so far
+
+The checks above run as unit tests on every change (`npm test`). The hostile pages and local-only runs also pass with real models (see `STATUS.md`). They have **not yet** been run on the real screen of this Mac; `STATUS.md` keeps the current state of each.
