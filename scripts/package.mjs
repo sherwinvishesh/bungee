@@ -65,6 +65,11 @@ if (process.platform === 'darwin') {
   rmSync(iconset, { recursive: true, force: true });
 }
 
+// Licence texts for everything shipped inside the app, next to Bungee's own.
+const licences = join(stage, 'res', 'THIRD_PARTY_LICENSES.txt');
+mkdirSync(dirname(licences), { recursive: true });
+run(process.execPath, [join(root, 'scripts', 'notices.mjs'), '--check', '--licenses', licences]);
+
 const voice = 'Bungee listens only while you hold the talk shortcut, so you can say what to do.';
 const config = {
   appId: 'app.bungee.desktop',
@@ -77,7 +82,11 @@ const config = {
   asar: true,
   npmRebuild: false,
   nodeGypRebuild: false,
-  extraResources: existsSync(helper) ? [{ from: helper, to: join('helper', helperName) }] : [],
+  extraResources: [
+    { from: licences, to: 'THIRD_PARTY_LICENSES.txt' },
+    { from: join(root, 'LICENSE'), to: 'LICENSE' },
+    ...(existsSync(helper) ? [{ from: helper, to: join('helper', helperName) }] : []),
+  ],
   // Locks the packaged app down: no running as plain Node, no NODE_OPTIONS or
   // --inspect, code only from the signed archive, and the archive checked.
   electronFuses: {
