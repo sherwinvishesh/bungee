@@ -134,43 +134,68 @@ let QUIET_NOTES = ["AXValueChanged", "AXUIElementDestroyed", "AXCreated", "AXFoc
                    "AXTitleChanged", "AXLayoutChanged", "AXSelectedChildrenChanged", "AXLoadComplete", "AXMenuOpened",
                    "AXSheetCreated", "AXRowCountChanged", "AXSelectedTextChanged"]
 
-func waitForQuiet(_ p: Params) -> [String: Any] {
-    let minMs = max(0, p.num("minMs") ?? 60)
-    let maxMs = max(minMs, p.num("maxMs") ?? 1500)
-    let start = nowMs()
+/// Notes from one app, counted from before an action until Bungee has waited for quiet after it.
+/// Listening starts before the action, so a change the app makes at once is not missed.
+final class QuietWatch {
+    let pid: pid_t
     let counter = QuietCounter()
-    var observer: AXObserver?
-    var retained: UnsafeMutableRawPointer?
-    let pid = p.str("appId").flatMap { runningApp($0)?.processIdentifier } ?? lastPostPid ?? snapshots.lastPid
-    if let pid, pid > 0, AXIsProcessTrusted() {
+    let armedAt = nowMs()
+    private var observer: AXObserver?
+    private var retained: UnsafeMutableRawPointer?
+
+    init?(pid: pid_t) {
+        guard pid > 0, AXIsProcessTrusted() else { return nil }
+        self.pid = pid
         let cb: AXObserverCallback = { _, _, _, refcon in
             guard let refcon else { return }
             Unmanaged<QuietCounter>.fromOpaque(refcon).takeUnretainedValue().bump()
         }
-        if AXObserverCreate(pid, cb, &observer) == .success, let obs = observer {
-            let appEl = AXUIElementCreateApplication(pid)
-            // Retained until the main thread has finished any callback already in flight.
-            let ref = Unmanaged.passRetained(counter).toOpaque()
-            retained = ref
-            for n in QUIET_NOTES { _ = AXObserverAddNotification(obs, appEl, n as CFString, ref) }
-            CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
-        }
+        guard AXObserverCreate(pid, cb, &observer) == .success, let obs = observer else { return nil }
+        let appEl = AXUIElementCreateApplication(pid)
+        // Retained until the main thread has finished any callback already in flight.
+        let ref = Unmanaged.passRetained(counter).toOpaque()
+        retained = ref
+        for n in QUIET_NOTES { _ = AXObserverAddNotification(obs, appEl, n as CFString, ref) }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
     }
-    defer {
-        if let obs = observer {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
-            if let r = retained {
-                let addr = UInt(bitPattern: r)
-                DispatchQueue.main.async {
-                    _ = obs
-                    if let p = UnsafeMutableRawPointer(bitPattern: addr) { Unmanaged<QuietCounter>.fromOpaque(p).release() }
-                }
+
+    func stop() {
+        guard let obs = observer else { return }
+        observer = nil
+        CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
+        if let r = retained {
+            retained = nil
+            let addr = UInt(bitPattern: r)
+            DispatchQueue.main.async {
+                _ = obs
+                if let p = UnsafeMutableRawPointer(bitPattern: addr) { Unmanaged<QuietCounter>.fromOpaque(p).release() }
             }
         }
     }
+}
+
+/// The watch armed by the last action. Used only from the work queue.
+var armedWatch: QuietWatch?
+
+/// Starts counting an app's notes just before an action on it.
+func armQuietWatch(pid: pid_t?) {
+    armedWatch?.stop()
+    armedWatch = pid.flatMap { QuietWatch(pid: $0) }
+}
+
+func waitForQuiet(_ p: Params) -> [String: Any] {
+    let minMs = max(0, p.num("minMs") ?? 60)
+    let maxMs = max(minMs, p.num("maxMs") ?? 1500)
+    let start = nowMs()
+    let pid = p.str("appId").flatMap { runningApp($0)?.processIdentifier } ?? lastPostPid ?? snapshots.lastPid
+    // The watch armed before the last action counts what happened during it too, if it is for this app.
+    let watch: QuietWatch?
+    if let armed = armedWatch, armed.pid == pid, start - armed.armedAt < 10_000 { watch = armed } else { armedWatch?.stop(); watch = pid.flatMap { QuietWatch(pid: $0) } }
+    armedWatch = nil
+    defer { watch?.stop() }
     while true {
         let now = nowMs()
-        let (events, last) = counter.read()
+        let (events, last) = watch?.counter.read() ?? (0, start)
         if now - start >= minMs && now - max(last, start) >= minMs {
             return ["settled": true, "waitedMs": now - start, "events": events]
         }

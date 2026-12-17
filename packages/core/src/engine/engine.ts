@@ -5,7 +5,7 @@
 // generation counter drops anything that arrives after a stop, a pause or new
 // words from the person.
 
-import { DriverError, modelToDesktop, type ActionReceipt, type AppInfo, type DesktopDriver, type DriverAction, type ElementState, type FrameGeometry, type InputMode, type ModelCoordinateSpace, type Rect, type Snapshot, type SnapshotElement, type Target, type UserInputEvent } from '@bungee/driver';
+import { DriverError, modelToDesktop, type ActionReceipt, type AppInfo, type DesktopDriver, type DriverAction, type ElementState, type Frame, type FrameGeometry, type InputMode, type ModelCoordinateSpace, type Rect, type Snapshot, type SnapshotElement, type Target, type UserInputEvent } from '@bungee/driver';
 import { changesSomething, describeAction, endsBatch, type ModelAction } from '../actions/types';
 import { REPLY_SCHEMA } from '../actions/schema';
 import { evaluate, type ApprovalLevel, type Verdict } from '../gate/gate';
@@ -237,7 +237,7 @@ interface Running {
   planted: Set<string>;
   /** Switches and checkboxes Bungee flipped in this task, and where it left them. */
   toggled: Map<string, { name: string; on: boolean }>;
-  /** The last look at the window, as a fingerprint without focus, while nothing is known to have changed it since. */
+  /** The last look at the window, as a fingerprint without focus and one of where things are, while nothing is known to have changed it since. */
   look: string | null;
   paused: boolean;
   resume: (() => void) | null;
@@ -405,6 +405,56 @@ export class Engine {
       if (unconfirmed.length) return this.result(r, 'done-unconfirmed', `Done, but I could not see it change anything. ${unconfirmed[0]!.replace(/ Do not repeat it blindly\.$/, '')}`);
       return this.result(r, 'done', 'Done.');
     });
+  }
+
+  /**
+   * One step another agent asked for (through MCP). It goes through the gate, the journal
+   * and the check like a model's own step, and the agent's words never count as the
+   * person's. Refs come from `seen`, the look the agent was shown; without one, Bungee
+   * looks first, which suits steps that name no element.
+   */
+  runAction(request: string, action: ModelAction, options: Partial<TaskOptions> = {}, seen?: Snapshot): Promise<TaskResult> {
+    return this.withTask(request, { ...options, source: 'agent' }, 'connected agent', async (r) => {
+      if (!AGENT_VERBS.has(action.do)) return this.result(r, 'failed', `A connected agent cannot ask for "${action.do}" this way.`);
+      let snap: Snapshot;
+      if (seen) {
+        snap = seen;
+        r.look = look(seen);
+      } else snap = await this.observe(r);
+      const out = await this.step(r, action, snap, this.generation);
+      if (out.kind === 'stop') return out.result;
+      if (out.kind === 'stale') {
+        this.checkStopped(r);
+        return this.result(r, 'paused', 'Paused before finishing.');
+      }
+      if (out.kind === 'not-acted') return this.result(r, 'failed', out.note);
+      if (r.o.mode === 'preview') return this.result(r, 'previewed', `Would ${describeAction(action)}. Nothing was done.`);
+      if (out.unconfirmed) return this.result(r, 'done-unconfirmed', `Done, but I could not see it change anything. ${(out.note ?? '').replace(/ Do not repeat it blindly\.$/, '')}`.trim());
+      return this.result(r, 'done', out.note ? `Done. ${out.note}` : 'Done.');
+    });
+  }
+
+  /**
+   * What a connected agent may see of the screen now, under the model's own rules: nothing
+   * inside an excluded app or a private window, not even its name. The snapshot is given only
+   * when its refs may be acted on.
+   */
+  async agentLook(options: Partial<TaskOptions> = {}): Promise<{ snapshot: Snapshot | null; text: string; locked: boolean }> {
+    const o: TaskOptions = { ...DEFAULT_TASK, ...options };
+    const snap = await this.d.driver.snapshot({ maxElements: Math.max(o.screen.maxElements * 3, 300), timeoutMs: o.snapshotTimeoutMs, ...(o.appId ? { appId: o.appId } : {}) });
+    const locked = snap.screenLocked === true;
+    return { snapshot: this.hidden(snap, o) || locked ? null : snap, text: this.screenFor(snap, o), locked };
+  }
+
+  /** A picture of the front window for a connected agent, under the person's screenshot setting. */
+  async agentScreenshot(options: Partial<TaskOptions> = {}): Promise<{ frame: Frame } | { refused: string }> {
+    const o: TaskOptions = { ...DEFAULT_TASK, ...options };
+    if (o.sight.policy === 'never') return { refused: 'The person has turned screenshots off in Bungee.' };
+    const snap = await this.d.driver.snapshot({ maxElements: 1, timeoutMs: o.snapshotTimeoutMs, ...(o.appId ? { appId: o.appId } : {}) });
+    if (snap.screenLocked) return { refused: 'The screen is locked.' };
+    if (this.hidden(snap, o)) return { refused: 'The window in front is one Bungee does not look inside.' };
+    if (!snap.window) return { refused: 'There is no window in front to show.' };
+    return { frame: await this.d.driver.screenshot({ window: snap.window.id, maxEdge: o.sight.maxEdge }) };
   }
 
   private async withTask(request: string, options: Partial<TaskOptions>, provider: string, body: (r: Running) => Promise<TaskResult>): Promise<TaskResult> {
@@ -1029,14 +1079,17 @@ export class Engine {
         // The app may not announce its changes, and a window behind others can update its
         // accessibility tree late. Look again, a few times, before saying nothing changed,
         // but only against a look that nothing since has changed.
+        // Scrolling and paging change only where things are, so for those the places count too.
+        const moves = a.do === 'scroll' || a.do === 'key';
+        const same = (x: string, y: string) => (moves ? x === y : x.split('/')[0] === y.split('/')[0]);
         const was = r.look;
         let now: string | undefined;
         for (let i = 0; was && i < LOOK_AGAIN_MS.length; i++) {
           if (LOOK_AGAIN_MS[i]) await this.sleep(LOOK_AGAIN_MS[i]!, r.ac.signal);
           if (r.ac.signal.aborted) break;
           const again = await this.lookAgain(r, snap);
-          now = again ? fingerprint(again, false) : now;
-          if (now && now !== was) return { confirmed: true, after, look: now };
+          now = again ? look(again) : now;
+          if (now && !same(now, was)) return { confirmed: true, after, look: now };
         }
         return { confirmed: false, after, note: `Nothing seemed to change after: ${describeAction(a)}. Do not repeat it blindly.`, ...(now ? { look: now } : {}) };
       }
@@ -1125,11 +1178,16 @@ export class Engine {
       ...(r.appPin ? { appId: r.appPin } : {}),
     });
     this.checkStopped(r);
-    r.look = fingerprint(snap, false);
+    r.look = look(snap);
     return snap;
   }
 
   /** Bungee's own app, an excluded app, or a private window: nothing from inside it leaves. */
+  /** An app Bungee does not look inside, built in or added by the person. */
+  isExcluded(app: AppInfo, options: Partial<TaskOptions> = {}): boolean {
+    return !!(appMatches(app, DEFAULT_EXCLUDED_APPS) || appMatches(app, options.extraExcludedApps ?? DEFAULT_TASK.extraExcludedApps));
+  }
+
   private hidden(snap: Snapshot, o: TaskOptions): 'app' | 'private' | null {
     const app = snap.app;
     if (app && (app.isOwn || appMatches(app, DEFAULT_EXCLUDED_APPS) || appMatches(app, o.extraExcludedApps))) return 'app';
@@ -1392,6 +1450,20 @@ function fingerprint(snap: Snapshot, withFocus = true): string {
   add(snap.window?.title ?? '');
   for (const e of snap.elements) add(`${e.role}|${e.name}|${e.value ?? ''}|${String(e.checked)}|${e.selected ? 1 : 0}|${withFocus && e.focused ? 1 : 0}|${e.enabled ? 1 : 0}\n`);
   return (h >>> 0).toString(36);
+}
+
+/** What a connected agent may ask for one step at a time: things on the screen, not talk, waits or files. */
+const AGENT_VERBS = new Set<ModelAction['do']>(['click', 'fill', 'type', 'check', 'select', 'key', 'scroll', 'open', 'switch']);
+
+/** What the window shows, without focus, then where it shows it, to the nearest 4 points. */
+function look(snap: Snapshot): string {
+  let h = 0x811c9dc5;
+  for (const e of snap.elements) {
+    const b = e.bounds;
+    const s = b ? `${Math.round(b.x / 4)},${Math.round(b.y / 4)},${Math.round(b.width / 4)},${Math.round(b.height / 4)};` : '-;';
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+  }
+  return `${fingerprint(snap, false)}/${(h >>> 0).toString(36)}`;
 }
 
 function emptyStream<T>(): AsyncIterable<T> {

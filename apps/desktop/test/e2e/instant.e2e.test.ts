@@ -73,8 +73,8 @@ describe.skipIf(!ENABLED)('instant commands on this Mac', () => {
     pg?.since();
     const r = await desk.run(c.say, PLAYGROUND);
     let effect: Row['effect'] = 'not-checked';
-    if (c.check && pg) {
-      effect = await waitFor(c.id, () => c.check!(pg.events(), pg), 3000).then(
+    if (c.check) {
+      effect = await waitFor(c.id, () => c.check!(pg ? pg.events() : [], pg!), 3000).then(
         () => 'confirmed' as const,
         () => 'not-seen' as const,
       );
@@ -96,16 +96,20 @@ describe.skipIf(!ENABLED)('instant commands on this Mac', () => {
     return row;
   }
 
+  /** Runs every case and notes what went wrong, so one failure does not hide the rest. */
+  const problems: string[] = [];
   async function expectWorked(c: Case, pg: Playground | null): Promise<void> {
     const row = await run(c, pg);
-    expect(row.turns, `${c.id} asked a model`).toBe(0);
-    expect(row.tokens, `${c.id} used tokens`).toBe(0);
-    if (c.expectKind) expect(row.kind, `${c.id}: ${row.summary}`).toBe(c.expectKind);
-    else {
-      expect(row.kind, `${c.id}: ${row.summary}`).toBe('instant');
-      expect(row.status, `${c.id}: ${row.summary}`).toBe('done');
-    }
-    if (c.check) expect(row.effect, `${c.id}: no sign of it in the Playground log`).toBe('confirmed');
+    const wrong: string[] = [];
+    if (row.turns !== 0) wrong.push('asked a model');
+    if (row.tokens !== 0) wrong.push('used tokens');
+    if (c.expectKind ? row.kind !== c.expectKind : row.kind !== 'instant' || row.status !== 'done') wrong.push(`${row.kind}/${row.status}: ${row.summary}`);
+    if (c.check && row.effect !== 'confirmed') wrong.push('no sign of it in the Playground log');
+    if (wrong.length) problems.push(`${c.id} ("${c.say}", ${row.mode}): ${wrong.join('; ')}`);
+  }
+  function noProblems(): void {
+    const now = problems.splice(0);
+    expect(now, now.join('\n')).toEqual([]);
   }
 
   it('runs page, view, tab and window commands in the background', async () => {
@@ -156,6 +160,7 @@ describe.skipIf(!ENABLED)('instant commands on this Mac', () => {
     await waitFor('another app to be in front', () => !frontApp().includes('bungee') || frontBefore.includes('bungee'), 3000).catch(() => undefined);
     const front = (pid: number) => () => frontPid() === pid;
     await expectWorked({ id: 'switch-app', say: `switch to ${PLAYGROUND}`, check: front(pg.pid) }, pg);
+    noProblems();
   }, 180_000);
 
   it('runs edit commands in Drive mode, where the app has a focused field', async () => {
@@ -169,6 +174,7 @@ describe.skipIf(!ENABLED)('instant commands on this Mac', () => {
       { id: 'app-redo', say: 'redo', check: noteText('title', 'Groceries') },
     ];
     for (const c of edits) await expectWorked(c, pg);
+    noProblems();
   }, 120_000);
 
   it('opens an app and answers stop and help without a model', async () => {
@@ -177,6 +183,7 @@ describe.skipIf(!ENABLED)('instant commands on this Mac', () => {
     await waitFor('Calculator to start', () => running('com.apple.calculator').length > 0, 5000);
     await expectWorked({ id: 'stop', say: 'stop', expectKind: 'stopped' }, null);
     await expectWorked({ id: 'help', say: 'help', expectKind: 'refused' }, null);
+    noProblems();
   }, 60_000);
 
   it('made no connection off this computer, and the median is inside the budget', async () => {

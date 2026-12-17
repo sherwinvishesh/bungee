@@ -100,7 +100,9 @@ func act(_ p: Params) throws -> [String: Any] {
     if screenLocked() { return receiptJSON(.bad("screen-locked", "The screen is locked."), started: started) }
     guard let a = p.obj("action"), let kind = a.str("kind") else { throw HelperError(code: "protocol", msg: "act needs an action") }
     let drive = p.str("mode") == "drive"
+    armQuietWatch(pid: actionPid(a))
     let r = doAct(kind, a, drive: drive)
+    if !r.ok { armQuietWatch(pid: nil) }
     return receiptJSON(r, started: started)
 }
 
@@ -112,6 +114,17 @@ func withTarget(_ a: Params, _ body: (AXUIElement, pid_t, String) -> Receipt) ->
     case .ok(let el, let pid, let role):
         lastPostPid = pid
         return body(el, pid, role)
+    }
+}
+
+/// The app an action will reach, as far as can be told before acting.
+func actionPid(_ a: Params) -> pid_t? {
+    if let t = a.obj("target"), let sid = t.str("snapshotId"), let snap = snapshots.get(sid) { return snap.pid }
+    switch a.str("kind") ?? "" {
+    case "openApp", "openPath", "setClipboard": return nil
+    case "activateApp", "quitApp": return runningApp(a.str("appId") ?? "")?.processIdentifier
+    case "closeWindow", "moveWindow", "restoreWindow": return a.str("window").flatMap { findWindow($0)?.1 }
+    default: return implicitPid(a.str("appId"))
     }
 }
 
@@ -201,9 +214,27 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
         func typeInto(_ el: AXUIElement?, pid: pid_t) -> Receipt {
             if typingBlocked(el) { return .bad("secure-field", "Secure typing is on, or a password field has focus. Bungee will not type now.") }
             lastPostPid = pid
-            if let el, !text.contains("\n"), axSettable(el, "AXSelectedText"),
-               AXUIElementSetAttributeValue(el, "AXSelectedText" as CFString, text as CFString) == .success {
-                return .good("accessibility")
+            if let el, !text.contains("\n") {
+                let before = axStr(el, "AXValue")
+                // Asked is not done: some apps (Chromium pages among them) accept the selected text and ignore it.
+                if axSettable(el, "AXSelectedText"),
+                   AXUIElementSetAttributeValue(el, "AXSelectedText" as CFString, text as CFString) == .success,
+                   valueChanged(el, from: before) {
+                    return .good("accessibility")
+                }
+                // In the background, the whole value with the selection replaced. In Drive mode real keys
+                // come next instead, so the app's own undo knows about the typing.
+                if !drive, let before, axSettable(el, "AXValue"), let range = axRangeOf(axGet(el, "AXSelectedTextRange")) {
+                    let ns = before as NSString
+                    let loc = min(max(0, range.location), ns.length)
+                    let len = min(max(0, range.length), ns.length - loc)
+                    let next = ns.replacingCharacters(in: NSRange(location: loc, length: len), with: text)
+                    if AXUIElementSetAttributeValue(el, "AXValue" as CFString, next as CFString) == .success, valueChanged(el, from: before) {
+                        var caret = CFRange(location: loc + (text as NSString).length, length: 0)
+                        if let v = AXValueCreate(.cfRange, &caret) { _ = AXUIElementSetAttributeValue(el, "AXSelectedTextRange" as CFString, v) }
+                        return .good("accessibility")
+                    }
+                }
             }
             if drive {
                 _ = activate(pid: pid)
@@ -250,6 +281,13 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
                 break
             }
         }
+        // Page keys move the page. A posted key reaches only the part of the page that has focus,
+        // and a window in the background drops it, but the page itself can still be moved.
+        if let page = PAGE_KEYS[combo.canonical], !focusTakesKeys(pid: pid),
+           let win = axEl(AXUIElementCreateApplication(pid), "AXFocusedWindow") ?? axEl(AXUIElementCreateApplication(pid), "AXMainWindow"),
+           revealScroll(in: win, vertical: true, sign: page.sign, amount: page.amount, toEnd: page.toEnd) {
+            return .good("accessibility")
+        }
         pressKey(combo, pid: pid)
         return .good("event-to-app")
 
@@ -275,6 +313,9 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
         if a.obj("target") != nil {
             return withTarget(a) { el, pid, _ in
                 if viaScrollBar(el) { return .good("accessibility") }
+                if !drive, let win = axEl(el, "AXWindow"), revealScroll(in: win, vertical: vertical, sign: sign, amount: amount, toEnd: false) {
+                    return .good("accessibility")
+                }
                 guard drive else { return .bad("background-not-possible", "Scrolling here needs the real pointer. Switch to Drive mode.") }
                 _ = activate(pid: pid)
                 let lines = Int32(amount * 3) * Int32(-sign)
@@ -289,7 +330,8 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
         let win = axEl(appEl, "AXFocusedWindow") ?? axEl(appEl, "AXMainWindow")
         if let f = axEl(appEl, "AXFocusedUIElement"), viaScrollBar(f) { return .good("accessibility") }
         if let win, let area = biggestScrollArea(in: win, vertical: vertical), viaScrollBar(area) { return .good("accessibility") }
-        guard drive else { return .bad("background-not-possible", "This window has no scroll bar Bungee can move from the background.") }
+        if !drive, let win, revealScroll(in: win, vertical: vertical, sign: sign, amount: amount, toEnd: false) { return .good("accessibility") }
+        guard drive else { return .bad("background-not-possible", "This window has nothing further to scroll to that Bungee can reach from the background.") }
         // Over the app's own window, never wherever the pointer happens to be.
         guard let win, let middle = center(win) else { return .bad("target-gone", "The app has no window to scroll.") }
         _ = activate(pid: pid)
@@ -469,6 +511,136 @@ func openApp(_ name: String, activate: Bool) -> Receipt {
     var r = Receipt.good("system")
     if !wasRunning, let id = app.bundleIdentifier { r.created = ["apps": [id]] }
     return r
+}
+
+/// Waits briefly for a field's value to differ from what it was. Apps update their accessibility
+/// values a little after the change, so one read straight away is not enough.
+func valueChanged(_ el: AXUIElement, from before: String?) -> Bool {
+    guard let before else { return true }
+    for _ in 0..<20 {
+        if let now = axStr(el, "AXValue"), now != before { return true }
+        usleep(15_000)
+    }
+    return false
+}
+
+
+/// Keys that only move the page: how far, and which way.
+let PAGE_KEYS: [String: (sign: Double, amount: Int, toEnd: Bool)] = [
+    "pagedown": (1, 6, false), "pageup": (-1, 6, false), "space": (1, 6, false), "shift+space": (-1, 6, false),
+    "cmd+down": (1, 0, true), "cmd+up": (-1, 0, true), "end": (1, 0, true), "home": (-1, 0, true),
+]
+
+/// True when the app's focused element would take a page key itself (a text field moves its caret).
+func focusTakesKeys(pid: pid_t) -> Bool {
+    guard let f = axEl(AXUIElementCreateApplication(pid), "AXFocusedUIElement") else { return false }
+    let role = axStr(f, "AXRole") ?? ""
+    return ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role)
+}
+
+/// Moves a page that has no scroll bar Bungee can set, such as a web page, without the pointer or the
+/// keyboard: it asks the app to bring into view an element lying past the edge, then checks that it came.
+/// Chromium gives no position for anything scrolled out of view, so the element is chosen by its place
+/// among its siblings: in a list, about `amount` × 15 % of the window past the last item in view (at
+/// least half a window); in a row, the next item past the edge. toEnd goes to the first or last item.
+func revealScroll(in win: AXUIElement, vertical: Bool, sign: Double, amount: Int, toEnd: Bool) -> Bool {
+    guard let view = axFrame(win), view.width > 0, view.height > 0 else { return false }
+    struct Node { let el: AXUIElement; let frame: CGRect?; let parent: Int; var kids: [Int] = [] }
+    func walk() -> [Node] {
+        var nodes: [Node] = []
+        // Depth first, so the order is the document's.
+        var stack: [(AXUIElement, Int, Int)] = [(win, -1, 0)]
+        let deadline = nowMs() + 300
+        while let (el, parent, depth) = stack.popLast(), nodes.count < 4000, nowMs() < deadline {
+            guard let a = axMany(el, ["AXRole", "AXPosition", "AXSize"]) else { continue }
+            if SKIP_SUBTREE.contains(a["AXRole"] as? String ?? "") { continue }
+            var frame: CGRect?
+            if let p = axPointOf(a["AXPosition"]), let s = axSizeOf(a["AXSize"]), s.width > 0, s.height > 0 { frame = CGRect(origin: p, size: s) }
+            let i = nodes.count
+            nodes.append(Node(el: el, frame: frame, parent: parent))
+            if parent >= 0 { nodes[parent].kids.append(i) }
+            if depth < 60 { stack += axEls(el, "AXChildren").reversed().map { ($0, i, depth + 1) } }
+        }
+        return nodes
+    }
+    let span = vertical ? view.height : view.width
+    let want = max(span * CGFloat(0.15 * Double(amount)), span / 2)
+    /// The element to bring into view, and a sibling in view now to see the page move by.
+    func pick(_ nodes: [Node], edge: Bool) -> (target: Int, ref: Int)? {
+        // Chromium clips an item scrolled out of its pane to a sliver at the pane's edge.
+        func shown(_ i: Int) -> Bool { nodes[i].frame.map { $0.intersects(view) && (vertical ? $0.height : $0.width) >= 3 } ?? false }
+        var best: (target: Int, ref: Int)?
+        var bestSize = 0
+        for n in nodes where n.kids.count >= 2 {
+            let seen = n.kids.indices.filter { shown(n.kids[$0]) }
+            guard let first = seen.first, let last = seen.last else {
+                // A row in view whose items are all scrolled out of it sideways: bring back the one at the wanted end.
+                guard !vertical, !edge, bestSize == 0, let f = n.frame, f.intersects(view), f.height >= 3, f.width > f.height * 2 else { continue }
+                let t = n.kids[sign > 0 ? n.kids.count - 1 : 0]
+                best = (t, t)
+                bestSize = 1
+                continue
+            }
+            // Lists run down the page, rows across it: judged from the items in view, or the parent's shape.
+            let frames = seen.compactMap { nodes[n.kids[$0]].frame }
+            // Items in a list, not the panes of a window.
+            guard frames.allSatisfy({ (vertical ? $0.height : $0.width) < span * 0.9 }) else { continue }
+            let runsDown: Bool
+            if frames.count >= 2 {
+                runsDown = abs(frames.last!.minY - frames.first!.minY) > abs(frames.last!.minX - frames.first!.minX)
+            } else if let f = n.frame { runsDown = f.height >= f.width } else { continue }
+            guard runsDown == vertical, n.kids.count > bestSize else { continue }
+            let t: Int
+            if edge {
+                // Nothing past the edge that Bungee can tell: the item at the far end, which may only look in view.
+                t = sign > 0 ? n.kids.count - 1 : 0
+            } else {
+                guard sign > 0 ? last + 1 < n.kids.count : first > 0 else { continue }
+                let pitch: CGFloat
+                if frames.count >= 2, last > first {
+                    pitch = max(4, (vertical ? frames.last!.minY - frames.first!.minY : frames.last!.minX - frames.first!.minX) / CGFloat(last - first))
+                } else { pitch = span }
+                let step = max(1, Int((want / pitch).rounded()))
+                t = toEnd ? (sign > 0 ? n.kids.count - 1 : 0) : (sign > 0 ? min(n.kids.count - 1, last + step) : max(0, first - step))
+                if shown(n.kids[t]) { continue }
+            }
+            let ref = n.kids[sign > 0 ? first : last]
+            best = (n.kids[t], ref == n.kids[t] ? n.kids[sign > 0 ? last : first] : ref)
+            bestSize = n.kids.count
+        }
+        // Going to the very top: anything before the list in the same part of the page comes first.
+        if toEnd, sign < 0, vertical, let b = best {
+            var inside = Set<Int>()
+            var up = nodes[b.target].parent
+            while up >= 0 { inside.insert(up); up = nodes[up].parent }
+            for i in 0..<b.target where nodes[i].frame == nil && inside.contains(nodes[i].parent) && nodes[i].parent != 0 { return (i, b.ref) }
+        }
+        return best
+    }
+    var nodes = walk()
+    var choice = pick(nodes, edge: false)
+    if choice == nil {
+        // A page that has just changed can still be building its tree: one more look.
+        usleep(120_000)
+        nodes = walk()
+        // Only a list running down has a far end Bungee can safely aim at.
+        choice = pick(nodes, edge: false) ?? (vertical ? pick(nodes, edge: true) : nil)
+    }
+    guard let (t, ref) = choice else { return false }
+    let tWas = nodes[t].frame, refWas = nodes[ref].frame
+    guard perform(nodes[t].el, "AXScrollToVisible") == .success else { return false }
+    // Asked is not done: the page has to move.
+    func moved(_ was: CGRect?, _ now: CGRect?) -> Bool {
+        guard let was else { return now.map { $0.intersects(view) } ?? false }
+        guard let now else { return true }
+        return abs(now.minX - was.minX) >= 2 || abs(now.minY - was.minY) >= 2
+    }
+    func frame(_ i: Int) -> CGRect? { axFrame(nodes[i].el).flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil } }
+    for _ in 0..<20 {
+        if moved(tWas, frame(t)) || moved(refWas, frame(ref)) { return true }
+        usleep(15_000)
+    }
+    return false
 }
 
 /// The largest scroll area in a window that has a scroll bar in the wanted direction.

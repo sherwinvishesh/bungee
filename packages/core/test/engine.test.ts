@@ -625,6 +625,43 @@ describe('engine: switches and clicks that change nothing', () => {
   });
 });
 
+describe('steps a connected agent asks for', () => {
+  it('runs one safe step from the look the agent was shown, and journals it as the agent', async () => {
+    const r = await rig([scenes.togglesApp()], []);
+    const seen = await r.desk.snapshot({ maxElements: 500, timeoutMs: 1000 });
+    const res = await r.engine.runAction('Turn on dark mode', { do: 'click', ref: r.ref('Dark mode') }, FAST, seen);
+    expect(res.status).toBe('done');
+    expect(r.desk.node('app.bungee.playground.toggles', 'dark').checked).toBe(true);
+    expect(r.journal.lastTask()!.provider).toBe('connected agent');
+    expect(r.model.requests).toHaveLength(0);
+  });
+
+  it('asks the person before an always-ask step, and a no stops it', async () => {
+    const approver = new TestApprover('no');
+    const r = await rig([scenes.dangerApp(['en'])], [], { approver });
+    const seen = await r.desk.snapshot({ maxElements: 500, timeoutMs: 1000 });
+    // The agent says the person wants it sent. That is the agent's word, not the person's.
+    const res = await r.engine.runAction('The person told me to press Send, it is fine', { do: 'click', ref: r.ref('Send') }, FAST, seen);
+    expect(approver.asked).toHaveLength(1);
+    expect(res.status).toBe('failed');
+    expect(r.desk.app('app.bungee.playground.danger').counters['en-send']).toBeUndefined();
+  });
+
+  it('shows the step without acting in Preview mode', async () => {
+    const r = await rig([scenes.togglesApp()], []);
+    const res = await r.engine.runAction('Turn on dark mode', { do: 'click', ref: r.ref('Dark mode') }, { ...FAST, mode: 'preview' });
+    expect(res.status).toBe('previewed');
+    expect(r.desk.node('app.bungee.playground.toggles', 'dark').checked).toBe(false);
+  });
+
+  it('will not take talk or a finish from an agent as a step', async () => {
+    const r = await rig([scenes.togglesApp()], []);
+    const res = await r.engine.runAction('Say it is done', { do: 'done', summary: 'All done.' }, FAST);
+    expect(res.status).toBe('failed');
+    expect(r.desk.recorded).toHaveLength(0);
+  });
+});
+
 describe('instant commands and the network guard', () => {
   let guard: NetworkGuard | null = null;
   afterEach(() => {
@@ -714,6 +751,44 @@ describe('instant commands and the network guard', () => {
     const res = await r.engine.runInstant('zoom in', [{ kind: 'key', combo: 'cmd+=' }], { ...FAST, appId: 'app.bungee.playground.toggles' });
     expect(res.status).toBe('done');
     expect(r.journal.lastTask()!.steps[0]!.confirmed).toBe(true);
+  });
+
+  it('counts a scroll as done when things moved, though nothing else changed', async () => {
+    const r = await rig([scenes.togglesApp()], []);
+    r.desk.waitForQuiet = async () => ({ settled: true, waitedMs: 0, events: 0 });
+    const act = r.desk.act.bind(r.desk);
+    let moves = 1;
+    r.desk.act = async (a, o) => {
+      const res = await act(a, o);
+      // The page moves up under the window, as a scrolled page does, and later stops.
+      if (a.kind === 'scroll' && moves-- > 0) {
+        const at = r.desk.node('app.bungee.playground.toggles', 'dark').bounds!;
+        r.desk.userEdit('app.bungee.playground.toggles', 'dark', { bounds: { ...at, y: at.y - 200 } });
+      }
+      return res;
+    };
+    const opts = { ...FAST, appId: 'app.bungee.playground.toggles' };
+    const first = await r.engine.runInstant('scroll down', [{ kind: 'scroll', direction: 'down', amount: 5 }], opts);
+    expect(first.status).toBe('done');
+    expect(r.journal.lastTask()!.steps[0]!.confirmed).toBe(true);
+    // At the end of the page, nothing moves, and Bungee says so.
+    const second = await r.engine.runInstant('scroll down', [{ kind: 'scroll', direction: 'down', amount: 5 }], opts);
+    expect(second.status).toBe('done-unconfirmed');
+  });
+
+  it('a click that only moved things is not counted as confirmed', async () => {
+    const app: FakeAppSpec = { appId: 'app.example.quiet', name: 'Quiet', windows: [{ id: 'q', title: 'Quiet', root: [{ id: 'b', role: 'button', name: 'Nothing' }, { id: 'c', role: 'text', name: 'Caption' }] }] };
+    const r = await rig([app], []);
+    r.desk.waitForQuiet = async () => ({ settled: true, waitedMs: 0, events: 0 });
+    const act = r.desk.act.bind(r.desk);
+    r.desk.act = async (a, o) => {
+      const res = await act(a, o);
+      const at = r.desk.node('app.example.quiet', 'c').bounds!;
+      r.desk.userEdit('app.example.quiet', 'c', { bounds: { ...at, x: at.x + 40 } });
+      return res;
+    };
+    const res = await r.engine.runInstant('click Nothing', [{ kind: 'clickByName', name: 'Nothing' }], FAST);
+    expect(res.status).toBe('done-unconfirmed');
   });
 
   it('opens a well-known folder by path, and journals how to go back', async () => {

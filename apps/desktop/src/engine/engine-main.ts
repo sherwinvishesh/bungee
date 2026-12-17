@@ -6,7 +6,6 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
   DEFAULT_SIGHT,
-  describeScreen,
   Engine,
   FileJournalStore,
   FileTools,
@@ -17,6 +16,7 @@ import {
   Journal,
   matchInstant,
   userExclusions,
+  validateAction,
   ProviderError,
   type ApprovalAnswer,
   type ApprovalRequest,
@@ -26,7 +26,7 @@ import {
   type ProviderInfo,
   type TaskOptions,
 } from '@bungee/core';
-import { DriverError, HelperDriver, type Target } from '@bungee/driver';
+import { DriverError, HelperDriver, type Snapshot, type Target } from '@bungee/driver';
 import { createProvider, OllamaProvider, type ProviderConfig } from '@bungee/providers';
 import type { EngineConfig, EngineModel, FilesConfig, FromEngine, SnapBackHow, SubmitOptions, SubmitOutcome, ToEngine } from '../shared/engine-protocol';
 import type { ModelStatus, ProbeView } from '../shared/models';
@@ -252,6 +252,10 @@ async function submit(text: string, o: SubmitOptions): Promise<SubmitOutcome> {
   const e = engine!;
   const m = matchInstant(text, { os: config!.os });
   const c = m?.steps.length === 1 && m.steps[0]!.kind === 'control' ? m.steps[0]! : null;
+  if (o.instantOnly) {
+    if (!m || c || m.steps.some((s) => s.kind === 'control')) return { kind: 'refused', message: 'That is not one of Bungee’s short commands.' };
+    if (e.busy) return { kind: 'refused', message: 'Bungee is working on a task. Wait for it to finish, or stop it.' };
+  }
   if (c?.what === 'stop') {
     await e.stop('person');
     return { kind: 'stopped' };
@@ -345,18 +349,58 @@ async function pullModel(name: string, baseUrl: string | undefined): Promise<tru
   }
 }
 
+/** The last look given out (to the command line or a connected agent). Refs in later steps must come from it. */
+let lastLook: Snapshot | null = null;
+
+/** A look at the screen under the same rules as the model's: nothing from inside an excluded app or a private window. */
 async function look(p: Record<string, unknown>): Promise<unknown> {
-  const snap = await driver!.snapshot({ maxElements: 400, timeoutMs: 3000, ...(typeof p.app === 'string' ? { appId: p.app } : {}) });
+  const o = taskOptions({ source: 'agent', ...((p.options as SubmitOptions | undefined) ?? {}), ...(typeof p.app === 'string' && p.app ? { app: p.app } : {}) });
+  const seen = await engine!.agentLook({ ...o, screen: { maxElements: 400, maxValueChars: 400 } });
+  lastLook = seen.snapshot;
+  const snap = seen.snapshot;
   return {
-    app: snap.app,
-    window: snap.window,
-    elapsedMs: snap.elapsedMs,
-    count: snap.elements.length,
-    secureFocus: snap.secureFocus,
-    screenLocked: snap.screenLocked === true,
-    text: describeScreen(snap, { maxElements: 400, maxValueChars: 400 }),
-    elements: p.elements ? snap.elements : undefined,
+    snapshotId: snap?.id ?? null,
+    app: snap?.app ?? null,
+    window: snap?.window ?? null,
+    elapsedMs: snap?.elapsedMs ?? null,
+    count: snap?.elements.length ?? 0,
+    secureFocus: snap?.secureFocus ?? false,
+    screenLocked: seen.locked,
+    text: seen.text,
+    elements: p.elements && snap ? snap.elements : undefined,
   };
+}
+
+/** One step a connected agent asked for, through the gate like any other. Refs must come from the last look. */
+async function agentAct(p: Record<string, unknown>): Promise<unknown> {
+  const e = engine!;
+  if (e.busy) return { status: 'refused', summary: 'Bungee is working on a task. Wait for it to finish, or stop it first.' };
+  const v = validateAction(p.action);
+  if (!v.ok) return { status: 'refused', summary: `That step is not one Bungee understands: ${v.error}.` };
+  const a = v.action;
+  const usesRef = 'ref' in a && typeof a.ref === 'string';
+  if (usesRef && (!lastLook || p.snapshotId !== lastLook.id)) return { status: 'refused', summary: 'Look at the screen first, and use refs from the latest look.' };
+  const o = taskOptions({ source: 'agent', ...((p.options as SubmitOptions | undefined) ?? {}) });
+  const request = typeof p.request === 'string' && p.request.trim() ? p.request.trim().slice(0, 300) : 'A step a connected agent asked for';
+  const result = await e.runAction(request, a, o, usesRef ? lastLook! : undefined);
+  // A look is good for one step: the screen may have changed.
+  if (result.status !== 'previewed') lastLook = null;
+  return { status: result.status, summary: result.summary, ...(result.question ? { question: result.question } : {}) };
+}
+
+/** A picture of the front window for a connected agent, as a PNG in base64. */
+async function agentScreenshot(p: Record<string, unknown>): Promise<unknown> {
+  const o = taskOptions({ source: 'agent', ...((p.options as SubmitOptions | undefined) ?? {}), ...(typeof p.app === 'string' && p.app ? { app: p.app } : {}) });
+  const got = await engine!.agentScreenshot(o);
+  if ('refused' in got) return { refused: got.refused };
+  return { png: Buffer.from(got.frame.png).toString('base64'), width: got.frame.width, height: got.frame.height };
+}
+
+/** Apps that are open, leaving out Bungee itself and any app Bungee does not look inside. */
+async function agentApps(p: Record<string, unknown>): Promise<unknown> {
+  const o = taskOptions({ source: 'agent', ...((p.options as SubmitOptions | undefined) ?? {}) });
+  const apps = await driver!.apps();
+  return apps.filter((a) => !a.isOwn && !engine!.isExcluded(a, o)).map((a) => ({ name: a.name, appId: a.appId, frontmost: a.frontmost }));
 }
 
 function intList(v: unknown): number[] {
@@ -417,6 +461,17 @@ async function call(m: string, p: Record<string, unknown>): Promise<unknown> {
       return look(p);
     case 'read-field':
       return driver.readState(p.target as Target);
+    case 'agent-read': {
+      const t = p.target as Target | undefined;
+      if (!t || !lastLook || t.snapshotId !== lastLook.id || !lastLook.elements.some((x) => x.ref === t.ref)) throw new Error('Look at the screen first, and use a ref from the latest look.');
+      return driver.readState(t);
+    }
+    case 'agent-act':
+      return agentAct(p);
+    case 'agent-screenshot':
+      return agentScreenshot(p);
+    case 'agent-apps':
+      return agentApps(p);
     case 'set-files':
       useFiles(p as unknown as FilesConfig);
       return true;

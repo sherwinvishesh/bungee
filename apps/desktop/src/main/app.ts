@@ -524,7 +524,7 @@ function onProblem(text: string): void {
   void bar.show(false);
 }
 
-async function submit(text: string, from: From, o: { preview?: boolean; app?: string } = {}): Promise<SubmitOutcome> {
+async function submit(text: string, from: From, o: { preview?: boolean; app?: string; instantOnly?: boolean } = {}): Promise<SubmitOutcome> {
   const s = settings.get();
   if (!view.busy) pendingFrom = from;
   const options: SubmitOptions = {
@@ -536,6 +536,7 @@ async function submit(text: string, from: From, o: { preview?: boolean; app?: st
     excludedApps: s.excludedApps,
     maxCostUsd: s.maxCostUsd,
     ...(o.app ? { app: o.app } : {}),
+    ...(o.instantOnly ? { instantOnly: true } : {}),
   };
   const out = await engine.call<SubmitOutcome>('submit', { text, options }, TASK_CALL_MS);
   if (out.kind === 'refused') setView({ message: out.message, tone: 'warn' });
@@ -1216,6 +1217,7 @@ const handlers: Record<string, ControlHandler> = {
     if (!t) throw new Error('Say what Bungee should do.');
     return submit(t, ctx.client === 'mcp' ? 'connected agent' : 'command line', {
       preview: p.preview === true,
+      instantOnly: p.instantOnly === true,
       ...(typeof p.app === 'string' && p.app ? { app: p.app } : {}),
     });
   },
@@ -1238,7 +1240,23 @@ const handlers: Record<string, ControlHandler> = {
     ctx.subscribe();
     return true;
   },
-  look: (p) => engine.call('look', { ...(typeof p.app === 'string' ? { app: p.app } : {}), elements: p.elements === true }, 10_000),
+  look: (p) => engine.call('look', { ...(typeof p.app === 'string' ? { app: p.app } : {}), elements: p.elements === true, options: agentOptions() }, 10_000),
+  /** One step for a connected agent or the command line: refs from the latest look, through the same gate. */
+  act: async (p, ctx) => {
+    if (!p.action || typeof p.action !== 'object') throw new Error('Say which step to take.');
+    if (!view.busy) pendingFrom = ctx.client === 'mcp' ? 'connected agent' : 'command line';
+    return engine.call(
+      'agent-act',
+      { action: p.action, ...(typeof p.snapshotId === 'string' ? { snapshotId: p.snapshotId } : {}), ...(typeof p.request === 'string' ? { request: p.request } : {}), options: agentOptions(p.preview === true) },
+      TASK_CALL_MS,
+    );
+  },
+  'read-ref': (p) => {
+    if (typeof p.snapshotId !== 'string' || typeof p.ref !== 'string') throw new Error('Reading needs a snapshotId and a ref from the latest look.');
+    return engine.call('agent-read', { target: { snapshotId: p.snapshotId, ref: p.ref } });
+  },
+  screenshot: (p) => engine.call('agent-screenshot', { ...(typeof p.app === 'string' ? { app: p.app } : {}), options: agentOptions() }, 15_000),
+  apps: () => engine.call('agent-apps', { options: agentOptions() }, 5000),
   permissions: () => engine.call('permissions', {}, 5000),
   'permissions-open': async (p) => {
     const pane = check.pane(p);
@@ -1305,6 +1323,12 @@ const handlers: Record<string, ControlHandler> = {
     return true;
   },
 };
+
+/** The person's settings, for what a connected agent or the command line may see and do. Never the person's own words. */
+function agentOptions(preview = false): SubmitOptions {
+  const s = settings.get();
+  return { source: 'agent', mode: preview ? 'preview' : s.mode, level: s.level, screenshots: s.screenshots, excludedApps: s.excludedApps, maxCostUsd: s.maxCostUsd };
+}
 
 async function startControl(): Promise<void> {
   const dir = dataDir();
