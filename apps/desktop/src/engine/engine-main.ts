@@ -301,6 +301,41 @@ async function localModels(baseUrl: string | undefined): Promise<{ name: string;
   }
 }
 
+let pulling: AbortController | null = null;
+
+/**
+ * Asks the local Ollama to download a model. Ollama does the downloading; Bungee only
+ * passes on its progress, a few times a second at most.
+ */
+async function pullModel(name: string, baseUrl: string | undefined): Promise<true> {
+  if (!/^[\w.:/-]{1,120}$/.test(name)) throw new Error('That is not a model name.');
+  if (pulling) throw new Error('A download is already running.');
+  const ac = new AbortController();
+  pulling = ac;
+  const o = new OllamaProvider({ model: name, ...(baseUrl ? { baseUrl } : {}) });
+  let last = 0;
+  try {
+    await o.pull(
+      name,
+      (fraction, status) => {
+        const now = Date.now();
+        if (now - last < 250 && fraction < 1) return;
+        last = now;
+        send({ t: 'pull-progress', model: name, fraction, status });
+      },
+      ac.signal,
+    );
+    send({ t: 'pull-progress', model: name, fraction: 1, status: 'success' });
+    return true;
+  } catch (e) {
+    if (ac.signal.aborted) throw new Error('Download stopped. Ollama keeps what it has, so trying again picks up where it left off.', { cause: e });
+    throw e;
+  } finally {
+    pulling = null;
+    void o.close().catch(() => undefined);
+  }
+}
+
 async function look(p: Record<string, unknown>): Promise<unknown> {
   const snap = await driver!.snapshot({ maxElements: 400, timeoutMs: 3000, ...(typeof p.app === 'string' ? { appId: p.app } : {}) });
   return {
@@ -362,6 +397,11 @@ async function call(m: string, p: Record<string, unknown>): Promise<unknown> {
       return probe();
     case 'local-models':
       return localModels(typeof p.baseUrl === 'string' ? p.baseUrl : undefined);
+    case 'pull-model':
+      return pullModel(String(p.model ?? ''), typeof p.baseUrl === 'string' ? p.baseUrl : undefined);
+    case 'cancel-pull':
+      pulling?.abort();
+      return true;
     default:
       throw new Error(`Unknown engine call ${m}.`);
   }

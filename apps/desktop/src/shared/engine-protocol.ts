@@ -62,7 +62,7 @@ export type ToEngine =
 /** Snap back the last task, its last step ("undo that"), or back to just after a step. */
 export type SnapBackHow = { how: 'task' } | { how: 'step' } | { how: 'to'; step: number };
 
-export type EngineMethod = 'submit' | 'snap-back' | 'timeline' | 'stop' | 'steer' | 'status' | 'permissions' | 'request-permission' | 'open-settings' | 'set-own-pids' | 'look' | 'read-field' | 'set-files' | 'set-model' | 'model-status' | 'probe-model' | 'local-models';
+export type EngineMethod = 'submit' | 'snap-back' | 'timeline' | 'stop' | 'steer' | 'status' | 'permissions' | 'request-permission' | 'open-settings' | 'set-own-pids' | 'look' | 'read-field' | 'set-files' | 'set-model' | 'model-status' | 'probe-model' | 'local-models' | 'pull-model' | 'cancel-pull';
 
 export type FromEngine =
   | { t: 'ready'; helper: { version: number; pid: number; permissions: PermissionStatus } | null; problem?: string }
@@ -73,5 +73,7 @@ export type FromEngine =
   | { t: 'approval'; id: string; request: Omit<ApprovalRequest, 'picture'> }
   | { t: 'approval-picture'; id: string; picture: TargetPicture | null }
   | { t: 'approval-closed'; id: string }
-  | { t: 'helper-died'; why: string };
+  | { t: 'helper-died'; why: string }
+  /** A local model download, as Ollama reports it. */
+  | { t: 'pull-progress'; model: string; fraction: number; status: string };
 

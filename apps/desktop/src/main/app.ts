@@ -16,12 +16,14 @@ import {
   ensurePrivateDir,
   folderMode,
   freeBytesAt,
+  installNetworkGuard,
   osKind,
   probeOllama,
   systemVersion,
   tokenPath,
   writeToken,
   type AppReport,
+  type NetworkGuard,
   type ApprovalRequest,
   type ControlHandler,
   type TargetPicture,
@@ -31,16 +33,16 @@ import {
 } from '@bungee/core';
 import type { PermissionState, PermissionStatus } from '@bungee/driver';
 import type { EngineConfig, EngineModel, FilesConfig, SnapBackHow, SubmitOptions, SubmitOutcome } from '../shared/engine-protocol';
-import { APPROVE, BAR, SETTINGS, type ApprovalView, type BarView, type PermissionView, type TimelineRow, type TimelineView } from '../shared/ipc';
-import { KINDS, cleanUrl, kindInfo, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type KeyStatus, type ModelKind, type ModelStatus, type ProbeView, type SettingsView } from '../shared/models';
+import { APPROVE, BAR, ONBOARD, SETTINGS, type ApprovalView, type BarView, type PermissionView, type TimelineRow, type TimelineView } from '../shared/ipc';
+import { KINDS, cleanUrl, kindInfo, pullable, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type LocalServerView, type KeyStatus, type ModelKind, type ModelStatus, type ProbeView, type SettingsView } from '../shared/models';
 import { KeyStore, NoSecretStore } from './keys';
 import { EngineHost } from './engine-host';
 import { appName, asset, dataDir, helperPath, playgroundDataDir } from './paths';
-import { cleanAppName, COST_CAP_RANGE, folderProblem, MAX_EXCLUDED_APPS, MAX_FILE_FOLDERS, prettyShortcut, SettingsStore, type Settings } from './settings';
+import { cleanAppName, COST_CAP_RANGE, dataFolderProblem, folderProblem, MAX_EXCLUDED_APPS, MAX_FILE_FOLDERS, prettyShortcut, SettingsStore, type Settings } from './settings';
 import * as check from './validate';
 import { pictureView } from './picture';
 import { registerScheme } from './pages';
-import { ApprovalWindow, Bar, hardenSessions, Overlays, SettingsWindow } from './windows';
+import { ApprovalWindow, Bar, hardenSessions, OnboardingWindow, Overlays, SettingsWindow } from './windows';
 
 type From = NonNullable<BarView['from']>;
 
@@ -57,6 +59,8 @@ let control: ControlServer | null = null;
 let settings: SettingsStore;
 let keys: KeyStore;
 let settingsWin: SettingsWindow | null = null;
+let onboardWin: OnboardingWindow | null = null;
+let pullListener: ((model: string, fraction: number, status: string) => void) | null = null;
 let modelStatus: ModelStatus | null = null;
 let view: BarView;
 let pendingFrom: From | null = null;
@@ -97,8 +101,12 @@ const END_WORDS: Record<TaskStatus, { status: string; tone: BarView['tone'] }> =
   previewed: { status: 'Preview ready', tone: 'neutral' },
 };
 
+/** Tests only: the main process refuses every connection off this computer, as the engine does. */
+let mainGuard: NetworkGuard | null = null;
+
 export function startApp(): void {
   jsStartedAt = Date.now();
+  if (process.env.BUNGEE_TEST_NETWORK_GUARD === '1') mainGuard = installNetworkGuard();
   app.setName(appName);
   app.setPath('userData', dataDir());
   if (!app.requestSingleInstanceLock()) {
@@ -127,9 +135,20 @@ export function startApp(): void {
 
 async function ready(): Promise<void> {
   mark('appReady');
-  ensurePrivateDir(dataDir());
+  try {
+    ensurePrivateDir(dataDir());
+  } catch (e) {
+    // Say why instead of vanishing, for example when a run as another user made the folder.
+    dialog.showErrorBox('Bungee can’t use its data folder', dataFolderProblem(dataDir(), e));
+    app.exit(1);
+    return;
+  }
   hardenSessions();
-  if (process.platform === 'darwin') app.dock?.hide();
+  if (process.platform === 'darwin') {
+    app.dock?.hide();
+    // A small menu, so copy, paste and select all work in Bungee's fields. The default one would add reload and developer tools.
+    Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]));
+  }
   settings = new SettingsStore(dataDir());
   // A development build started with BUNGEE_DEV_ENV_KEYS=1 may use keys from its environment (tests);
   // they are never written anywhere. A packaged app only uses keys the person saved.
@@ -154,7 +173,7 @@ async function ready(): Promise<void> {
   registerIpc();
   makeTray();
   registerShortcut(s.shortcut);
-  engine = new EngineHost(engineConfig, { onEvent, onApproval, onApprovalPicture, onApprovalClosed, onProblem });
+  engine = new EngineHost(engineConfig, { onEvent, onApproval, onApprovalPicture, onApprovalClosed, onProblem, onPullProgress: (m, f, s) => pullListener?.(m, f, s) });
   await startControl();
   mark('control');
   try {
@@ -167,11 +186,14 @@ async function ready(): Promise<void> {
   } catch (e) {
     onProblem((e as Error).message);
   }
+  // The first-run guide covers what the bar would show about missing permissions.
+  const guiding = !settings.get().onboarded && process.env.BUNGEE_SKIP_ONBOARDING !== '1';
+  if (guiding) openOnboarding();
   await bar.loaded.catch(() => undefined);
   mark('bar');
   startupMs = startup.bar ?? Math.round(process.uptime() * 1000);
   // On first start, or when something is missing, show the bar so the person can see why.
-  if (process.argv.includes('--show-bar') || !view.permissions || view.permissions.accessibility !== 'granted' || view.shortcutProblem) void showBar(false);
+  if (process.argv.includes('--show-bar') || (!guiding && (!view.permissions || view.permissions.accessibility !== 'granted' || view.shortcutProblem))) void showBar(false);
 }
 
 function engineConfig(): EngineConfig {
@@ -587,7 +609,32 @@ function settingsView(): SettingsView {
 }
 
 function pushSettings(): void {
-  settingsWin?.push(settingsView());
+  if (!settingsWin && !onboardWin) return;
+  const v = settingsView();
+  settingsWin?.push(v);
+  onboardWin?.send(SETTINGS.changed, v);
+}
+
+/** The first-run guide. Closing it counts as skipping it; the tray menu opens it again. */
+function openOnboarding(): void {
+  if (onboardWin?.alive) {
+    onboardWin.focus();
+    return;
+  }
+  const w = new OnboardingWindow();
+  onboardWin = w;
+  w.win.on('closed', () => {
+    if (onboardWin === w) onboardWin = null;
+    if (!settings.get().onboarded) settings.update({ onboarded: true });
+    void engine.call('cancel-pull', {}, 2000).catch(() => undefined);
+  });
+  void refreshPermissions();
+}
+
+async function localServer(): Promise<LocalServerView> {
+  const found = await probeOllama().catch(() => null);
+  const suggested = kindInfo('ollama').defaultModel;
+  return found ? { running: true, version: found.version, models: found.models, seeing: found.seeing, suggested } : { running: false, version: null, models: [], seeing: [], suggested };
 }
 
 function openSettingsWindow(): void {
@@ -625,8 +672,41 @@ async function saveKey(m: check.KeyMsg): Promise<{ ok: boolean; message: string;
 }
 
 function registerSettingsIpc(): void {
-  const own = (e: IpcMainInvokeEvent | IpcMainEvent) => Boolean(settingsWin?.owns(e.sender, e.senderFrame));
+  // The onboarding window sets the model, its key and permissions through the same channels.
+  const own = (e: IpcMainInvokeEvent | IpcMainEvent) => Boolean(settingsWin?.owns(e.sender, e.senderFrame) || onboardWin?.owns(e.sender, e.senderFrame));
+  const guide = (e: IpcMainInvokeEvent | IpcMainEvent) => Boolean(onboardWin?.owns(e.sender, e.senderFrame));
   const refuse = () => Promise.reject(new Error('Not allowed.'));
+  ipcMain.handle(ONBOARD.local, (e) => (guide(e) ? localServer() : refuse()));
+  ipcMain.handle(ONBOARD.pull, async (e, raw: unknown) => {
+    const model = (raw as { model?: unknown } | null)?.model;
+    if (!guide(e) || !pullable(model)) return refuse();
+    const w = onboardWin;
+    const off = (m: string, fraction: number, status: string) => w?.send(ONBOARD.progress, { model: m, fraction, status });
+    pullListener = off;
+    try {
+      await engine.call('pull-model', { model }, 6 * 60 * 60 * 1000);
+      return { ok: true, message: `${model} is ready.` };
+    } catch (err) {
+      return { ok: false, message: (err as Error).message };
+    } finally {
+      if (pullListener === off) pullListener = null;
+    }
+  });
+  ipcMain.on(ONBOARD.cancelPull, (e) => {
+    if (guide(e)) void engine.call('cancel-pull', {}, 2000).catch(() => undefined);
+  });
+  ipcMain.handle(ONBOARD.permissions, async (e) => {
+    if (!guide(e)) return refuse();
+    await refreshPermissions();
+    return view.permissions;
+  });
+  ipcMain.handle(ONBOARD.finish, async (e, raw: unknown) => {
+    if (!guide(e)) return refuse();
+    settings.update({ onboarded: true });
+    onboardWin?.win.close();
+    if ((raw as { show?: unknown } | null)?.show === true) await showBar(true);
+    return true;
+  });
   ipcMain.handle(SETTINGS.get, (e) => (own(e) ? settingsView() : refuse()));
   ipcMain.handle(SETTINGS.setModel, async (e, raw: unknown) => {
     const c = check.choice(raw);
@@ -785,6 +865,7 @@ function updateTray(): void {
       { type: 'separator' },
       { label: 'Settings…', accelerator: 'CommandOrControl+,', registerAccelerator: false, click: () => openSettingsWindow() },
       { label: 'Open the Playground', click: () => void launchPlayground() },
+      { label: 'Set up Bungee…', click: () => openOnboarding() },
       {
         label: 'Permissions',
         submenu: [
@@ -830,11 +911,12 @@ async function tellOwnPids(): Promise<void> {
 // ---------------------------------------------------------------------------
 // The local control channel, for the CLI, the MCP server and tests. It can never approve.
 
-/** Test mode only: what the engine's network guard refused, or null when the guard is off. */
-async function engineNetworkGuard(): Promise<{ refused: string[] } | null> {
-  if (!engine.ready) return null;
-  const s = await engine.call<{ networkGuard?: { refused: string[] } | null }>('status', {}, 1000).catch(() => null);
-  return s?.networkGuard ?? null;
+/** Test mode only: what the network guards in this process and the engine refused, or null when they are off. */
+async function networkGuardReport(): Promise<{ refused: string[]; allowedHere: string[] } | null> {
+  const s = engine.ready ? await engine.call<{ networkGuard?: { refused: string[] } | null }>('status', {}, 1000).catch(() => null) : null;
+  const inEngine = s?.networkGuard ?? null;
+  if (!inEngine && !mainGuard) return null;
+  return { refused: [...(mainGuard?.refused ?? []), ...(inEngine?.refused ?? [])], allowedHere: [...new Set(mainGuard?.allowed ?? [])].slice(-20) };
 }
 
 /** What `bungee status` shows, and what the diagnostics page reads. */
@@ -857,7 +939,7 @@ async function statusReport(): Promise<Record<string, unknown>> {
   level: settings.get().level,
   model: modelStatus,
   secureStorage: secretStoreLikely(),
-  networkGuard: await engineNetworkGuard(),
+  networkGuard: await networkGuardReport(),
   };
 }
 

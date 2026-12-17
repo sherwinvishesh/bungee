@@ -313,25 +313,22 @@ export function placeNear(
 // ---------------------------------------------------------------------------
 // Settings: an ordinary window, opened from the bar or the menu-bar icon.
 
-export class SettingsWindow {
+/** A normal app window for one of Bungee's own pages, locked down like the rest. */
+class PageWindow {
   readonly win: BrowserWindow;
   readonly loaded: Promise<void>;
 
-  constructor() {
+  constructor(page: 'settings' | 'onboarding', o: { title: string; width: number; height: number; minWidth: number; minHeight: number }) {
     const mac = process.platform === 'darwin';
     this.win = new BrowserWindow({
-      width: 880,
-      height: 640,
-      minWidth: 720,
-      minHeight: 520,
+      ...o,
       show: false,
-      title: 'Bungee Settings',
       ...(mac ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 18 } } : { autoHideMenuBar: true }),
       backgroundColor: '#07090c',
-      webPreferences: secure('settings'),
+      webPreferences: secure(page),
     });
     lockDown(this.win.webContents);
-    this.loaded = this.win.loadURL(pageUrl('settings'));
+    this.loaded = this.win.loadURL(pageUrl(page));
     void this.loaded.then(() => {
       if (!this.win.isDestroyed()) this.win.show();
     });
@@ -348,14 +345,31 @@ export class SettingsWindow {
     this.win.focus();
   }
 
-  push(v: SettingsView): void {
+  send(channel: string, v: unknown): void {
     void this.loaded.then(() => {
-      if (this.alive) this.win.webContents.send(SETTINGS.changed, v);
+      if (this.alive) this.win.webContents.send(channel, v);
     });
   }
 
-  /** Only the window's own top frame counts as the Settings window. */
+  /** Only the window's own top frame counts. */
   owns(sender: WebContents, frame: unknown): boolean {
     return this.alive && sender === this.win.webContents && frame === this.win.webContents.mainFrame;
+  }
+}
+
+export class SettingsWindow extends PageWindow {
+  constructor() {
+    super('settings', { title: 'Bungee Settings', width: 880, height: 640, minWidth: 720, minHeight: 520 });
+  }
+
+  push(v: SettingsView): void {
+    this.send(SETTINGS.changed, v);
+  }
+}
+
+/** The first-run guide: what Bungee is, a brain, permissions, the Playground, a first task. */
+export class OnboardingWindow extends PageWindow {
+  constructor() {
+    super('onboarding', { title: 'Welcome to Bungee', width: 760, height: 620, minWidth: 640, minHeight: 560 });
   }
 }

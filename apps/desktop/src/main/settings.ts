@@ -27,6 +27,8 @@ export interface Settings {
   excludedApps: string[];
   /** A task stops when its cost reaches this many US dollars. */
   maxCostUsd: number;
+  /** Set when the person finishes or skips the first-run guide. */
+  onboarded: boolean;
 }
 
 /**
@@ -36,7 +38,7 @@ export interface Settings {
  */
 export const DEFAULT_SHORTCUT = 'CommandOrControl+Shift+Space';
 
-export const DEFAULTS: Settings = { version: SETTINGS_VERSION, shortcut: DEFAULT_SHORTCUT, mode: 'background', level: 'smart', screenshots: 'when-needed', model: DEFAULT_CHOICE, fileFolders: [], vaultDays: 7, vaultGb: 2, excludedApps: [], maxCostUsd: 1 };
+export const DEFAULTS: Settings = { version: SETTINGS_VERSION, shortcut: DEFAULT_SHORTCUT, mode: 'background', level: 'smart', screenshots: 'when-needed', model: DEFAULT_CHOICE, fileFolders: [], vaultDays: 7, vaultGb: 2, excludedApps: [], maxCostUsd: 1, onboarded: false };
 
 export const MAX_FILE_FOLDERS = 20;
 
@@ -50,6 +52,16 @@ export function folderProblem(p: unknown, home = homedir()): string | null {
   if (r === resolve('/') || /^[A-Za-z]:\\?$/.test(r)) return 'Pick a folder, not the whole disk.';
   if (r === resolve(home)) return 'Pick a folder inside your home folder, not all of it.';
   return null;
+}
+
+/** Why Bungee can't use its data folder, and what to do, in plain words. */
+export function dataFolderProblem(dir: string, err: unknown): string {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  if (code === 'EACCES' || code === 'EPERM') {
+    return `Bungee keeps its settings in “${dir}”, but that folder belongs to another user or is locked, so Bungee can’t make it private to you. Move the folder aside (Bungee makes a fresh one), or give it back to your user account, then open Bungee again. “bungee doctor” checks it.`;
+  }
+  if (code === 'ENOTDIR' || code === 'EEXIST') return `“${dir}” is a file, not a folder. Move it aside, then open Bungee again.`;
+  return `Bungee couldn’t prepare its data folder “${dir}”: ${err instanceof Error ? err.message : String(err)}`;
 }
 
 export const MAX_EXCLUDED_APPS = 30;
@@ -97,6 +109,7 @@ export function parseSettings(raw: unknown): Settings {
     vaultGb: num(o.vaultGb, 0.1, 100, DEFAULTS.vaultGb),
     excludedApps: cleanAppList(o.excludedApps),
     maxCostUsd: Math.round(num(o.maxCostUsd, COST_CAP_RANGE.min, COST_CAP_RANGE.max, DEFAULTS.maxCostUsd) * 100) / 100,
+    onboarded: o.onboarded === true,
   };
 }
 

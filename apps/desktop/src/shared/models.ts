@@ -89,6 +89,11 @@ export function kindInfo(kind: ModelKind): KindInfo {
 
 export const DEFAULT_CHOICE: ModelChoice = { kind: 'ollama', model: kindInfo('ollama').defaultModel };
 
+/** Onboarding may only download the local models Bungee suggests, never a name a page made up. */
+export function pullable(model: unknown): model is string {
+  return typeof model === 'string' && kindInfo('ollama').suggestions.includes(model);
+}
+
 const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$/;
 
 /** A base address Bungee will send requests to: http or https, no credentials in it. */
@@ -183,6 +188,22 @@ export interface SettingsView {
   excludedApps: string[];
   alwaysExcluded: string[];
   maxCostUsd: number;
+}
+
+/** What onboarding found about the local model server. */
+export interface LocalServerView {
+  running: boolean;
+  version: string | null;
+  models: string[];
+  /** The downloaded models that can see pictures, which Bungee needs. */
+  seeing: string[];
+  suggested: string;
+}
+
+export interface PullProgress {
+  model: string;
+  fraction: number;
+  status: string;
 }
 
 /** The diagnostics page: the same checks as `bungee doctor`. */

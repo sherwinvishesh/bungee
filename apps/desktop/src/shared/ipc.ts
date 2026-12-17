@@ -113,6 +113,20 @@ export const APPROVE = {
   answer: 'approve:answer',
 } as const;
 
+/** The first-run guide. It also uses the Settings channels for the model, keys and permissions. */
+export const ONBOARD = {
+  /** The local model server, as found on this computer. */
+  local: 'onboard:local',
+  /** Asks the local server to download a model; progress arrives on `progress`. */
+  pull: 'onboard:pull',
+  cancelPull: 'onboard:cancel-pull',
+  progress: 'onboard:progress',
+  /** Reads the permissions again, for live status while the person flips the switches. */
+  permissions: 'onboard:permissions',
+  /** Done or skipped: the guide is not shown again on start. */
+  finish: 'onboard:finish',
+} as const;
+
 export const SETTINGS = {
   get: 'settings:get',
   setModel: 'settings:set-model',

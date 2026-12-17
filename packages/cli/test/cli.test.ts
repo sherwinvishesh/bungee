@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -240,6 +240,21 @@ describe('main, against a real control channel', () => {
     expect(j.version).toBe('1.2.3');
     expect(j.checks.find((c) => c.id === 'data-folder')).toMatchObject({ state: 'bad', fix: 'chmod 700 "/x/Bungee"' });
     expect(() => parseArgs(['doctor', 'now'])).toThrow(UsageError);
+  });
+
+  it('never creates the data folder, so a first run from the command line cannot leave one the app can’t use', async () => {
+    const parent = mkdtempSync(join(tmpdir(), 'bungee-cli-first-'));
+    const home = join(parent, 'Bungee');
+    try {
+      const io = { out: () => undefined, err: () => undefined, env: { BUNGEE_HOME: home }, version: '1.0.0' };
+      expect(await main(['status'], io)).toBe(EXIT.notRunning);
+      expect(await main(['run', 'open', 'Calculator'], io)).toBe(EXIT.notRunning);
+      // The real checks, not stand-ins: they only read.
+      expect([EXIT.ok, EXIT.failed]).toContain(await main(['doctor', '--json'], io));
+      expect(existsSync(home)).toBe(false);
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
   });
 
   it('prints help and the version without connecting', async () => {

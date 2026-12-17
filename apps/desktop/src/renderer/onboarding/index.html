@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+<title>Welcome to Bungee</title>
+<link rel="stylesheet" href="../shared/theme.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="grid-ground">
+<header class="top">
+  <svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><defs><mask id="mk"><rect width="100" height="100" fill="#fff"/><path class="m-cut" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></mask></defs><circle class="m-ring" cx="50" cy="45" r="28" mask="url(#mk)"/><path class="m-arrow" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></svg>
+  <span class="brand">Bungee</span><span class="slash" aria-hidden="true">/</span><span class="tag">Setup</span>
+  <ol class="progress" aria-label="Setup steps">
+    <li data-for="0"><span class="idx">01</span><span class="sr">Welcome</span></li>
+    <li data-for="1"><span class="idx">02</span><span class="sr">Choose a brain</span></li>
+    <li data-for="2"><span class="idx">03</span><span class="sr">Permissions</span></li>
+    <li data-for="3"><span class="idx">04</span><span class="sr">Practice</span></li>
+    <li data-for="4"><span class="idx">05</span><span class="sr">First task</span></li>
+  </ol>
+  <button id="skip" class="btn quiet skip" type="button">Skip setup</button>
+</header>
+
+<main class="stage">
+  <!-- 01: what Bungee is -->
+  <section class="step" data-step="0" aria-labelledby="h0">
+    <svg class="mark hero-mark" viewBox="0 0 100 100" aria-hidden="true"><defs><mask id="mk2"><rect width="100" height="100" fill="#fff"/><path class="m-cut" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></mask></defs><circle class="m-ring" cx="50" cy="45" r="28" mask="url(#mk2)"/><path class="m-arrow" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></svg>
+    <h1 id="h0" tabindex="-1">Bungee uses your computer for you.</h1>
+    <p class="lead">Ask in plain words. Bungee reads what is on the screen, then clicks and types to get it done. You can watch it, change its course, or stop it at any time.</p>
+    <ul class="points">
+      <li><span class="tag">Ask</span><span>Press <kbd id="shortcut">⌘⇧Space</kbd> and say what you want.</span></li>
+      <li><span class="tag">Approve</span><span>Anything that sends, buys or deletes waits for your yes.</span></li>
+      <li><span class="tag">Snap back</span><span>Undo a whole task, or just its last step.</span></li>
+    </ul>
+    <p class="fine">Open source under the MIT licence. Not affiliated with OpenAI, Anthropic or Google.</p>
+  </section>
+
+  <!-- 02: choose a brain -->
+  <section class="step" data-step="1" aria-labelledby="h1" hidden>
+    <h1 id="h1" tabindex="-1">Choose a brain</h1>
+    <p class="lead">The model that reads the screen and decides each step. You can change it later in Settings.</p>
+    <div id="brains" class="brains" role="radiogroup" aria-labelledby="h1">
+      <div class="brain" role="radio" aria-checked="false" tabindex="0" data-brain="local">
+        <strong>Keep it on this computer</strong>
+        <span>No account and no key. Nothing leaves this computer.</span>
+        <span class="chip good">Private</span>
+      </div>
+      <div class="brain" role="radio" aria-checked="false" tabindex="-1" data-brain="key">
+        <strong>Use my API key</strong>
+        <span>OpenAI, Anthropic or Gemini. Faster and more able, billed to your key.</span>
+        <span class="chip">Cloud</span>
+      </div>
+      <div class="brain" role="radio" aria-checked="false" aria-disabled="true" tabindex="-1" data-brain="chatgpt">
+        <strong>Sign in with ChatGPT</strong>
+        <span>Not in this version yet. Use a key or a local model for now.</span>
+        <span class="chip">Later</span>
+      </div>
+      <div class="brain" role="radio" aria-checked="false" tabindex="-1" data-brain="server">
+        <strong>Connect my own server</strong>
+        <span>Any server that speaks the OpenAI chat format, here or on your network.</span>
+        <span class="chip">Yours</span>
+      </div>
+    </div>
+
+    <div id="panel-local" class="panel" hidden>
+      <p id="local-status" class="status" role="status" aria-live="polite">Looking for a local model server…</p>
+      <div id="local-missing" hidden>
+        <p class="help">Bungee runs local models with <strong>Ollama</strong>, a free app. Install it from <span class="mono">ollama.com</span>, open it, then check again.</p>
+        <div class="row-actions"><button id="local-recheck" class="btn" type="button">Check again</button></div>
+      </div>
+      <div id="local-pick" hidden>
+        <label class="field-label" for="local-model">Model</label>
+        <select id="local-model" class="input mono"></select>
+        <p class="help">Only models that can see pictures are listed. Bungee needs one to read the screen.</p>
+      </div>
+      <div id="local-get" hidden>
+        <p class="help">Download <strong id="get-name" class="mono"></strong>, about 2 GB? Ollama downloads it once. After that, Bungee works with the internet off.</p>
+        <div class="row-actions">
+          <button id="get-start" class="btn" type="button">Download</button>
+          <button id="get-cancel" class="btn quiet" type="button" hidden>Cancel</button>
+        </div>
+        <div id="get-bar" class="meter" role="progressbar" aria-label="Download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><span></span></div>
+        <p id="get-msg" class="help" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+
+    <form id="panel-key" class="panel" hidden autocomplete="off">
+      <fieldset class="providers" aria-label="Provider">
+        <label><input type="radio" name="provider" value="openai" checked> OpenAI</label>
+        <label><input type="radio" name="provider" value="anthropic"> Anthropic</label>
+        <label><input type="radio" name="provider" value="gemini"> Gemini</label>
+      </fieldset>
+      <label class="field-label" for="key-input">API key</label>
+      <div class="key-row">
+        <input id="key-input" class="input mono" type="password" spellcheck="false" autocomplete="off" placeholder="Paste your key here" aria-describedby="key-help">
+        <button id="key-save" class="btn" type="submit" disabled>Save key</button>
+      </div>
+      <p id="key-help" class="help"></p>
+      <label class="check"><input id="key-session" type="checkbox"> Keep it only until Bungee quits</label>
+      <p id="key-msg" class="help" role="status" aria-live="polite"></p>
+    </form>
+
+    <form id="panel-server" class="panel" hidden autocomplete="off">
+      <label class="field-label" for="server-url">Address</label>
+      <input id="server-url" class="input mono" type="url" spellcheck="false" placeholder="http://127.0.0.1:8080/v1">
+      <label class="field-label" for="server-model">Model name</label>
+      <input id="server-model" class="input mono" type="text" spellcheck="false" placeholder="The name your server uses">
+      <label class="field-label" for="server-key">Key <span class="faint">(if your server needs one)</span></label>
+      <input id="server-key" class="input mono" type="password" spellcheck="false" autocomplete="off">
+      <div class="row-actions"><button id="server-save" class="btn" type="submit" disabled>Connect</button></div>
+      <p id="server-msg" class="help" role="status" aria-live="polite"></p>
+    </form>
+
+    <div id="panel-chatgpt" class="panel" hidden>
+      <p class="help">Signing in with a ChatGPT plan is planned for a later version. For now, choose a local model or an API key.</p>
+    </div>
+  </section>
+
+  <!-- 03: permissions -->
+  <section class="step" data-step="2" aria-labelledby="h2" hidden>
+    <h1 id="h2" tabindex="-1">Let Bungee see and act</h1>
+    <p class="lead">Your system decides these. Bungee opens the right page; you turn the switch. This page updates by itself.</p>
+    <div id="perms" class="perm-list">
+      <div class="perm"><div><strong>Accessibility</strong><p class="help">Read and use other apps. Bungee can’t act without it.</p></div><span id="perm-ax" class="chip">Checking</span><button id="open-ax" class="btn" type="button">Open settings</button></div>
+      <div class="perm"><div><strong>Screen Recording</strong><p class="help">See apps that don’t describe their contents. Optional. Your system may ask you to reopen Bungee.</p></div><span id="perm-sr" class="chip">Checking</span><button id="open-sr" class="btn" type="button">Open settings</button></div>
+    </div>
+    <p id="perm-none" class="help" hidden>Nothing to grant on this system.</p>
+    <p id="perm-msg" class="help" role="status" aria-live="polite"></p>
+  </section>
+
+  <!-- 04: the Playground -->
+  <section class="step" data-step="3" aria-labelledby="h3" hidden>
+    <h1 id="h3" tabindex="-1">Practise in the Playground</h1>
+    <p class="lead">The Playground is Bungee’s own practice app. Nothing in it is real, so nothing you try there can go wrong.</p>
+    <div class="row-actions"><button id="playground" class="btn" type="button">Open the Playground</button></div>
+    <p class="help">Then press <kbd class="shortcut-copy">⌘⇧Space</kbd> and try:</p>
+    <ul class="tries">
+      <li><code>click Saffron</code><span>works at once, without the model</span></li>
+      <li><code>press Juniper, then Maple</code><span>uses the model you chose</span></li>
+      <li><code>snap back</code><span>undoes what it just did</span></li>
+    </ul>
+  </section>
+
+  <!-- 05: a first real task -->
+  <section class="step" data-step="4" aria-labelledby="h4" hidden>
+    <h1 id="h4" tabindex="-1">Your first real task</h1>
+    <p class="lead">Start small. Press <kbd class="shortcut-copy">⌘⇧Space</kbd> anywhere, then try one of these:</p>
+    <ul class="tries">
+      <li><code>open my Downloads folder</code><span>an instant command</span></li>
+      <li><code>open Calculator and work out 18% of 240</code><span>a short task with the model</span></li>
+    </ul>
+    <p id="summary" class="summary"></p>
+    <p class="help">Everything here can be changed later in Settings. To see this guide again, choose “Set up Bungee…” from the menu bar icon.</p>
+  </section>
+</main>
+
+<footer class="nav">
+  <button id="back" class="btn quiet" type="button">Back</button>
+  <p id="nav-msg" class="nav-msg" role="status" aria-live="polite"></p>
+  <button id="next" class="btn primary" type="button">Get started</button>
+</footer>
+<script src="main.js"></script>
+</body>
+</html>

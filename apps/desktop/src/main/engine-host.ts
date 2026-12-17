@@ -14,6 +14,7 @@ export interface EngineHostEvents {
   onApprovalPicture(id: string, p: TargetPicture | null): void;
   onApprovalClosed(id: string): void;
   onProblem(text: string): void;
+  onPullProgress?(model: string, fraction: number, status: string): void;
 }
 
 export class EngineHost {
@@ -161,6 +162,9 @@ export class EngineHost {
       case 'helper-died':
         this.helperDied = true;
         this.events.onProblem(`Bungee lost its connection to the desktop helper (${m.why}). Anything it was doing has stopped.`);
+        return;
+      case 'pull-progress':
+        this.events.onPullProgress?.(m.model, m.fraction, m.status);
         return;
       case 'ready':
         return;
