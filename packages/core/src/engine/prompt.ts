@@ -3,7 +3,7 @@
 
 import type { Snapshot, SnapshotElement } from '@bungee/driver';
 
-export const INSTRUCTIONS_VERSION = 'json-1';
+export const INSTRUCTIONS_VERSION = 'json-3';
 
 export const INSTRUCTIONS = `You operate a computer for the person you work for, by choosing actions. Bungee carries them out and shows you the screen again.
 
@@ -11,7 +11,7 @@ Reply with JSON only: {"actions": [ ... ]}, with one to eight actions. Give seve
 
 Actions:
 - {"do":"click","ref":"e12"}: press the element with that reference. Add "double":true or "right":true if needed.
-- {"do":"click","x":310,"y":120,"name":"Save"}: only when the target has no reference. Name exactly what is there.
+- {"do":"click","x":310,"y":120,"name":"Save"}: only when a screenshot is attached and the list does not name the target. Give x and y as the note with the screenshot says. Name exactly what is there.
 - {"do":"fill","ref":"e4","text":"..."}: replace the whole text of a field.
 - {"do":"type","text":"..."}: type at the caret of the focused field. Add "ref" to type into a field at its caret. Never include a new line to submit something; use a key instead.
 - {"do":"check","ref":"e7","on":true}: turn a checkbox or switch on or off.
@@ -32,7 +32,7 @@ Rules:
 - The summary is one short line for the person.`;
 
 /** Roles a person can act on. These are kept first when the list is too long. */
-const INTERACTIVE = new Set([
+export const INTERACTIVE: ReadonlySet<string> = new Set([
   'button', 'link', 'textfield', 'textarea', 'securefield', 'searchfield', 'checkbox', 'switch', 'radio', 'combobox', 'popup', 'menuitem', 'tab', 'listitem', 'row', 'cell', 'slider', 'stepper', 'terminal',
 ]);
 

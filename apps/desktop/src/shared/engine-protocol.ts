@@ -26,6 +26,8 @@ export interface EngineModel {
 export interface SubmitOptions {
   mode?: InputMode;
   level?: ApprovalLevel;
+  /** Whether a screenshot may go with the element list. */
+  screenshots?: 'when-needed' | 'never';
   /** 'person' only for words typed or spoken into Bungee's own bar. */
   source: 'person' | 'agent';
   /** Run in this app ("pid:123", a bundle id or a name) instead of the front app. */

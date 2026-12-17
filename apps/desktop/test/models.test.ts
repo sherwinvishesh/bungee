@@ -170,4 +170,24 @@ describe('model choices', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('keeps the screenshot choice, sends them only when needed by default, and reads the setting strictly', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bungee-settings-'));
+    try {
+      expect(DEFAULTS.screenshots).toBe('when-needed');
+      // A settings file from before this choice existed.
+      expect(parseSettings({ mode: 'drive' }).screenshots).toBe('when-needed');
+      expect(parseSettings({ screenshots: 'always' }).screenshots).toBe('when-needed');
+      new SettingsStore(dir).update({ screenshots: 'never' });
+      expect(new SettingsStore(dir).get().screenshots).toBe('never');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    expect(check.screenshots({ screenshots: 'never' })).toBe('never');
+    expect(check.screenshots({ screenshots: 'when-needed' })).toBe('when-needed');
+    // 'every-turn' is for measuring only; the Settings window cannot choose it.
+    expect(check.screenshots({ screenshots: 'every-turn' })).toBeNull();
+    expect(check.screenshots({})).toBeNull();
+    expect(check.screenshots(null)).toBeNull();
+  });
 });

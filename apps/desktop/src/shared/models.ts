@@ -155,6 +155,9 @@ export interface ProbeView {
   notes?: string[];
 }
 
+/** Whether a picture of the window may go to the model when the list of elements is too thin. */
+export type ScreenshotSetting = 'when-needed' | 'never';
+
 export interface SettingsView {
   choice: ModelChoice;
   model: ModelStatus;
@@ -163,6 +166,7 @@ export interface SettingsView {
   secureStorage: boolean;
   mode: 'preview' | 'background' | 'drive';
   level: 'every-step' | 'smart' | 'free-run';
+  screenshots: ScreenshotSetting;
   shortcut: string;
   permissions: { accessibility: string; screenRecording: string } | null;
   version: string;

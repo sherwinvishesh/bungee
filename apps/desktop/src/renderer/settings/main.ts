@@ -10,7 +10,7 @@ interface Bridge {
   clearKey(kind: string): Promise<SettingsView>;
   test(): Promise<ProbeView>;
   localModels(baseUrl: string): Promise<{ name: string; bytes: number }[]>;
-  setBehaviour(b: { mode?: string; level?: string }): Promise<SettingsView>;
+  setBehaviour(b: { mode?: string; level?: string; screenshots?: string }): Promise<SettingsView>;
   openPermission(pane: 'accessibility' | 'screenRecording'): void;
   openPlayground(): void;
   onChanged(cb: (v: SettingsView) => void): void;
@@ -307,6 +307,14 @@ function plain(err: unknown): string {
 // ---------------------------------------------------------------------------
 // What leaves this computer
 
+/** Why pictures of the screen do or don't leave, in one line. */
+function shotsWhy(v: SettingsView): string {
+  if (v.screenshots === 'never') return 'Turned off below';
+  if (v.permissions?.screenRecording !== 'granted') return 'Not without Screen Recording permission';
+  if (!v.model.receives.screenshots) return v.model.where === 'none' ? 'A picture of the window' : 'This model reads text only, or has not been tested yet';
+  return 'A picture of the window, only when its list of controls is too thin to work from';
+}
+
 function renderLeaves(v: SettingsView): void {
   const body = $('leaves');
   const m = v.model;
@@ -334,7 +342,7 @@ function renderLeaves(v: SettingsView): void {
   };
   body.replaceChildren(
     row('Text', 'What you ask, and the names and text of what is on the screen', m.receives.text || m.where === 'none'),
-    row('Screenshots', 'Pictures of the screen', m.receives.screenshots),
+    row('Screenshots', shotsWhy(v), m.receives.screenshots),
     row('Your voice', 'Voice input is not in this version', false),
   );
 }
@@ -346,6 +354,10 @@ const MODES = [
   ['background', 'Background', 'Works inside the app without moving your pointer or switching apps, where the system allows it.'],
   ['drive', 'Drive', 'Uses the real pointer and keyboard. Move the mouse or press a key to pause it.'],
   ['preview', 'Preview', 'Shows what it would do on the screen and does nothing.'],
+] as const;
+const SHOTS = [
+  ['when-needed', 'When needed', 'Bungee works from the list of controls. It adds a picture of the window only when that list is too thin, and only for a model that can see. Password fields are painted over; excluded apps, private windows and a focused password field are never captured.'],
+  ['never', 'Never', 'Only text leaves this computer. Apps that don’t describe their contents may be harder for Bungee to use.'],
 ] as const;
 const LEVELS = [
   ['every-step', 'Ask every step', 'Every action that changes something waits for your yes.'],
@@ -378,9 +390,9 @@ function segment(host: HTMLElement, help: HTMLElement, items: readonly (readonly
   help.textContent = items.find((x) => x[0] === current)?.[2] ?? '';
 }
 
-async function behaviour(b: { mode?: string; level?: string }): Promise<void> {
+async function behaviour(b: { mode?: string; level?: string; screenshots?: string }): Promise<void> {
   render(await bungee.setBehaviour(b));
-  const host = b.mode ? $('modes') : $('levels');
+  const host = b.mode ? $('modes') : b.level ? $('levels') : $('shots');
   (host.querySelector('[aria-checked="true"]') as HTMLElement | null)?.focus();
 }
 
@@ -411,6 +423,7 @@ function render(v: SettingsView): void {
   renderLeaves(v);
   segment($('modes'), $('mode-help'), MODES, v.mode, (mode) => void behaviour({ mode }));
   segment($('levels'), $('level-help'), LEVELS, v.level, (level) => void behaviour({ level }));
+  segment($('shots'), $('shots-help'), SHOTS, v.screenshots, (screenshots) => void behaviour({ screenshots }));
   $('shortcut').textContent = v.shortcut;
   permChip('perm-ax', v.permissions?.accessibility);
   permChip('perm-sr', v.permissions?.screenRecording);

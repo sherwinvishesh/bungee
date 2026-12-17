@@ -6,7 +6,7 @@ import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ApprovalLevel } from '@bungee/core';
 import type { ModeName } from '../shared/ipc';
-import { DEFAULT_CHOICE, parseChoice, type ModelChoice } from '../shared/models';
+import { DEFAULT_CHOICE, parseChoice, type ModelChoice, type ScreenshotSetting } from '../shared/models';
 
 export const SETTINGS_VERSION = 1;
 
@@ -15,6 +15,7 @@ export interface Settings {
   shortcut: string;
   mode: ModeName;
   level: ApprovalLevel;
+  screenshots: ScreenshotSetting;
   model: ModelChoice;
 }
 
@@ -25,7 +26,7 @@ export interface Settings {
  */
 export const DEFAULT_SHORTCUT = 'CommandOrControl+Shift+Space';
 
-export const DEFAULTS: Settings = { version: SETTINGS_VERSION, shortcut: DEFAULT_SHORTCUT, mode: 'background', level: 'smart', model: DEFAULT_CHOICE };
+export const DEFAULTS: Settings = { version: SETTINGS_VERSION, shortcut: DEFAULT_SHORTCUT, mode: 'background', level: 'smart', screenshots: 'when-needed', model: DEFAULT_CHOICE };
 
 const MODES: readonly ModeName[] = ['preview', 'background', 'drive'];
 const LEVELS: readonly ApprovalLevel[] = ['every-step', 'smart', 'free-run'];
@@ -38,6 +39,7 @@ export function parseSettings(raw: unknown): Settings {
     shortcut: typeof o.shortcut === 'string' && o.shortcut.length > 0 && o.shortcut.length < 80 ? o.shortcut : DEFAULTS.shortcut,
     mode: MODES.includes(o.mode as ModeName) ? (o.mode as ModeName) : DEFAULTS.mode,
     level: LEVELS.includes(o.level as ApprovalLevel) ? (o.level as ApprovalLevel) : DEFAULTS.level,
+    screenshots: o.screenshots === 'never' || o.screenshots === 'when-needed' ? o.screenshots : DEFAULTS.screenshots,
     model: parseChoice(o.model),
   };
 }

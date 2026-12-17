@@ -5,16 +5,17 @@
 // generation counter drops anything that arrives after a stop, a pause or new
 // words from the person.
 
-import { DriverError, type ActionReceipt, type AppInfo, type DesktopDriver, type DriverAction, type ElementState, type InputMode, type Snapshot, type SnapshotElement, type Target, type UserInputEvent } from '@bungee/driver';
+import { DriverError, modelToDesktop, type ActionReceipt, type AppInfo, type DesktopDriver, type DriverAction, type ElementState, type FrameGeometry, type InputMode, type ModelCoordinateSpace, type Snapshot, type SnapshotElement, type Target, type UserInputEvent } from '@bungee/driver';
 import { changesSomething, describeAction, endsBatch, type ModelAction } from '../actions/types';
 import { REPLY_SCHEMA } from '../actions/schema';
 import { evaluate, type ApprovalLevel, type Verdict } from '../gate/gate';
 import { appMatches, DEFAULT_EXCLUDED_APPS, type AppEntry } from '../gate/apps';
 import { WELL_KNOWN_FOLDERS, type InstantStep, type OsFamily } from '../instant/commands';
 import { basic } from '../gate/normalise';
-import { ProviderError, type ChatMessage, type ModelProvider, type TurnEvent, type TurnRequest, type Usage } from '../model/types';
+import { ProviderError, type ChatMessage, type ContentPart, type ModelProvider, type TurnEvent, type TurnRequest, type Usage } from '../model/types';
 import type { Journal, Reversibility, Undo } from './journal';
 import { DEFAULT_SCREEN, describeScreen, INSTRUCTIONS, screenBlock, type ScreenOptions } from './prompt';
+import { decideFrame, DEFAULT_SIGHT, frameNote, type SightOptions } from './sight';
 import { resolveTarget } from './targeting';
 import { planUndo } from './undo-plan';
 
@@ -29,6 +30,8 @@ export interface TaskResult {
   question?: string;
   steps: number;
   turns: number;
+  /** Turns that carried a screenshot. */
+  frames: number;
   usage: Usage;
   elapsedMs: number;
   stoppedBy?: StopReason;
@@ -107,6 +110,8 @@ export interface TaskOptions {
   maxEmptyTurns: number;
   extraExcludedApps: AppEntry[];
   screen: ScreenOptions;
+  /** When a screenshot goes with the element list. */
+  sight: SightOptions;
   snapshotTimeoutMs: number;
   actTimeoutMs: number;
   quiet: { minMs: number; maxMs: number };
@@ -136,6 +141,7 @@ export const DEFAULT_TASK: TaskOptions = {
   maxEmptyTurns: 3,
   extraExcludedApps: [],
   screen: DEFAULT_SCREEN,
+  sight: DEFAULT_SIGHT,
   snapshotTimeoutMs: 3000,
   actTimeoutMs: 5000,
   quiet: { minMs: 60, maxMs: 1500 },
@@ -144,6 +150,9 @@ export const DEFAULT_TASK: TaskOptions = {
   approvalTimeoutMs: 60_000,
   source: 'agent',
 };
+
+/** How long the rest of a reply may take, once Bungee has its actions, before it is cut off. */
+const TAIL_GRACE_MS = 400;
 
 /** Same action on the same target this many times stops and asks the person. */
 const REPEAT_LIMIT = 3;
@@ -155,6 +164,8 @@ interface Turn {
   text: string;
   /** The screen at the time; only the latest one is sent in full. */
   screen?: string;
+  /** A screenshot with that screen; only the latest one is sent. */
+  image?: ContentPart;
 }
 
 class Stopped extends Error {
@@ -179,6 +190,13 @@ interface Running {
   personWords: string[];
   /** The app to look at, until an action opens or switches apps. */
   appPin: string | null;
+  /** The screenshot the model is looking at this turn, for its click points. */
+  frame: FrameGeometry | null;
+  /** How the model gives points in that frame. */
+  points: ModelCoordinateSpace;
+  /** Null until asked; false after a capture failed, for the rest of the task. */
+  canCapture: boolean | null;
+  frames: number;
   paused: boolean;
   resume: (() => void) | null;
   stopReason: StopReason | null;
@@ -329,6 +347,10 @@ export class Engine {
       steering: [],
       personWords: o.source === 'person' ? [request] : [],
       appPin: o.appId ?? null,
+      frame: null,
+      points: 'frame-pixels',
+      canCapture: null,
+      frames: 0,
       paused: false,
       resume: null,
       stopReason: null,
@@ -388,12 +410,14 @@ export class Engine {
       this.setState(r.task, 'looking');
       const snap = await this.observe(r);
       let changedSinceLook = false;
-      const screen = this.screenFor(snap, r.o);
+      const frame = await this.frameFor(r, snap);
+      r.frame = frame?.geometry ?? null;
+      const screen = frame ? `${this.screenFor(snap, r.o)}\n${frameNote(frame.geometry, r.points)}` : this.screenFor(snap, r.o);
 
       // 2. Ask the model.
       this.setState(r.task, 'thinking');
       const feedback = notes.length ? `${notes.join('\n')}\n\n` : '';
-      history.push({ role: 'user', text: feedback.trim() || 'Here is the screen now.', screen });
+      history.push({ role: 'user', text: feedback.trim() || 'Here is the screen now.', screen, ...(frame ? { image: frame.part } : {}) });
       notes = [];
       const req = this.buildRequest(history, r.o);
       const gen = ++this.generation;
@@ -492,12 +516,12 @@ export class Engine {
           if (r.steps >= r.o.maxSteps) break;
         }
       } finally {
-        turnAc.abort();
         r.turnAc = null;
-        await it.return?.(undefined)?.catch?.(() => undefined);
+        await this.drainTail(r, it, turnAc);
       }
 
-      if (endTurn) return endTurn;
+      // The result was written before the rest of the reply was read; the cost belongs in it.
+      if (endTurn) return { ...endTurn, usage: { ...r.usage } };
       this.checkStopped(r);
       if (r.o.mode === 'preview' && taken.length) {
         return this.result(r, 'previewed', `Showed ${taken.filter(changesSomething).length} planned steps without acting.`);
@@ -527,6 +551,11 @@ export class Engine {
     | { kind: 'stale' }
     | { kind: 'stop'; result: TaskResult }
   > {
+    // A point the model read off the screenshot is in its pixels; the rest of Bungee works in desktop points.
+    if (a.do === 'click' && 'x' in a && r.frame) {
+      const p = modelToDesktop({ x: a.x, y: a.y }, r.frame, r.points);
+      a = { ...a, x: Math.round(p.x), y: Math.round(p.y) };
+    }
     const described = describeAction(a);
     const res = resolveTarget(a, snap);
     if (!res.ok) {
@@ -794,7 +823,7 @@ export class Engine {
   }
 
   private result(r: Running, status: TaskStatus, summary: string): TaskResult {
-    return { task: r.task, status, summary, steps: r.steps, turns: r.turns, usage: { ...r.usage }, elapsedMs: this.now() - r.started, ...(r.stopReason ? { stoppedBy: r.stopReason } : {}) };
+    return { task: r.task, status, summary, steps: r.steps, turns: r.turns, frames: r.frames, usage: { ...r.usage }, elapsedMs: this.now() - r.started, ...(r.stopReason ? { stoppedBy: r.stopReason } : {}) };
   }
 
   private stoppedResult(r: Running): TaskResult {
@@ -816,13 +845,40 @@ export class Engine {
     return snap;
   }
 
-  private screenFor(snap: Snapshot, o: TaskOptions): string {
+  /** Bungee's own app, an excluded app, or a private window: nothing from inside it leaves. */
+  private hidden(snap: Snapshot, o: TaskOptions): 'app' | 'private' | null {
     const app = snap.app;
-    if (app && (app.isOwn || appMatches(app, DEFAULT_EXCLUDED_APPS) || appMatches(app, o.extraExcludedApps))) {
-      return screenBlock(`App: ${app.name}\n(Bungee does not look inside this app. Switch to another app to continue.)`);
-    }
-    if (snap.window?.isPrivate) return screenBlock(`App: ${app?.name ?? 'unknown'}\n(This is a private window. Bungee does not look inside it.)`);
+    if (app && (app.isOwn || appMatches(app, DEFAULT_EXCLUDED_APPS) || appMatches(app, o.extraExcludedApps))) return 'app';
+    if (snap.window?.isPrivate) return 'private';
+    return null;
+  }
+
+  private screenFor(snap: Snapshot, o: TaskOptions): string {
+    const hidden = this.hidden(snap, o);
+    if (hidden === 'app') return screenBlock(`App: ${snap.app?.name ?? 'unknown'}\n(Bungee does not look inside this app. Switch to another app to continue.)`);
+    if (hidden === 'private') return screenBlock(`App: ${snap.app?.name ?? 'unknown'}\n(This is a private window. Bungee does not look inside it.)`);
     return screenBlock(describeScreen(snap, o.screen));
+  }
+
+  /** A screenshot of the window, when the model can see and the element list is too thin (see sight.ts). */
+  private async frameFor(r: Running, snap: Snapshot): Promise<{ part: ContentPart; geometry: FrameGeometry } | null> {
+    const model = this.d.model.describe();
+    if (r.o.sight.policy === 'never' || !model.receives.screenshots) return null;
+    r.points = model.points ?? 'frame-pixels';
+    if (r.canCapture === null) r.canCapture = await this.d.driver.capabilities().then((c) => c.screenshots, () => false);
+    const decision = decideFrame({ snap, options: r.o.sight, modelSees: true, canCapture: r.canCapture, hidden: this.hidden(snap, r.o) !== null });
+    if (!decision.send || !snap.window) return null;
+    let f;
+    try {
+      f = await this.d.driver.screenshot({ window: snap.window.id, maxEdge: r.o.sight.maxEdge });
+    } catch {
+      // Carry on with the element list; do not try again in this task.
+      r.canCapture = false;
+      return null;
+    }
+    this.checkStopped(r);
+    r.frames += 1;
+    return { part: { type: 'image', png: f.png, width: f.width, height: f.height }, geometry: { region: f.region, width: f.width, height: f.height } };
   }
 
   private buildRequest(history: Turn[], o: TaskOptions): TurnRequest {
@@ -833,10 +889,12 @@ export class Engine {
     const messages: ChatMessage[] = [];
     turns.forEach((t, i) => {
       const text = t.screen ? (i === lastScreen ? `${t.text}\n\n${t.screen}` : `${t.text}\n\n(Earlier screen not repeated.)`) : t.text;
+      // Only the latest screenshot is sent; earlier ones are dropped with their screens.
+      const parts: ContentPart[] = [{ type: 'text', text }, ...(i === lastScreen && t.image ? [t.image] : [])];
       const prev = messages.at(-1);
       // Some servers require alternating roles: merge neighbours with the same role.
-      if (prev && prev.role === t.role) prev.content.push({ type: 'text', text });
-      else messages.push({ role: t.role, content: [{ type: 'text', text }] });
+      if (prev && prev.role === t.role) prev.content.push(...parts);
+      else messages.push({ role: t.role, content: parts });
     });
     return { system: INSTRUCTIONS, messages, schema: REPLY_SCHEMA, maxOutputTokens: o.maxOutputTokens, temperature: 0, thinking: 'off' };
   }
@@ -860,6 +918,30 @@ export class Engine {
         this.emit({ type: 'note', task: r.task, text: `${err.message} Trying again in ${Math.round(wait / 1000)} s.` });
         await this.sleep(wait, signal);
       }
+    }
+  }
+
+  /**
+   * Reads what is left of a reply after Bungee has what it needs, for the token count and
+   * price, which arrive last. The reply gets a moment to finish its last few words; a stop
+   * or a change of course ends it at once. Either way it ends here.
+   */
+  private async drainTail(r: Running, it: AsyncIterator<TurnEvent>, turnAc: AbortController): Promise<void> {
+    const now = r.ac.signal.aborted || turnAc.signal.aborted;
+    const timer = setTimeout(() => turnAc.abort(), now ? 0 : TAIL_GRACE_MS);
+    if (now) turnAc.abort();
+    try {
+      for (;;) {
+        const next = await it.next();
+        if (next.done) break;
+        if (next.value.type === 'usage') this.addUsage(r, next.value.usage);
+      }
+    } catch {
+      // The turn is over; a failure while finishing it changes nothing.
+    } finally {
+      clearTimeout(timer);
+      turnAc.abort();
+      await it.return?.(undefined)?.catch?.(() => undefined);
     }
   }
 

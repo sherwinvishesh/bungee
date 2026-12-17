@@ -24,7 +24,7 @@ import { KINDS, cleanUrl, kindInfo, type KeyStatus, type ModelKind, type ModelSt
 import { KeyStore, NoSecretStore } from './keys';
 import { EngineHost } from './engine-host';
 import { appName, asset, dataDir, helperPath, playgroundDataDir } from './paths';
-import { prettyShortcut, SettingsStore } from './settings';
+import { prettyShortcut, SettingsStore, type Settings } from './settings';
 import * as check from './validate';
 import { registerScheme } from './pages';
 import { ApprovalWindow, Bar, hardenSessions, Overlays, SettingsWindow } from './windows';
@@ -311,6 +311,7 @@ async function submit(text: string, from: From, o: { preview?: boolean; app?: st
     source: from === 'bar' ? 'person' : 'agent',
     mode: o.preview ? 'preview' : s.mode,
     level: s.level,
+    screenshots: s.screenshots,
     ...(o.app ? { app: o.app } : {}),
   };
   const out = await engine.call<SubmitOutcome>('submit', { text, options }, TASK_CALL_MS);
@@ -433,16 +434,27 @@ function secretStoreLikely(): boolean {
   }
 }
 
+/**
+ * The model in use, with what actually leaves: screenshots go only to a model that can
+ * see, with Screen Recording on, and while the person has not turned them off.
+ */
+function whatLeaves(s: Settings): ModelStatus {
+  const m = modelStatus ?? { label: s.model.model, where: 'none', endpoint: '', receives: { text: false, screenshots: false, audio: false }, problem: 'Bungee’s engine is starting.' };
+  const shots = m.receives.screenshots && s.screenshots !== 'never' && view.permissions?.screenRecording === 'granted';
+  return { ...m, receives: { ...m.receives, screenshots: shots } };
+}
+
 function settingsView(): SettingsView {
   const s = settings.get();
   const keyStates = Object.fromEntries(KINDS.map((k) => [k.kind, keys.status(k.kind)])) as Record<ModelKind, KeyStatus>;
   return {
     choice: s.model,
-    model: modelStatus ?? { label: s.model.model, where: 'none', endpoint: '', receives: { text: false, screenshots: false, audio: false }, problem: 'Bungee’s engine is starting.' },
+    model: whatLeaves(s),
     keys: keyStates,
     secureStorage: secretStoreLikely(),
     mode: s.mode,
     level: s.level,
+    screenshots: s.screenshots,
     shortcut: prettyShortcut(s.shortcut),
     permissions: view.permissions,
     version: app.getVersion(),
@@ -514,7 +526,13 @@ function registerSettingsIpc(): void {
     pushSettings();
     return settingsView();
   });
-  ipcMain.handle(SETTINGS.test, (e) => (own(e) ? engine.call<ProbeView>('probe-model', {}, 70_000) : refuse()));
+  ipcMain.handle(SETTINGS.test, async (e) => {
+    if (!own(e)) return refuse();
+    const r = await engine.call<ProbeView>('probe-model', {}, 70_000);
+    // The test learns whether the model can see, which changes what may leave.
+    await refreshModelStatus();
+    return r;
+  });
   ipcMain.handle(SETTINGS.localModels, (e, raw: unknown) => {
     if (!own(e)) return refuse();
     const given = (raw as { baseUrl?: unknown } | null)?.baseUrl;
@@ -526,11 +544,13 @@ function registerSettingsIpc(): void {
     if (!own(e)) return refuse();
     const m = check.mode(raw);
     const l = check.level(raw);
+    const shots = check.screenshots(raw);
     if (m) {
       settings.update({ mode: m });
       setView({ mode: m });
     }
     if (l) settings.update({ level: l });
+    if (shots) settings.update({ screenshots: shots });
     return settingsView();
   });
   ipcMain.on(SETTINGS.openPermission, (e, raw: unknown) => {

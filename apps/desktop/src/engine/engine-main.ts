@@ -5,6 +5,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
+  DEFAULT_SIGHT,
   describeScreen,
   Engine,
   FileJournalStore,
@@ -60,14 +61,26 @@ class NoModel implements ModelProvider {
  */
 class CurrentModel implements ModelProvider {
   inner: ModelProvider & { close?(): Promise<void> } = new NoModel('No model is set up yet. Choose one in Settings.');
+  /**
+   * Whether this model accepts pictures. Null until known: nothing is sent while unsure.
+   * The big vendors' current models do; Ollama says per model; any other server must
+   * pass the probe's picture test first.
+   */
+  private vision: boolean | null = null;
+  /** Settles once the lookup above has finished, so a status read after a change is accurate. */
+  learning: Promise<void> = Promise.resolve();
   get id(): string {
     return this.inner.id;
   }
   describe(): ProviderInfo {
-    return this.inner.describe();
+    const i = this.inner.describe();
+    return { ...i, receives: { ...i.receives, screenshots: i.receives.screenshots && this.vision === true } };
   }
-  probe(signal: AbortSignal) {
-    return this.inner.probe(signal);
+  async probe(signal: AbortSignal) {
+    const inner = this.inner;
+    const c = await inner.probe(signal);
+    if (inner === this.inner && typeof c.vision === 'boolean') this.vision = c.vision;
+    return c;
   }
   stream(req: Parameters<ModelProvider['stream']>[0], signal: AbortSignal) {
     return this.inner.stream(req, signal);
@@ -85,14 +98,26 @@ class CurrentModel implements ModelProvider {
       this.inner = new NoModel((e as Error).message);
     }
     void old.close?.().catch(() => undefined);
+    this.vision = m.choice.kind === 'openai' || m.choice.kind === 'anthropic' || m.choice.kind === 'gemini' ? true : null;
+    const inner = this.inner;
+    // Ollama lists what each downloaded model can do; a model that is not downloaded stays unknown.
+    this.learning =
+      inner instanceof OllamaProvider
+        ? inner
+            .details(AbortSignal.timeout(3000))
+            .then((d) => {
+              if (inner === this.inner) this.vision = d.capabilities.includes('vision');
+            })
+            .catch(() => undefined)
+        : Promise.resolve();
   }
 
   status(): ModelStatus {
     const i = this.inner.describe();
     if (this.inner instanceof NoModel) return { label: 'No model', where: 'none', endpoint: '', receives: i.receives, problem: this.inner.problem };
-    // What this build actually sends: the engine describes the screen as text and attaches no
-    // screenshots yet, whatever the model could accept.
-    return { label: `${i.model} · ${i.label}`, where: i.where, endpoint: i.endpoint, receives: { text: true, screenshots: false, audio: false }, problem: null };
+    // Screenshots: only when this model can see. The main process also checks the person's
+    // setting and Screen Recording before it says a picture may leave.
+    return { label: `${i.model} · ${i.label}`, where: i.where, endpoint: i.endpoint, receives: { text: true, screenshots: this.describe().receives.screenshots, audio: false }, problem: null };
   }
 }
 
@@ -165,6 +190,7 @@ function taskOptions(o: SubmitOptions): Partial<TaskOptions> & { homeDir: string
     homeDir: config?.homeDir ?? homedir(),
     ...(o.mode ? { mode: o.mode } : {}),
     ...(o.level ? { level: o.level } : {}),
+    ...(o.screenshots ? { sight: { ...DEFAULT_SIGHT, policy: o.screenshots } } : {}),
     ...(o.app ? { appId: o.app } : {}),
   };
 }
@@ -260,8 +286,10 @@ async function call(m: string, p: Record<string, unknown>): Promise<unknown> {
     case 'set-model':
       if (engine.busy) throw new Error('Stop the current task before changing the model.');
       model.use(p as unknown as EngineModel);
+      await model.learning;
       return model.status();
     case 'model-status':
+      await model.learning;
       return model.status();
     case 'probe-model':
       return probe();

@@ -3,7 +3,7 @@
 // server, vLLM, MLX servers and Ollama's compatible endpoint.
 
 import OpenAI from 'openai';
-import { ProviderError, type ChatMessage, type ProviderInfo, type StructuredOutput, type TurnEvent, type TurnRequest } from '@bungee/core';
+import { pointSpaceFor, ProviderError, type ChatMessage, type ProviderInfo, type StructuredOutput, type TurnEvent, type TurnRequest } from '@bungee/core';
 import { HttpProvider, type CommonOptions } from './shared/base';
 import { costOf, priceOf } from './shared/pricing';
 import { base64 } from './shared/png';
@@ -162,7 +162,7 @@ export class CompatibleProvider extends HttpProvider {
   }
 
   describe(): ProviderInfo {
-    return { id: this.id, label: this.label, model: this.model, where: this.where, endpoint: this.endpoint, receives: { text: true, screenshots: true, audio: false } };
+    return { id: this.id, label: this.label, model: this.model, where: this.where, endpoint: this.endpoint, receives: { text: true, screenshots: true, audio: false }, points: pointSpaceFor(this.model) };
   }
 
   private messages(req: TurnRequest) {

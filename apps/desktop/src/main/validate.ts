@@ -3,7 +3,7 @@
 
 import type { ApprovalLevel } from '@bungee/core';
 import { LIMITS, type ModeName } from '../shared/ipc';
-import { cleanKey, KINDS, parseChoice, type ModelChoice, type ModelKind } from '../shared/models';
+import { cleanKey, KINDS, parseChoice, type ModelChoice, type ModelKind, type ScreenshotSetting } from '../shared/models';
 
 export type Check<T> = (v: unknown) => T | null;
 
@@ -62,6 +62,12 @@ export const level: Check<ApprovalLevel> = (v) => {
   if (typeof v !== 'object' || v === null) return null;
   const l = (v as { level?: unknown }).level;
   return l === 'every-step' || l === 'smart' || l === 'free-run' ? l : null;
+};
+
+export const screenshots: Check<ScreenshotSetting> = (v) => {
+  if (typeof v !== 'object' || v === null) return null;
+  const s = (v as { screenshots?: unknown }).screenshots;
+  return s === 'when-needed' || s === 'never' ? s : null;
 };
 
 export const kind: Check<ModelKind> = (v) => {

@@ -4,7 +4,7 @@
 // server actually read.
 
 import { Ollama, type ChatResponse, type Message } from 'ollama/browser';
-import { ProviderError, type ChatMessage, type ProviderInfo, type TurnEvent, type TurnRequest, type Usage } from '@bungee/core';
+import { pointSpaceFor, ProviderError, type ChatMessage, type ProviderInfo, type TurnEvent, type TurnRequest, type Usage } from '@bungee/core';
 import { HttpProvider, type CommonOptions } from './shared/base';
 import { classify, openWire, withRetries, type Wire } from './shared/http';
 import { base64 } from './shared/png';
@@ -68,6 +68,7 @@ export class OllamaProvider extends HttpProvider {
       where: this.where,
       endpoint: this.endpoint,
       receives: { text: true, screenshots: true, audio: false },
+      points: pointSpaceFor(this.model),
     };
   }
 

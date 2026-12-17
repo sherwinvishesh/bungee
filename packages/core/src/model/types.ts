@@ -1,6 +1,7 @@
 // The contract every model adapter implements. Adapters live in
 // @bungee/providers; the engine only ever sees this interface.
 
+import type { ModelCoordinateSpace } from '@bungee/driver';
 import type { ModelAction } from '../actions/types';
 
 /** Who receives what, for the "what leaves this computer" table. */
@@ -14,6 +15,17 @@ export interface ProviderInfo {
   /** Host that receives requests, e.g. "127.0.0.1:11434" or "api.openai.com". */
   endpoint: string;
   receives: { text: boolean; screenshots: boolean; audio: boolean };
+  /** How the model gives a point in a screenshot. Pixels when left out. */
+  points?: ModelCoordinateSpace;
+}
+
+/**
+ * How a model is trained to point at things in a picture. Qwen3-VL gives x and y from
+ * 0 to 1000 across the image whatever its size; asked for pixels, it still answers in
+ * that scale (seen here with qwen3-vl:2b-instruct). Others are asked for pixels.
+ */
+export function pointSpaceFor(model: string): ModelCoordinateSpace {
+  return /qwen3[-_.]?vl/i.test(model) ? 'normalized-1000' : 'frame-pixels';
 }
 
 export type StructuredOutput = 'json-schema' | 'json-mode' | 'none' | 'unknown';

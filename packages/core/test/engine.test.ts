@@ -484,6 +484,31 @@ describe('engine: preview, limits and failures', () => {
     expect(res.usage.costUsd).toBeCloseTo(1.2);
   });
 
+  it('counts what a reply cost even when Bungee stops reading it early', async () => {
+    // The price comes at the very end of a reply, after the actions. A finished task, a
+    // batch cut short and a question must all still count it.
+    const r0 = await rig([scenes.signUpApp()], []);
+    const name = r0.ref('Full name');
+    const usage = { inputTokens: 100, outputTokens: 20, costUsd: 0.01 };
+    const r = await rig(
+      [scenes.signUpApp()],
+      [
+        // Terms are always asked about, which ends the batch before the fill after it.
+        { actions: [{ do: 'check', ref: r0.ref('I agree to the practice terms'), on: true }, { do: 'fill', ref: name, text: 'x' }], usage },
+        { actions: [{ do: 'done', summary: 'Done.', evidence: [name] }], usage },
+      ],
+    );
+    const res = await r.engine.run('Agree to the terms.', FAST);
+    expect(r.model.requests).toHaveLength(2);
+    expect(res.usage).toMatchObject({ inputTokens: 200, outputTokens: 40 });
+    expect(res.usage.costUsd).toBeCloseTo(0.02);
+
+    const q = await rig([scenes.signUpApp()], [{ actions: [{ do: 'ask', question: 'Which plan?' }], usage }]);
+    const asked = await q.engine.run('Pick a plan.', FAST);
+    expect(asked.status).toBe('needs-person');
+    expect(asked.usage.costUsd).toBeCloseTo(0.01);
+  });
+
   it('stops at the time limit', async () => {
     const r = await rig([scenes.signUpApp()], [{ hang: true }]);
     const res = await r.engine.run('anything', { ...FAST, maxMs: 40 });

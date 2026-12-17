@@ -48,6 +48,8 @@ export interface FakeNodeSpec {
   /** Accessibility set-value is refused; only typing and the app's undo work. */
   readOnlyToAccessibility?: boolean;
   bounds?: Rect;
+  /** Colour in screenshots (red, green, blue). Defaults to light grey. */
+  paint?: [number, number, number];
   /** Behaviour run when the node is pressed or clicked. */
   onPress?: string;
   /** Behaviour run when the node's value or check state changes. */
@@ -464,7 +466,7 @@ export class FakeDesktop implements DesktopDriver {
           if (!n.bounds || n.hidden || n === win.root) continue;
           const r = { x: (n.bounds.x - region.x) * scale, y: (n.bounds.y - region.y) * scale, width: n.bounds.width * scale, height: n.bounds.height * scale };
           const secure = n.secure || n.role === 'securefield';
-          rects.push({ ...r, rgba: (secure ? [0, 0, 0, 255] : [200, 200, 200, 255]) as [number, number, number, number] });
+          rects.push({ ...r, rgba: (secure ? [0, 0, 0, 255] : [...(n.paint ?? [200, 200, 200]), 255]) as [number, number, number, number] });
           if (secure) masked.push({ ...n.bounds });
         }
       }
