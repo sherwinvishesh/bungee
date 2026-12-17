@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { pageUrl, resolvePagePath } from '../src/main/page-path';
-import { DEFAULTS, parseSettings, prettyShortcut, SettingsStore } from '../src/main/settings';
+import { DEFAULTS, folderProblem, parseSettings, prettyShortcut, SettingsStore } from '../src/main/settings';
 import * as check from '../src/main/validate';
 import { checkLog, GRID_NAMES, SCENES } from '../src/shared/playground';
 
@@ -18,6 +18,28 @@ describe('settings', () => {
     expect(parseSettings(null)).toEqual(DEFAULTS);
     expect(parseSettings({ mode: 'drive', level: 'reckless', shortcut: '' })).toEqual({ ...DEFAULTS, mode: 'drive' });
     expect(parseSettings({ shortcut: 'x'.repeat(200) }).shortcut).toBe(DEFAULTS.shortcut);
+  });
+
+  it('approves only real folders, never the whole disk or the whole home folder', () => {
+    const home = '/Users/someone';
+    expect(folderProblem('/Users/someone/Projects/sorted', home)).toBeNull();
+    expect(folderProblem('/', home)).toMatch(/whole disk/);
+    expect(folderProblem('/Users/someone', home)).toMatch(/not all of it/);
+    expect(folderProblem('/Users/someone/', home)).toMatch(/not all of it/);
+    expect(folderProblem('/Users/someone/x/..', home)).toMatch(/not all of it/);
+    expect(folderProblem('relative/path', home)).toMatch(/not a folder/);
+    expect(folderProblem('/a\0b', home)).toMatch(/not a folder/);
+    expect(folderProblem(42, home)).toMatch(/not a folder/);
+    expect(folderProblem('', home)).toMatch(/not a folder/);
+  });
+
+  it('keeps only valid folders and storage limits from the settings file', () => {
+    const s = parseSettings({ fileFolders: ['/tmp/a', '/tmp/a/', '/', 'rel', 7, '/tmp/b'], vaultDays: 3, vaultGb: 0.5 });
+    expect(s.fileFolders).toEqual(['/tmp/a', '/tmp/b']);
+    expect(s.vaultDays).toBe(3);
+    expect(s.vaultGb).toBe(0.5);
+    expect(parseSettings({ fileFolders: 'nope', vaultDays: 0, vaultGb: 1e9 })).toMatchObject({ fileFolders: [], vaultDays: 7, vaultGb: 2 });
+    expect(parseSettings({ fileFolders: Array.from({ length: 50 }, (_, i) => `/tmp/f${i}`) }).fileFolders).toHaveLength(20);
   });
 
   it('survives a restart, and a broken file', () => {

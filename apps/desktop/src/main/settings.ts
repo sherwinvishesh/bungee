@@ -3,7 +3,8 @@
 // are encrypted separately (keys.ts).
 
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { isAbsolute, join, resolve } from 'node:path';
 import type { ApprovalLevel } from '@bungee/core';
 import type { ModeName } from '../shared/ipc';
 import { DEFAULT_CHOICE, parseChoice, type ModelChoice, type ScreenshotSetting } from '../shared/models';
@@ -17,6 +18,11 @@ export interface Settings {
   level: ApprovalLevel;
   screenshots: ScreenshotSetting;
   model: ModelChoice;
+  /** Folders the person approved for Bungee's file tools. Empty by default: the tools are off. */
+  fileFolders: string[];
+  /** How long, and how much, snap back keeps of files Bungee replaced. */
+  vaultDays: number;
+  vaultGb: number;
 }
 
 /**
@@ -26,7 +32,23 @@ export interface Settings {
  */
 export const DEFAULT_SHORTCUT = 'CommandOrControl+Shift+Space';
 
-export const DEFAULTS: Settings = { version: SETTINGS_VERSION, shortcut: DEFAULT_SHORTCUT, mode: 'background', level: 'smart', screenshots: 'when-needed', model: DEFAULT_CHOICE };
+export const DEFAULTS: Settings = { version: SETTINGS_VERSION, shortcut: DEFAULT_SHORTCUT, mode: 'background', level: 'smart', screenshots: 'when-needed', model: DEFAULT_CHOICE, fileFolders: [], vaultDays: 7, vaultGb: 2 };
+
+export const MAX_FILE_FOLDERS = 20;
+
+/**
+ * Why a folder can't be approved for the file tools, or null if it can. Never the
+ * whole disk or the whole home folder: the person picks the folders Bungee may touch.
+ */
+export function folderProblem(p: unknown, home = homedir()): string | null {
+  if (typeof p !== 'string' || !p || p.length > 1024 || p.includes('\0') || !isAbsolute(p)) return 'That is not a folder path.';
+  const r = resolve(p);
+  if (r === resolve('/') || /^[A-Za-z]:\\?$/.test(r)) return 'Pick a folder, not the whole disk.';
+  if (r === resolve(home)) return 'Pick a folder inside your home folder, not all of it.';
+  return null;
+}
+
+const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : fallback);
 
 const MODES: readonly ModeName[] = ['preview', 'background', 'drive'];
 const LEVELS: readonly ApprovalLevel[] = ['every-step', 'smart', 'free-run'];
@@ -41,6 +63,9 @@ export function parseSettings(raw: unknown): Settings {
     level: LEVELS.includes(o.level as ApprovalLevel) ? (o.level as ApprovalLevel) : DEFAULTS.level,
     screenshots: o.screenshots === 'never' || o.screenshots === 'when-needed' ? o.screenshots : DEFAULTS.screenshots,
     model: parseChoice(o.model),
+    fileFolders: Array.isArray(o.fileFolders) ? [...new Set(o.fileFolders.filter((f): f is string => folderProblem(f) === null).map((f) => resolve(f)))].slice(0, MAX_FILE_FOLDERS) : [],
+    vaultDays: Math.round(num(o.vaultDays, 1, 90, DEFAULTS.vaultDays)),
+    vaultGb: num(o.vaultGb, 0.1, 100, DEFAULTS.vaultGb),
   };
 }
 

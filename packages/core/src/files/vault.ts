@@ -30,17 +30,22 @@ const ID = /^(\d{13})-([0-9a-f]{16})$/;
 
 export class Vault {
   readonly dir: string;
-  readonly maxAgeMs: number;
-  readonly maxBytes: number;
-  readonly maxFileBytes: number;
+  maxAgeMs = VAULT_DEFAULTS.maxAgeMs;
+  maxBytes = VAULT_DEFAULTS.maxBytes;
+  maxFileBytes = Math.floor(VAULT_DEFAULTS.maxBytes / 4);
   private readonly now: () => number;
 
   constructor(o: VaultOptions) {
     this.dir = o.dir;
+    this.now = o.now ?? Date.now;
+    this.setLimits(o);
+  }
+
+  /** The person can change both limits in Settings; the next trim applies them. */
+  setLimits(o: Pick<VaultOptions, 'maxAgeMs' | 'maxBytes' | 'maxFileBytes'>): void {
     this.maxAgeMs = o.maxAgeMs ?? VAULT_DEFAULTS.maxAgeMs;
     this.maxBytes = o.maxBytes ?? VAULT_DEFAULTS.maxBytes;
     this.maxFileBytes = Math.min(o.maxFileBytes ?? Math.floor(this.maxBytes / 4), this.maxBytes);
-    this.now = o.now ?? Date.now;
   }
 
   /** Room for a file of this size, without trimming copies a recent step may still need. */

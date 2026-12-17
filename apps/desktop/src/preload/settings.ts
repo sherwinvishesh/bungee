@@ -3,7 +3,7 @@
 
 import { contextBridge, ipcRenderer } from 'electron';
 import { SETTINGS } from '../shared/ipc';
-import type { ModelChoice, ProbeView, SettingsView } from '../shared/models';
+import type { FolderAnswer, ModelChoice, ProbeView, SettingsView } from '../shared/models';
 
 contextBridge.exposeInMainWorld('bungee', {
   get: (): Promise<SettingsView> => ipcRenderer.invoke(SETTINGS.get),
@@ -16,6 +16,9 @@ contextBridge.exposeInMainWorld('bungee', {
   setBehaviour: (b: { mode?: string; level?: string; screenshots?: string }): Promise<SettingsView> => ipcRenderer.invoke(SETTINGS.setBehaviour, { mode: b.mode, level: b.level, screenshots: b.screenshots }),
   openPermission: (pane: string) => ipcRenderer.send(SETTINGS.openPermission, { pane: String(pane) }),
   openPlayground: () => ipcRenderer.send(SETTINGS.openPlayground),
+  addFolder: (): Promise<FolderAnswer> => ipcRenderer.invoke(SETTINGS.addFolder),
+  removeFolder: (path: string): Promise<SettingsView> => ipcRenderer.invoke(SETTINGS.removeFolder, { path: String(path) }),
+  setStorage: (s: { days: number; gb: number }): Promise<SettingsView> => ipcRenderer.invoke(SETTINGS.setStorage, { days: Number(s.days), gb: Number(s.gb) }),
   onChanged: (cb: (v: SettingsView) => void) => {
     ipcRenderer.on(SETTINGS.changed, (_e, v: SettingsView) => cb(v));
   },

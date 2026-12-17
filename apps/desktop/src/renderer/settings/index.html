@@ -19,8 +19,9 @@
     <a href="#model" class="rail-link" data-for="model"><span class="idx">01</span>Model</a>
     <a href="#privacy" class="rail-link" data-for="privacy"><span class="idx">02</span>What leaves</a>
     <a href="#behaviour" class="rail-link" data-for="behaviour"><span class="idx">03</span>Behaviour</a>
-    <a href="#access" class="rail-link" data-for="access"><span class="idx">04</span>Permissions</a>
-    <a href="#about" class="rail-link" data-for="about"><span class="idx">05</span>About</a>
+    <a href="#files" class="rail-link" data-for="files"><span class="idx">04</span>Files</a>
+    <a href="#access" class="rail-link" data-for="access"><span class="idx">05</span>Permissions</a>
+    <a href="#about" class="rail-link" data-for="about"><span class="idx">06</span>About</a>
   </nav>
 
   <main id="main" class="main">
@@ -103,8 +104,25 @@
       </div>
     </section>
 
+    <section id="files" class="sec" aria-labelledby="h-files">
+      <h2 id="h-files" class="sec-title"><span class="tag">04</span>Files</h2>
+      <p class="lead">Bungee can list, rename, move, copy and move to the bin, but only inside folders you approve here. Everything it does to files can be snapped back.</p>
+      <p class="help">There is no delete-for-good and no command line, on purpose: items only ever go to the bin, where you can get them back.</p>
+      <p id="files-msg" class="msg" role="status" aria-live="polite"></p>
+      <ul id="folders" class="folder-list" aria-label="Approved folders"></ul>
+      <div class="row-actions"><button id="add-folder" class="btn" type="button">Approve a folder…</button></div>
+      <fieldset class="seg-group storage">
+        <legend class="tag">Snap back storage</legend>
+        <p class="help">When Bungee replaces a file, it keeps a private copy first so snap back can put it back. Copies older or bigger than this are removed.</p>
+        <div class="storage-row">
+          <label for="vault-days">Keep for</label><input id="vault-days" class="input num" type="number" min="1" max="90" step="1"><span>days</span>
+          <label for="vault-gb">Up to</label><input id="vault-gb" class="input num" type="number" min="0.1" max="100" step="0.5"><span>GB</span>
+        </div>
+      </fieldset>
+    </section>
+
     <section id="access" class="sec" aria-labelledby="h-access">
-      <h2 id="h-access" class="sec-title"><span class="tag">04</span>Permissions</h2>
+      <h2 id="h-access" class="sec-title"><span class="tag">05</span>Permissions</h2>
       <p class="lead">The system decides these. Bungee opens the right page; you turn the switch.</p>
       <div class="perm-list">
         <div class="perm"><div><strong>Accessibility</strong><p class="help">Read and use other apps. Bungee can’t act without it.</p></div><span id="perm-ax" class="chip"></span><button id="open-ax" class="btn" type="button">Open</button></div>
@@ -113,7 +131,7 @@
     </section>
 
     <section id="about" class="sec" aria-labelledby="h-about">
-      <h2 id="h-about" class="sec-title"><span class="tag">05</span>About</h2>
+      <h2 id="h-about" class="sec-title"><span class="tag">06</span>About</h2>
       <div class="kv">
         <span class="tag">Version</span><span id="version" class="mono"></span>
         <span class="tag">Data folder</span><span id="data-dir" class="mono path"></span>

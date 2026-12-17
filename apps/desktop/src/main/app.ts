@@ -5,7 +5,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { app, globalShortcut, ipcMain, Menu, nativeImage, powerSaveBlocker, safeStorage, Tray, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import { app, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerSaveBlocker, safeStorage, Tray, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import {
   controlEndpoint,
   ControlServer,
@@ -20,13 +20,13 @@ import {
   type Timeline,
 } from '@bungee/core';
 import type { PermissionState, PermissionStatus } from '@bungee/driver';
-import type { EngineConfig, EngineModel, SnapBackHow, SubmitOptions, SubmitOutcome } from '../shared/engine-protocol';
+import type { EngineConfig, EngineModel, FilesConfig, SnapBackHow, SubmitOptions, SubmitOutcome } from '../shared/engine-protocol';
 import { APPROVE, BAR, SETTINGS, type ApprovalView, type BarView, type PermissionView, type TimelineRow, type TimelineView } from '../shared/ipc';
-import { KINDS, cleanUrl, kindInfo, type KeyStatus, type ModelKind, type ModelStatus, type ProbeView, type SettingsView } from '../shared/models';
+import { KINDS, cleanUrl, kindInfo, type FolderAnswer, type KeyStatus, type ModelKind, type ModelStatus, type ProbeView, type SettingsView } from '../shared/models';
 import { KeyStore, NoSecretStore } from './keys';
 import { EngineHost } from './engine-host';
 import { appName, asset, dataDir, helperPath, playgroundDataDir } from './paths';
-import { prettyShortcut, SettingsStore, type Settings } from './settings';
+import { folderProblem, MAX_FILE_FOLDERS, prettyShortcut, SettingsStore, type Settings } from './settings';
 import * as check from './validate';
 import { pictureView } from './picture';
 import { registerScheme } from './pages';
@@ -172,7 +172,18 @@ function engineConfig(): EngineConfig {
     os: process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'win' : 'linux',
     homeDir: homedir(),
     model: engineModel(),
+    files: filesConfig(),
   };
+}
+
+function filesConfig(): FilesConfig {
+  const s = settings.get();
+  return { folders: s.fileFolders, vaultDays: s.vaultDays, vaultGb: s.vaultGb };
+}
+
+/** Tells a running engine about a change to approved folders or storage. A new engine reads it at start. */
+async function applyFiles(): Promise<void> {
+  await engine.call('set-files', { ...filesConfig() }, 5000).catch(() => undefined);
 }
 
 function engineModel(): EngineModel {
@@ -553,6 +564,10 @@ function settingsView(): SettingsView {
     permissions: view.permissions,
     version: app.getVersion(),
     dataDir: dataDir(),
+    fileFolders: s.fileFolders,
+    binAvailable: process.platform === 'darwin' || process.platform === 'linux',
+    vaultDays: s.vaultDays,
+    vaultGb: s.vaultGb,
   };
 }
 
@@ -653,6 +668,35 @@ function registerSettingsIpc(): void {
   });
   ipcMain.on(SETTINGS.openPlayground, (e) => {
     if (own(e)) launchPlayground();
+  });
+  // Only a folder the person picks in the system's own folder picker is approved.
+  ipcMain.handle(SETTINGS.addFolder, async (e): Promise<FolderAnswer> => {
+    if (!own(e) || !settingsWin) return refuse();
+    const have = settings.get().fileFolders;
+    if (have.length >= MAX_FILE_FOLDERS) return { ok: false, message: `Up to ${MAX_FILE_FOLDERS} folders. Remove one first.`, view: settingsView() };
+    const r = await dialog.showOpenDialog(settingsWin.win, { title: 'Choose a folder Bungee may organise', buttonLabel: 'Approve folder', properties: ['openDirectory', 'createDirectory'] });
+    const picked = r.canceled ? null : r.filePaths[0];
+    if (!picked) return { ok: false, view: settingsView() };
+    const problem = folderProblem(picked);
+    if (problem) return { ok: false, message: problem, view: settingsView() };
+    if (have.includes(picked)) return { ok: true, view: settingsView() };
+    settings.update({ fileFolders: [...have, picked] });
+    await applyFiles();
+    return { ok: true, view: settingsView() };
+  });
+  ipcMain.handle(SETTINGS.removeFolder, async (e, raw: unknown) => {
+    const path = (raw as { path?: unknown } | null)?.path;
+    if (!own(e) || typeof path !== 'string') return refuse();
+    settings.update({ fileFolders: settings.get().fileFolders.filter((f) => f !== path) });
+    await applyFiles();
+    return settingsView();
+  });
+  ipcMain.handle(SETTINGS.setStorage, async (e, raw: unknown) => {
+    const o = (raw ?? {}) as { days?: unknown; gb?: unknown };
+    if (!own(e)) return refuse();
+    settings.update({ ...(typeof o.days === 'number' ? { vaultDays: o.days } : {}), ...(typeof o.gb === 'number' ? { vaultGb: o.gb } : {}) });
+    await applyFiles();
+    return settingsView();
   });
 }
 

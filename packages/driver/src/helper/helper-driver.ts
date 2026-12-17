@@ -321,6 +321,17 @@ export class HelperDriver implements DesktopDriver {
     };
   }
 
+  /** Moves an item to the system bin (macOS) and says where it went. Only Bungee's file tools call this. */
+  async trash(path: string): Promise<{ binPath: string | null }> {
+    const r = await this.call<{ binPath: string | null }>('trash', { path }, 30_000);
+    return { binPath: typeof r?.binPath === 'string' ? r.binPath : null };
+  }
+
+  /** Takes an item out of the bin, never over something already there. */
+  async untrash(from: string, to: string): Promise<void> {
+    await this.call('untrash', { from, to }, 30_000);
+  }
+
   async releaseAll(): Promise<void> {
     if (!this.alive) return;
     await this.call('releaseAll', {}, 1500).catch(() => undefined);

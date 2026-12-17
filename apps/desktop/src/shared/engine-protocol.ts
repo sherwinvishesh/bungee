@@ -15,6 +15,14 @@ export interface EngineConfig {
   os: 'mac' | 'win' | 'linux';
   homeDir: string;
   model: EngineModel;
+  files: FilesConfig;
+}
+
+/** Bungee's file tools: the folders the person approved, and how much snap back keeps of replaced files. */
+export interface FilesConfig {
+  folders: string[];
+  vaultDays: number;
+  vaultGb: number;
 }
 
 /** The model to use. The key travels only over this private pipe and is never logged. */
@@ -50,7 +58,7 @@ export type ToEngine =
 /** Snap back the last task, its last step ("undo that"), or back to just after a step. */
 export type SnapBackHow = { how: 'task' } | { how: 'step' } | { how: 'to'; step: number };
 
-export type EngineMethod = 'submit' | 'snap-back' | 'timeline' | 'stop' | 'steer' | 'status' | 'permissions' | 'request-permission' | 'open-settings' | 'set-own-pids' | 'look' | 'read-field' | 'helper-call' | 'set-model' | 'model-status' | 'probe-model' | 'local-models';
+export type EngineMethod = 'submit' | 'snap-back' | 'timeline' | 'stop' | 'steer' | 'status' | 'permissions' | 'request-permission' | 'open-settings' | 'set-own-pids' | 'look' | 'read-field' | 'set-files' | 'set-model' | 'model-status' | 'probe-model' | 'local-models';
 
 export type FromEngine =
   | { t: 'ready'; helper: { version: number; pid: number; permissions: PermissionStatus } | null; problem?: string }

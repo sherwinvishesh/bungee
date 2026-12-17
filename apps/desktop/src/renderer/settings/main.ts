@@ -1,7 +1,7 @@
 // Settings: choose the model, keep its key, see what leaves this computer, and set how Bungee acts.
 // A key typed here goes to the main process once and is never shown again, only its state.
 
-import { kindInfo, type KindInfo, type ModelChoice, type ModelKind, type ProbeView, type SettingsView } from '../../shared/models';
+import { kindInfo, type FolderAnswer, type KindInfo, type ModelChoice, type ModelKind, type ProbeView, type SettingsView } from '../../shared/models';
 
 interface Bridge {
   get(): Promise<SettingsView>;
@@ -13,6 +13,9 @@ interface Bridge {
   setBehaviour(b: { mode?: string; level?: string; screenshots?: string }): Promise<SettingsView>;
   openPermission(pane: 'accessibility' | 'screenRecording'): void;
   openPlayground(): void;
+  addFolder(): Promise<FolderAnswer>;
+  removeFolder(path: string): Promise<SettingsView>;
+  setStorage(s: { days: number; gb: number }): Promise<SettingsView>;
   onChanged(cb: (v: SettingsView) => void): void;
 }
 
@@ -407,6 +410,65 @@ $('open-sr').addEventListener('click', () => bungee.openPermission('screenRecord
 $('playground').addEventListener('click', () => bungee.openPlayground());
 
 // ---------------------------------------------------------------------------
+// Files: the folders the file tools may touch, and how much snap back keeps.
+
+const filesMsg = $('files-msg');
+const vaultDays = $<HTMLInputElement>('vault-days');
+const vaultGb = $<HTMLInputElement>('vault-gb');
+
+function renderFiles(v: SettingsView): void {
+  const list = $('folders');
+  list.replaceChildren(
+    ...v.fileFolders.map((f) => {
+      const li = el('li');
+      const name = el('span', 'mono path', f);
+      const rm = el('button', 'btn', 'Remove');
+      rm.type = 'button';
+      rm.setAttribute('aria-label', `Remove ${f}`);
+      rm.addEventListener('click', async () => {
+        render(await bungee.removeFolder(f));
+        filesMsg.textContent = '';
+        $('add-folder').focus();
+      });
+      li.append(name, rm);
+      return li;
+    }),
+  );
+  const none = 'No folders yet, so the file tools are off.';
+  if (!v.fileFolders.length && !filesMsg.textContent) {
+    filesMsg.className = 'msg';
+    filesMsg.textContent = none;
+  } else if (v.fileFolders.length && filesMsg.textContent === none) filesMsg.textContent = '';
+  if (!v.binAvailable) {
+    filesMsg.className = 'msg warn';
+    filesMsg.textContent = 'Moving to the bin is not available on this system yet. Listing, renaming, moving and copying still work.';
+  }
+  if (document.activeElement !== vaultDays) vaultDays.value = String(v.vaultDays);
+  if (document.activeElement !== vaultGb) vaultGb.value = String(v.vaultGb);
+}
+
+$('add-folder').addEventListener('click', async () => {
+  const r = await bungee.addFolder();
+  filesMsg.className = `msg ${r.message ? 'bad' : ''}`;
+  filesMsg.textContent = r.message ?? '';
+  render(r.view);
+});
+
+async function saveStorage(): Promise<void> {
+  const days = Number(vaultDays.value);
+  const gb = Number(vaultGb.value);
+  if (!Number.isFinite(days) || days < 1 || days > 90 || !Number.isFinite(gb) || gb < 0.1 || gb > 100) {
+    filesMsg.className = 'msg bad';
+    filesMsg.textContent = 'Keep copies for 1 to 90 days, using 0.1 to 100 GB.';
+    return;
+  }
+  filesMsg.textContent = '';
+  render(await bungee.setStorage({ days: Math.round(days), gb }));
+}
+vaultDays.addEventListener('change', () => void saveStorage());
+vaultGb.addEventListener('change', () => void saveStorage());
+
+// ---------------------------------------------------------------------------
 
 function render(v: SettingsView): void {
   const first = view === null;
@@ -427,6 +489,7 @@ function render(v: SettingsView): void {
   $('shortcut').textContent = v.shortcut;
   permChip('perm-ax', v.permissions?.accessibility);
   permChip('perm-sr', v.permissions?.screenRecording);
+  renderFiles(v);
   $('version').textContent = v.version;
   $('data-dir').textContent = v.dataDir;
 }

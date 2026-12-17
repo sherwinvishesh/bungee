@@ -63,6 +63,8 @@ let handlers: [String: Handler] = [
 /// Answered at once, even while a slow request is running.
 let urgentHandlers: [String: Handler] = [
     "ping": { _ in true },
+    "trash": { p in try trash(p) },
+    "untrash": { p in try untrash(p) },
     "releaseAll": { _ in releaseAll(); return true },
     "listen": { p in
         if p.flag("on") == true { return startListening() }

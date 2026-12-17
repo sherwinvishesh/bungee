@@ -171,4 +171,16 @@ export interface SettingsView {
   permissions: { accessibility: string; screenRecording: string } | null;
   version: string;
   dataDir: string;
+  /** Folders approved for the file tools. */
+  fileFolders: string[];
+  /** Whether moving to the bin works on this system. */
+  binAvailable: boolean;
+  vaultDays: number;
+  vaultGb: number;
+}
+
+export interface FolderAnswer {
+  ok: boolean;
+  message?: string;
+  view: SettingsView;
 }

@@ -9,6 +9,10 @@ import {
   describeScreen,
   Engine,
   FileJournalStore,
+  FileTools,
+  FreedesktopBin,
+  Vault,
+  type Bin,
   installNetworkGuard,
   Journal,
   matchInstant,
@@ -23,7 +27,7 @@ import {
 } from '@bungee/core';
 import { DriverError, HelperDriver, type Target } from '@bungee/driver';
 import { createProvider, OllamaProvider, type ProviderConfig } from '@bungee/providers';
-import type { EngineConfig, EngineModel, FromEngine, SnapBackHow, SubmitOptions, SubmitOutcome, ToEngine } from '../shared/engine-protocol';
+import type { EngineConfig, EngineModel, FilesConfig, FromEngine, SnapBackHow, SubmitOptions, SubmitOutcome, ToEngine } from '../shared/engine-protocol';
 import type { ModelStatus, ProbeView } from '../shared/models';
 
 interface ParentPort {
@@ -160,6 +164,33 @@ const networkGuard = process.env.BUNGEE_TEST_NETWORK_GUARD === '1' ? installNetw
 let config: EngineConfig | null = null;
 let driver: HelperDriver | null = null;
 let engine: Engine | null = null;
+let vault: Vault | null = null;
+let fileFolders: string[] = [];
+
+/** The macOS bin, through the helper, which learns where each item went. */
+class HelperBin implements Bin {
+  constructor(private readonly d: HelperDriver) {}
+  put(path: string) {
+    return this.d.trash(path);
+  }
+  restore(binPath: string, to: string) {
+    return this.d.untrash(binPath, to);
+  }
+}
+
+/** The system bin, where Bungee knows how to take things out again. None yet on Windows. */
+function systemBin(d: HelperDriver): Bin | null {
+  if (process.platform === 'darwin') return new HelperBin(d);
+  if (process.platform === 'linux') return new FreedesktopBin(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'));
+  return null;
+}
+
+function useFiles(f: FilesConfig): void {
+  fileFolders = f.folders.slice(0, 20);
+  vault?.setLimits({ maxAgeMs: f.vaultDays * 24 * 3600_000, maxBytes: Math.round(f.vaultGb * 1024 ** 3) });
+  // Copies past the new limits go now, not at the next replace.
+  void vault?.trim().catch(() => undefined);
+}
 const approver = new WindowApprover();
 const model = new CurrentModel();
 
@@ -181,7 +212,10 @@ async function start(c: EngineConfig): Promise<void> {
       .finally(() => setTimeout(() => process.exit(3), 50));
   });
   const journal = new Journal(new FileJournalStore(join(c.dataDir, 'journal', 'journal.jsonl')));
-  engine = new Engine({ driver: d, model, journal, approver, os: c.os, onEvent });
+  vault = new Vault({ dir: join(c.dataDir, 'vault') });
+  useFiles(c.files);
+  const files = new FileTools({ bin: systemBin(d), vault, home: c.homeDir });
+  engine = new Engine({ driver: d, model, journal, approver, os: c.os, onEvent, files });
   try {
     const hello = await d.start();
     send({ t: 'ready', helper: { version: hello.version, pid: hello.pid, permissions: hello.permissions } });
@@ -198,6 +232,7 @@ function taskOptions(o: SubmitOptions): Partial<TaskOptions> & { homeDir: string
     ...(o.level ? { level: o.level } : {}),
     ...(o.screenshots ? { sight: { ...DEFAULT_SIGHT, policy: o.screenshots } } : {}),
     ...(o.app ? { appId: o.app } : {}),
+    fileFolders,
   };
 }
 
@@ -309,6 +344,9 @@ async function call(m: string, p: Record<string, unknown>): Promise<unknown> {
       return look(p);
     case 'read-field':
       return driver.readState(p.target as Target);
+    case 'set-files':
+      useFiles(p as unknown as FilesConfig);
+      return true;
     case 'set-model':
       if (engine.busy) throw new Error('Stop the current task before changing the model.');
       model.use(p as unknown as EngineModel);

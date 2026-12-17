@@ -123,6 +123,10 @@ export const SETTINGS = {
   setBehaviour: 'settings:set-behaviour',
   openPermission: 'settings:open-permission',
   openPlayground: 'settings:open-playground',
+  /** Opens the system folder picker; only a folder the person picks there is approved. */
+  addFolder: 'settings:add-folder',
+  removeFolder: 'settings:remove-folder',
+  setStorage: 'settings:set-storage',
   /** Main to window: the settings changed somewhere else. */
   changed: 'settings:changed',
 } as const;
