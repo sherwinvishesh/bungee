@@ -32,6 +32,7 @@ models/
 *.log
 .idea/
 .vscode/
+.playwright-mcp/
 
 # Plans, reports, research and ideas stay on the machine they were written on
 /prompt.md

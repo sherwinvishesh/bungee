@@ -9,6 +9,7 @@ interface Bridge {
   resize(height: number): void;
   setMode(mode: ModeName): void;
   openSettings(pane: 'accessibility' | 'screenRecording'): void;
+  showSettings(): void;
   painted(): void;
   onView(cb: (v: BarView) => void): void;
   onFocus(cb: () => void): void;
@@ -33,6 +34,9 @@ const permSr = $<HTMLButtonElement>('perm-sr');
 const keys = $<HTMLElement>('keys');
 const keysText = $<HTMLElement>('keys-text');
 const hint = $<HTMLElement>('hint');
+const prefs = $<HTMLButtonElement>('prefs');
+const modelEl = $<HTMLElement>('model');
+const modelText = $<HTMLElement>('model-text');
 
 const MODE_HELP: Record<ModeName, string> = {
   background: 'Background: Bungee works without moving your pointer or switching apps when it can.',
@@ -71,7 +75,11 @@ function render(v: BarView): void {
 
   keys.hidden = !v.shortcutProblem;
   keysText.textContent = v.shortcutProblem ?? '';
-  hint.textContent = v.busy ? 'Press Esc twice, anywhere, to stop.' : `Enter to start · Esc to close · ${v.shortcut} to open`;
+  hint.textContent = v.busy ? 'Esc twice, anywhere, stops' : `Enter to start · Esc to close · ${v.shortcut}`;
+  const m = v.model;
+  modelText.textContent = m.problem ? m.problem : m.local ? `${m.label} · on this computer` : `${m.label} · cloud`;
+  modelEl.className = `model ${m.problem ? 'problem' : m.local ? 'local' : 'cloud'}`;
+  modelEl.title = m.problem ?? (m.local ? 'Runs on this computer. Nothing leaves it.' : 'Uses a cloud service. What you ask and the screen text are sent to it.');
   ask.placeholder = v.busy ? 'Tell Bungee to change course' : 'Tell Bungee what to do';
   fit();
 }
@@ -109,6 +117,7 @@ mode.addEventListener('change', () => bungee.setMode(mode.value as ModeName));
 stop.addEventListener('click', () => bungee.stop());
 permAx.addEventListener('click', () => bungee.openSettings('accessibility'));
 permSr.addEventListener('click', () => bungee.openSettings('screenRecording'));
+prefs.addEventListener('click', () => bungee.showSettings());
 
 bungee.onView(render);
 bungee.onFocus(() => {

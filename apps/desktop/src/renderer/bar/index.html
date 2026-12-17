@@ -9,8 +9,9 @@
 </head>
 <body>
 <main id="bar" class="bar">
+  <div class="sweep" aria-hidden="true"></div>
   <div class="row">
-    <span class="mark" aria-hidden="true"></span>
+    <svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><defs><mask id="mk"><rect width="100" height="100" fill="#fff"/><path class="m-cut" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></mask></defs><circle class="m-ring" cx="50" cy="45" r="28" mask="url(#mk)"/><path class="m-arrow" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></svg>
     <label class="sr" for="ask">Tell Bungee what to do</label>
     <input id="ask" type="text" autocomplete="off" spellcheck="false" maxlength="4000" placeholder="Tell Bungee what to do">
     <label class="sr" for="mode">How Bungee acts</label>
@@ -20,21 +21,27 @@
       <option value="preview">Preview</option>
     </select>
     <button id="stop" class="stop" type="button" hidden>Stop</button>
+    <button id="prefs" class="icon-btn" type="button" title="Settings" aria-label="Open Bungee settings">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h7M12 4h2M2 12h2M7 12h7"/><circle cx="10.5" cy="4" r="1.6"/><circle cx="5.5" cy="12" r="1.6"/></svg>
+    </button>
   </div>
   <section id="status" class="status" aria-live="polite" hidden>
-    <div class="line"><span id="dot" class="dot" aria-hidden="true"></span><span id="state"></span><span id="from" class="from"></span></div>
+    <div class="line"><span id="dot" class="led" aria-hidden="true"></span><span id="state" class="state"></span><span id="from" class="from"></span></div>
     <p id="step" class="step"></p>
     <p id="message" class="message"></p>
   </section>
   <section id="perm" class="notice" hidden>
     <p id="perm-text"></p>
     <div class="actions">
-      <button id="perm-ax" type="button">Open Accessibility settings</button>
-      <button id="perm-sr" type="button">Open Screen Recording settings</button>
+      <button id="perm-ax" class="btn" type="button">Open Accessibility settings</button>
+      <button id="perm-sr" class="btn" type="button">Open Screen Recording settings</button>
     </div>
   </section>
   <section id="keys" class="notice" hidden><p id="keys-text"></p></section>
-  <p id="hint" class="hint"></p>
+  <footer class="foot">
+    <span id="model" class="model"><span class="led" aria-hidden="true"></span><span id="model-text"></span></span>
+    <span id="hint" class="hint"></span>
+  </footer>
 </main>
 <script src="main.js"></script>
 </body>
