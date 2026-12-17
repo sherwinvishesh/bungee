@@ -119,10 +119,21 @@
         </div>
         <p id="cost-msg" class="help">Only paid cloud models cost anything. Models on this computer are free.</p>
       </fieldset>
-      <div class="kv">
-        <span class="tag">Open the bar</span><kbd id="shortcut" class="kbd"></kbd>
-        <span class="tag">Stop at any time</span><span><kbd class="kbd">Esc</kbd> <kbd class="kbd">Esc</kbd></span>
-      </div>
+      <fieldset class="seg-group">
+        <legend class="tag">Shortcuts</legend>
+        <div class="shortcut-row">
+          <span class="sc-label">Open the bar</span>
+          <kbd id="shortcut" class="kbd" aria-live="polite"></kbd>
+          <button id="sc-change" class="btn" type="button" aria-describedby="sc-msg">Change</button>
+          <button id="sc-default" class="btn quiet" type="button" hidden></button>
+        </div>
+        <p id="sc-msg" class="help" role="status" aria-live="polite"></p>
+        <p id="sc-note" class="help"></p>
+        <div class="shortcut-row">
+          <span class="sc-label">Stop at any time</span><span><kbd class="kbd">Esc</kbd> <kbd class="kbd">Esc</kbd></span>
+        </div>
+        <p class="help">Esc pressed twice stops Bungee from anywhere. It can’t be changed, so it always works.</p>
+      </fieldset>
     </section>
 
     <section id="voice" class="sec" aria-labelledby="h-voice">

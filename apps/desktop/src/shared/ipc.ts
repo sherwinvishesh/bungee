@@ -189,6 +189,10 @@ export const SETTINGS = {
   speechProgress: 'settings:speech-progress',
   /** Opens the system's microphone privacy settings. */
   openMicrophone: 'settings:open-microphone',
+  /** A new shortcut for the bar, or null for the default. Answers with a reason when it can't be used. */
+  setShortcut: 'settings:set-shortcut',
+  /** While the person presses a new shortcut, the current one stops working so the window hears it. */
+  pauseShortcut: 'settings:pause-shortcut',
 } as const;
 
 export const LIMITS = {

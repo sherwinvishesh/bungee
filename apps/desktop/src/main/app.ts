@@ -38,7 +38,8 @@ import { KINDS, cleanUrl, kindInfo, pullable, type DiagnosticsView, type Exclude
 import { KeyStore, NoSecretStore } from './keys';
 import { EngineHost } from './engine-host';
 import { appName, asset, dataDir, helperPath, isRelease, playgroundDataDir, speechModuleDir } from './paths';
-import { cleanAppName, COST_CAP_RANGE, dataFolderProblem, folderProblem, MAX_EXCLUDED_APPS, MAX_FILE_FOLDERS, prettyShortcut, SettingsStore, type Settings } from './settings';
+import { cleanAppName, COST_CAP_RANGE, dataFolderProblem, DEFAULT_SHORTCUT, folderProblem, MAX_EXCLUDED_APPS, MAX_FILE_FOLDERS, prettyShortcut, SettingsStore, type Settings } from './settings';
+import { canonicalShortcut, shortcutProblem } from '../shared/shortcut';
 import * as check from './validate';
 import { pictureView } from './picture';
 import { registerScheme } from './pages';
@@ -738,6 +739,10 @@ function settingsView(): SettingsView {
     level: s.level,
     screenshots: s.screenshots,
     shortcut: prettyShortcut(s.shortcut),
+    shortcutKeys: s.shortcut,
+    shortcutDefault: prettyShortcut(DEFAULT_SHORTCUT),
+    shortcutProblem: shortcutPaused ? null : view.shortcutProblem,
+    platform: process.platform,
     permissions: view.permissions,
     version: app.getVersion(),
     dataDir: dataDir(),
@@ -790,7 +795,10 @@ function openSettingsWindow(): void {
   settingsWin = w;
   w.win.on('closed', () => {
     if (settingsWin === w) settingsWin = null;
+    // A window closed while listening for keys must not leave Bungee without its shortcut.
+    pauseShortcut(false);
   });
+  w.win.on('blur', () => pauseShortcut(false));
   void refreshPermissions().then(pushSettings);
 }
 
@@ -884,6 +892,16 @@ function registerSettingsIpc(): void {
   });
   ipcMain.on(SETTINGS.openMicrophone, (e) => {
     if (own(e)) openMicrophoneSettings();
+  });
+  ipcMain.handle(SETTINGS.setShortcut, (e, raw: unknown) => {
+    const m = check.shortcut(raw);
+    if (!own(e) || !m) return refuse();
+    const r = changeShortcut(m.keys);
+    return { ...r, view: settingsView() };
+  });
+  ipcMain.on(SETTINGS.pauseShortcut, (e, raw: unknown) => {
+    const paused = (raw as { paused?: unknown } | null)?.paused;
+    if (own(e) && typeof paused === 'boolean') pauseShortcut(paused);
   });
   ipcMain.handle(SETTINGS.setModel, async (e, raw: unknown) => {
     const c = check.choice(raw);
@@ -997,18 +1015,71 @@ function registerSettingsIpc(): void {
 // ---------------------------------------------------------------------------
 // Shortcut and menu-bar icon
 
-function registerShortcut(acc: string): void {
-  globalShortcut.unregisterAll();
-  let ok: boolean;
+/** The accelerator registered with the system now, if any. */
+let shortcutHeld: string | null = null;
+/** True while Settings listens for a new shortcut, so the current one doesn't fire. */
+let shortcutPaused = false;
+
+function tryRegister(acc: string): boolean {
   try {
-    ok = globalShortcut.register(acc, onShortcut);
+    return globalShortcut.register(acc, onShortcut);
   } catch {
-    ok = false;
+    return false;
   }
-  setView({
-    shortcut: prettyShortcut(acc),
-    shortcutProblem: ok ? null : `Bungee couldn't use ${prettyShortcut(acc)} because another app already uses it. You can open Bungee from its menu bar icon.`,
-  });
+}
+
+function takenMessage(acc: string): string {
+  return `Bungee couldn't use ${prettyShortcut(acc)} because another app already uses it. You can open Bungee from its menu bar icon, or pick another shortcut in Settings.`;
+}
+
+function registerShortcut(acc: string): void {
+  if (shortcutHeld) globalShortcut.unregister(shortcutHeld);
+  shortcutHeld = null;
+  const ok = tryRegister(acc);
+  if (ok) shortcutHeld = acc;
+  setView({ shortcut: prettyShortcut(acc), shortcutProblem: ok ? null : takenMessage(acc) });
+}
+
+/** Stops the shortcut while Settings listens for a new one, and brings it back afterwards. */
+function pauseShortcut(paused: boolean): void {
+  if (paused === shortcutPaused) return;
+  shortcutPaused = paused;
+  if (paused) {
+    if (shortcutHeld) globalShortcut.unregister(shortcutHeld);
+    shortcutHeld = null;
+  } else if (!shortcutHeld) {
+    registerShortcut(settings.get().shortcut);
+  }
+  pushSettings();
+}
+
+/**
+ * A new shortcut for the bar, or the default for null. The new one is registered
+ * before the old one is let go, so a refusal leaves the current shortcut working.
+ */
+function changeShortcut(keys: string | null): { ok: boolean; message: string } {
+  const platform = process.platform;
+  const wanted = keys ?? DEFAULT_SHORTCUT;
+  const problem = shortcutProblem(wanted, platform, (a) => prettyShortcut(a, platform));
+  if (problem) return { ok: false, message: problem };
+  const stored = keys === null ? DEFAULT_SHORTCUT : (canonicalShortcut(wanted, platform) ?? wanted);
+  const shown = prettyShortcut(stored, platform);
+  const current = settings.get().shortcut;
+  const same = canonicalShortcut(current, platform) === canonicalShortcut(stored, platform);
+  if (same && shortcutHeld) return { ok: true, message: `The bar already opens with ${shown}.` };
+  if (same && !shortcutPaused) {
+    // The same keys, which couldn't be registered before: try again.
+    registerShortcut(stored);
+    return shortcutHeld ? { ok: true, message: `The bar opens with ${shown}.` } : { ok: false, message: takenMessage(stored) };
+  }
+  if (!tryRegister(stored)) return { ok: false, message: `${shown} is already used by another app. Pick another, or keep ${prettyShortcut(current, platform)}.` };
+  if (shortcutHeld && shortcutHeld !== stored) globalShortcut.unregister(shortcutHeld);
+  shortcutHeld = stored;
+  shortcutPaused = false;
+  settings.update({ shortcut: stored });
+  setView({ shortcut: shown, shortcutProblem: null });
+  updateTray();
+  return { ok: true, message: `The bar now opens with ${shown}.` };
 }
 
 function onShortcut(): void {

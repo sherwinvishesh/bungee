@@ -152,14 +152,4 @@ export class SettingsStore {
   }
 }
 
-/** An accelerator as people read it: ⌘⇧Space on a Mac, Ctrl+Shift+Space elsewhere. */
-export function prettyShortcut(acc: string, platform = process.platform): string {
-  const mac = platform === 'darwin';
-  const words: Record<string, string> = mac
-    ? { commandorcontrol: '⌘', cmdorctrl: '⌘', command: '⌘', cmd: '⌘', control: '⌃', ctrl: '⌃', shift: '⇧', alt: '⌥', option: '⌥' }
-    : { commandorcontrol: 'Ctrl+', cmdorctrl: 'Ctrl+', control: 'Ctrl+', ctrl: 'Ctrl+', shift: 'Shift+', alt: 'Alt+', super: 'Super+' };
-  return acc
-    .split('+')
-    .map((p) => words[p.toLowerCase()] ?? p)
-    .join('');
-}
+export { prettyShortcut } from '../shared/shortcut';

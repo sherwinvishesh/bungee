@@ -1,6 +1,7 @@
 // Settings: choose the model, keep its key, see what leaves this computer, and set how Bungee acts.
 // A key typed here goes to the main process once and is never shown again, only its state.
 
+import { prettyShortcut, shortcutFromKeys, shortcutProblem } from '../../shared/shortcut';
 import { kindInfo, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type KindInfo, type ModelChoice, type ModelKind, type ProbeView, type SettingsView } from '../../shared/models';
 
 interface Bridge {
@@ -25,6 +26,8 @@ interface Bridge {
   speechCancel(): void;
   speechRemove(): Promise<SettingsView>;
   openMicrophone(): void;
+  setShortcut(keys: string | null): Promise<{ ok: boolean; message: string; view: SettingsView }>;
+  pauseShortcut(paused: boolean): void;
   onSpeechProgress(cb: (p: { doneBytes: number; totalBytes: number; fraction: number }) => void): void;
   onChanged(cb: (v: SettingsView) => void): void;
 }
@@ -713,6 +716,121 @@ costCap.addEventListener('change', async () => {
 
 // ---------------------------------------------------------------------------
 
+// Shortcuts. "Change" listens for the next key press. Meanwhile the current
+// shortcut is paused, so pressing it again reaches this window instead of the bar.
+const scKbd = $('shortcut');
+const scChange = $<HTMLButtonElement>('sc-change');
+const scDefault = $<HTMLButtonElement>('sc-default');
+const scMsg = $('sc-msg');
+let listening = false;
+let scSaving = false;
+/** What the person did last, so a pushed view doesn't wipe the answer. */
+let scNote: { text: string; tone: '' | 'good' | 'bad' } | null = null;
+
+const platform = (): string => view?.platform ?? 'darwin';
+const pretty = (a: string): string => prettyShortcut(a, platform());
+
+function scSay(text: string, tone: '' | 'good' | 'bad' = ''): void {
+  scNote = text ? { text, tone } : null;
+  scMsg.textContent = text;
+  scMsg.className = `help${tone ? ` ${tone}` : ''}`;
+}
+
+function renderShortcut(v: SettingsView): void {
+  if (!listening) scKbd.textContent = v.shortcut;
+  scDefault.hidden = listening || v.shortcut === v.shortcutDefault;
+  scDefault.textContent = `Use ${v.shortcutDefault}`;
+  // Measured: macOS accepts a second app's claim on the same keys without an error.
+  $('sc-note').textContent =
+    v.platform === 'darwin' ? 'Bungee refuses keys the system or most apps use. macOS doesn’t tell Bungee when another app has the same shortcut, so if the bar doesn’t open, pick another.' : 'Bungee refuses keys the system or most apps use, and says so when the system reports a shortcut as taken.';
+  if (!scNote && v.shortcutProblem) {
+    scMsg.textContent = v.shortcutProblem;
+    scMsg.className = 'help bad';
+  } else if (!scNote) scSay('');
+}
+
+function listen(on: boolean): void {
+  if (listening === on) return;
+  listening = on;
+  scKbd.classList.toggle('listening', on);
+  scChange.textContent = on ? 'Cancel' : 'Change';
+  scChange.setAttribute('aria-pressed', String(on));
+  if (on) scKbd.textContent = 'Press keys…';
+  bungee.pauseShortcut(on);
+  if (view) renderShortcut(view);
+}
+
+async function saveShortcut(keys: string | null): Promise<void> {
+  if (scSaving) return;
+  scSaving = true;
+  try {
+    const r = await bungee.setShortcut(keys);
+    if (r.ok) {
+      // The main process has the new shortcut working already; don't pause it again.
+      listening = false;
+      scKbd.classList.remove('listening');
+      scChange.textContent = 'Change';
+      scChange.setAttribute('aria-pressed', 'false');
+      scSay(r.message, 'good');
+      render(r.view);
+    } else {
+      scSay(r.message, 'bad');
+      if (!listening) render(r.view);
+    }
+  } finally {
+    scSaving = false;
+  }
+}
+
+scChange.addEventListener('click', () => {
+  if (listening) {
+    listen(false);
+    scSay(view ? `Kept ${view.shortcut}.` : '');
+    return;
+  }
+  scSay(`Press the new shortcut, for example ${pretty(platform() === 'darwin' ? 'Command+Shift+B' : 'Control+Alt+B')}. Esc cancels.`);
+  listen(true);
+});
+scDefault.addEventListener('click', () => void saveShortcut(null));
+
+// Capture, so nothing else on the page reacts to keys while listening.
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (!listening) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (scSaving || e.repeat) return;
+    if (e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+      listen(false);
+      scSay(view ? `Kept ${view.shortcut}.` : '');
+      scChange.focus();
+      return;
+    }
+    const acc = shortcutFromKeys(e, platform());
+    if (!acc) {
+      // Only modifiers so far: show them as they are held.
+      const held = [e.metaKey && (platform() === 'darwin' ? 'Command' : 'Super'), e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift'].filter(Boolean).join('+');
+      scKbd.textContent = held ? `${pretty(held)}…` : 'Press keys…';
+      return;
+    }
+    scKbd.textContent = pretty(acc);
+    const problem = shortcutProblem(acc, platform(), pretty);
+    if (problem) {
+      scSay(problem, 'bad');
+      return;
+    }
+    void saveShortcut(acc);
+  },
+  true,
+);
+window.addEventListener('blur', () => {
+  if (listening && !scSaving) {
+    listen(false);
+    scSay(view ? `Kept ${view.shortcut}.` : '');
+  }
+});
+
 function render(v: SettingsView): void {
   const first = view === null;
   view = v;
@@ -729,7 +847,7 @@ function render(v: SettingsView): void {
   segment($('modes'), $('mode-help'), MODES, v.mode, (mode) => void behaviour({ mode }));
   segment($('levels'), $('level-help'), LEVELS, v.level, (level) => void behaviour({ level }));
   segment($('shots'), $('shots-help'), SHOTS, v.screenshots, (screenshots) => void behaviour({ screenshots }));
-  $('shortcut').textContent = v.shortcut;
+  renderShortcut(v);
   permChip('perm-ax', v.permissions?.accessibility);
   permChip('perm-sr', v.permissions?.screenRecording);
   const mic = v.voice.microphone;

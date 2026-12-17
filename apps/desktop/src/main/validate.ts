@@ -148,3 +148,12 @@ export const voice: Check<VoiceMsg> = (v) => {
   }
   return Object.keys(out).length > 0 ? out : null;
 };
+
+/** A new bar shortcut (an accelerator string) or `null` for the default. Whether it can be used is decided later. */
+export const shortcut: Check<{ keys: string | null }> = (v) => {
+  if (typeof v !== 'object' || v === null) return null;
+  const o = v as Record<string, unknown>;
+  if (Object.keys(o).some((k) => k !== 'keys')) return null;
+  if (o.keys === null) return { keys: null };
+  return typeof o.keys === 'string' && o.keys.length > 0 && o.keys.length <= 80 && /^[\w+\-=[\]\\;',./`]+$/.test(o.keys) ? { keys: o.keys } : null;
+};

@@ -174,7 +174,16 @@ export interface SettingsView {
   mode: 'preview' | 'background' | 'drive';
   level: 'every-step' | 'smart' | 'free-run';
   screenshots: ScreenshotSetting;
+  /** The bar's shortcut as people read it (⌘⇧Space). */
   shortcut: string;
+  /** The same shortcut as stored (CommandOrControl+Shift+Space). */
+  shortcutKeys: string;
+  /** The default, as people read it, for "Use the default". */
+  shortcutDefault: string;
+  /** Set when the shortcut couldn't be registered, usually because another app has it. */
+  shortcutProblem: string | null;
+  /** process.platform, so Settings words keys the way this system does. */
+  platform: string;
   permissions: { accessibility: string; screenRecording: string } | null;
   version: string;
   dataDir: string;

@@ -33,6 +33,9 @@ contextBridge.exposeInMainWorld('bungee', {
   speechCancel: () => ipcRenderer.send(SETTINGS.speechCancel),
   speechRemove: (): Promise<SettingsView> => ipcRenderer.invoke(SETTINGS.speechRemove),
   openMicrophone: () => ipcRenderer.send(SETTINGS.openMicrophone),
+  setShortcut: (keys: string | null): Promise<{ ok: boolean; message: string; view: SettingsView }> =>
+    ipcRenderer.invoke(SETTINGS.setShortcut, { keys: keys === null ? null : String(keys) }),
+  pauseShortcut: (paused: boolean) => ipcRenderer.send(SETTINGS.pauseShortcut, { paused: paused === true }),
   onSpeechProgress: (cb: (p: { doneBytes: number; totalBytes: number; fraction: number }) => void) => {
     ipcRenderer.on(SETTINGS.speechProgress, (_e, p: { doneBytes: number; totalBytes: number; fraction: number }) => cb(p));
   },
