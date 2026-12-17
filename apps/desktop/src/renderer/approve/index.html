@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:">
 <title>Bungee needs your answer</title>
 <link rel="stylesheet" href="../shared/theme.css">
 <link rel="stylesheet" href="style.css">
@@ -11,6 +11,10 @@
 <main class="card" role="alertdialog" aria-labelledby="title" aria-describedby="what why">
   <header><svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><defs><mask id="mk"><rect width="100" height="100" fill="#fff"/><path class="m-cut" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></mask></defs><circle class="m-ring" cx="50" cy="45" r="28" mask="url(#mk)"/><path class="m-arrow" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></svg><h1 id="title">Bungee wants to go ahead</h1></header>
   <p id="what" class="what"></p>
+  <figure class="pic" id="pic">
+    <div class="pic-frame" id="pic-frame" hidden><img id="pic-img" alt=""><span class="pic-mark" id="pic-mark" hidden></span></div>
+    <figcaption id="pic-note">Taking a picture of it…</figcaption>
+  </figure>
   <dl class="facts">
     <div id="app-row"><dt>App</dt><dd id="app"></dd></div>
     <div id="target-row"><dt>On</dt><dd id="target"></dd></div>

@@ -15,6 +15,24 @@ h1 { margin: 0; font-family: var(--mono); font-size: 10.5px; font-weight: 500; l
 .facts div { display: flex; gap: 10px; align-items: baseline; }
 .facts dt { font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--faint); min-width: 34px; }
 .facts dd { margin: 0; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pic {
+  margin: 0; height: 104px; flex: none; display: grid; place-items: center; position: relative;
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden;
+}
+.pic-frame { position: relative; }
+.pic-frame[hidden] { display: none; }
+.pic-frame img { display: block; width: 100%; height: 100%; }
+/* The target, ringed in the warning colour. */
+.pic-mark {
+  position: absolute; box-sizing: border-box; border: 2px solid var(--warn); border-radius: 4px;
+  box-shadow: 0 0 0 9999px color-mix(in srgb, #000 28%, transparent); outline: 1px solid color-mix(in srgb, #fff 60%, transparent); outline-offset: 0;
+  animation: ring 1.6s var(--ease-spring) infinite alternate;
+}
+.pic-mark[hidden] { display: none; }
+@keyframes ring { from { transform: scale(1); } to { transform: scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { .pic-mark { animation: none; } }
+.pic figcaption { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.04em; color: var(--faint); padding: 0 12px; text-align: center; }
+.pic figcaption[hidden] { display: none; }
 .why { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); flex: 1; overflow-wrap: anywhere; }
 .buttons { display: flex; gap: 8px; justify-content: flex-end; }
 .buttons button { height: 30px; border-radius: var(--radius-sm); padding: 0 16px; font-size: 13px; font-weight: 650; cursor: pointer; }

@@ -4,7 +4,7 @@
 // the answer came from this window, after the arming delay, while it had focus.
 
 import { contextBridge, ipcRenderer } from 'electron';
-import { APPROVE, type ApprovalView } from '../shared/ipc';
+import { APPROVE, type ApprovalPicture, type ApprovalView } from '../shared/ipc';
 
 /** How long after a real click or key press an answer may still be sent. */
 const FRESH_MS = 1000;
@@ -26,5 +26,8 @@ contextBridge.exposeInMainWorld('bungee', {
   },
   onShow: (cb: (v: ApprovalView) => void) => {
     ipcRenderer.on(APPROVE.show, (_e, v: ApprovalView) => cb(v));
+  },
+  onPicture: (cb: (p: ApprovalPicture) => void) => {
+    ipcRenderer.on(APPROVE.picture, (_e, p: ApprovalPicture) => cb(p));
   },
 });
