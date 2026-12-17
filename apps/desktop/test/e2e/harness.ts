@@ -62,7 +62,7 @@ export class Desk {
     let client = await Desk.connect().catch(() => null);
     if (!client) {
       if (!existsSync(APP)) throw new Error('Build the dev app first: npm run setup, then npm run dev.');
-      spawnSync('open', ['--env', 'BUNGEE_TEST_NETWORK_GUARD=1', APP]);
+      spawnSync('open', ['--env', 'BUNGEE_TEST_NETWORK_GUARD=1', '--env', 'BUNGEE_SKIP_ONBOARDING=1', APP]);
       started = true;
       client = await waitFor('Bungee Dev to start', () => Desk.connect().catch(() => null), 15_000);
     }

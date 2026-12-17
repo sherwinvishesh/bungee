@@ -17,8 +17,8 @@ const src = join(app, 'src');
 const dist = join(app, 'dist');
 const release = process.argv.includes('--release');
 
-const PRELOADS = ['bar', 'overlay', 'approve', 'playground', 'settings'];
-const PAGES = ['bar', 'overlay', 'approve', 'playground', 'settings'];
+const PRELOADS = ['bar', 'overlay', 'approve', 'playground', 'settings', 'onboarding'];
+const PAGES = ['bar', 'overlay', 'approve', 'playground', 'settings', 'onboarding'];
 
 const common = {
   bundle: true,

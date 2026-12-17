@@ -76,6 +76,7 @@ Licences: MIT 31, BSD-3-Clause 11, Apache-2.0 10, Unlicense 1. None of these pac
 | eslint | 10.17.0 | MIT | https://github.com/eslint/eslint |
 | fast-check | 5.0.1 | MIT | https://github.com/dubzzz/fast-check |
 | globals | 17.15.0 | MIT | https://github.com/sindresorhus/globals |
+| playwright-core | 1.66.1 | Apache-2.0 | https://github.com/microsoft/playwright |
 | typescript | 6.0.3 | Apache-2.0 | https://github.com/microsoft/TypeScript |
 | typescript-eslint | 8.76.0 | MIT | https://github.com/typescript-eslint/typescript-eslint |
 | vitest | 5.1.2 | MIT | https://github.com/vitest-dev/vitest |

@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { KeyStore, NoSecretStore, type Cipher } from '../src/main/keys';
-import { DEFAULTS, parseSettings, SettingsStore } from '../src/main/settings';
+import { dataFolderProblem, DEFAULTS, parseSettings, SettingsStore } from '../src/main/settings';
 import * as check from '../src/main/validate';
-import { cleanKey, cleanUrl, DEFAULT_CHOICE, KINDS, parseChoice } from '../src/shared/models';
+import { cleanKey, cleanUrl, DEFAULT_CHOICE, kindInfo, KINDS, parseChoice, pullable } from '../src/shared/models';
 
 /** Stands in for Electron's safeStorage: reversible, and visibly not plain text. */
 function fakeCipher(opts: { available?: boolean; backend?: string; broken?: boolean } = {}): Cipher & { calls: number } {
@@ -189,5 +189,35 @@ describe('model choices', () => {
     expect(check.screenshots({ screenshots: 'every-turn' })).toBeNull();
     expect(check.screenshots({})).toBeNull();
     expect(check.screenshots(null)).toBeNull();
+  });
+});
+
+describe('first run', () => {
+  it('shows the guide once: not finished by default, and a finished guide stays finished', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bungee-settings-'));
+    try {
+      expect(DEFAULTS.onboarded).toBe(false);
+      // A settings file from before the guide existed, and a tampered value.
+      expect(parseSettings({ mode: 'drive' }).onboarded).toBe(false);
+      expect(parseSettings({ onboarded: 'yes' }).onboarded).toBe(false);
+      new SettingsStore(dir).update({ onboarded: true });
+      expect(new SettingsStore(dir).get().onboarded).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('downloads only the local models Bungee suggests', () => {
+    for (const m of kindInfo('ollama').suggestions) expect(pullable(m)).toBe(true);
+    expect(pullable(kindInfo('ollama').defaultModel)).toBe(true);
+    for (const m of ['llama3.1:405b', 'qwen3-vl:2b-instruct ', '../qwen3-vl:2b-instruct', '', null, 42, ['qwen3-vl:2b-instruct']]) expect(pullable(m)).toBe(false);
+  });
+
+  it('explains a data folder it cannot use instead of quitting without a word', () => {
+    const err = (code: string) => Object.assign(new Error(code), { code });
+    expect(dataFolderProblem('/x/Bungee', err('EPERM'))).toMatch(/belongs to another user[\s\S]*Move the folder aside/);
+    expect(dataFolderProblem('/x/Bungee', err('EACCES'))).toMatch(/“\/x\/Bungee”/);
+    expect(dataFolderProblem('/x/Bungee', err('ENOTDIR'))).toMatch(/is a file, not a folder/);
+    expect(dataFolderProblem('/x/Bungee', new Error('disk on fire'))).toMatch(/disk on fire/);
   });
 });
