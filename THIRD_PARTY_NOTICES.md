@@ -89,6 +89,7 @@ Push-to-talk needs a speech model. Settings downloads it from the address below,
 |---|---|---|---|
 | @electron/fuses | 2.1.3 | MIT | https://github.com/electron/fuses |
 | @eslint/js | 10.0.1 | MIT | https://github.com/eslint/eslint |
+| @modelcontextprotocol/sdk | 1.32.3 | MIT | https://github.com/modelcontextprotocol/typescript-sdk |
 | electron-builder | 26.18.0 | MIT | https://github.com/electron-userland/electron-builder |
 | esbuild | 0.28.2 | MIT | https://github.com/evanw/esbuild |
 | eslint | 10.17.0 | MIT | https://github.com/eslint/eslint |

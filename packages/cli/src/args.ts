@@ -2,7 +2,7 @@
 
 export type Command =
   | { cmd: 'run'; task: string; preview: boolean; app: string | null }
-  | { cmd: 'stop' | 'status' | 'permissions' | 'show' | 'hide' | 'quit' | 'help' | 'version' | 'playground-close' | 'doctor' }
+  | { cmd: 'stop' | 'status' | 'permissions' | 'show' | 'hide' | 'quit' | 'help' | 'version' | 'playground-close' | 'doctor' | 'mcp' }
   | { cmd: 'permissions-open'; pane: 'accessibility' | 'screenRecording' }
   | { cmd: 'look'; app: string | null; elements: boolean }
   | { cmd: 'playground'; scene: string | null }
@@ -63,6 +63,9 @@ Usage:
                                from the command line. --session keeps it until Bungee quits
   bungee key <provider> remove Remove a saved key
   bungee show | hide           Show or hide the bar
+  bungee mcp                   Serve Bungee's tools to another agent over MCP (stdio).
+                               Every step goes through Bungee's rules; with Bungee closed,
+                               steps are previews only
   bungee quit                  Quit Bungee
 
 Options:
@@ -124,7 +127,7 @@ export function parseArgs(argv: string[]): Parsed {
   if (help || verb === undefined || verb === 'help') return { ...base, command: { cmd: 'help' } };
 
   const PANES: Record<string, 'accessibility' | 'screenRecording'> = { accessibility: 'accessibility', 'screen-recording': 'screenRecording' };
-  const noArgs = (cmd: 'stop' | 'status' | 'permissions' | 'show' | 'hide' | 'quit' | 'doctor'): Parsed => {
+  const noArgs = (cmd: 'stop' | 'status' | 'permissions' | 'show' | 'hide' | 'quit' | 'doctor' | 'mcp'): Parsed => {
     if (rest.length) throw new UsageError(`bungee ${verb} takes no words after it.`);
     return { ...base, command: { cmd } };
   };
@@ -149,6 +152,7 @@ export function parseArgs(argv: string[]): Parsed {
     case 'show':
     case 'hide':
     case 'quit':
+    case 'mcp':
       return noArgs(verb);
     case 'steps':
       if (rest.length) throw new UsageError('bungee steps takes no words after it.');

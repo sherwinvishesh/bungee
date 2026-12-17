@@ -2,7 +2,9 @@
 // channel (a user-only socket with a token) and never approves anything.
 
 import { existsSync } from 'node:fs';
-import { appDataDir, ControlClient, ControlError, controlEndpoint, doctor, doctorText, readToken, tokenPath, type AppName, type DoctorProbes } from '@bungee/core';
+import type { Readable, Writable } from 'node:stream';
+import { appDataDir, ControlClient, ControlError, controlEndpoint, doctor, doctorText, osKind, readToken, tokenPath, type AppName, type DoctorProbes } from '@bungee/core';
+import { serveMcp } from '@bungee/mcp';
 import { EXIT, exitForStatus, HELP, parseArgs, UsageError, type Command, type Parsed } from './args';
 import { nodeProbes } from './doctor';
 
@@ -17,6 +19,8 @@ export interface Io {
   readSecret?(prompt: string): Promise<string>;
   /** Stand-ins for the doctor's look at this computer, for tests. */
   probes?: DoctorProbes;
+  /** Standard input and output, for bungee mcp. */
+  stdio?: { input: Readable; output: Writable };
 }
 
 type Outcome =
@@ -41,14 +45,14 @@ interface StepsAnswer {
 const MARK_WORDS: Record<string, string> = { can: 'can snap back', cannot: 'can’t be undone', 'may-not': 'may not snap back' };
 const BACK_OK = new Set(['reversed', 'already', 'nothing']);
 
-async function connect(p: Parsed, io: Io): Promise<ControlClient> {
+async function connect(p: Parsed, io: Io, client: 'cli' | 'mcp' = 'cli'): Promise<ControlClient> {
   const names: AppName[] = p.dev || io.env.BUNGEE_DEV === '1' ? ['Bungee Dev'] : ['Bungee', 'Bungee Dev'];
   let last: unknown = null;
   for (const name of names) {
     const dir = appDataDir(name, io.env);
     if (!existsSync(tokenPath(dir))) continue;
     try {
-      return await ControlClient.connect({ endpoint: controlEndpoint(dir), token: readToken(tokenPath(dir)), client: 'cli', timeoutMs: p.timeoutMs ?? 15_000 });
+      return await ControlClient.connect({ endpoint: controlEndpoint(dir), token: readToken(tokenPath(dir)), client, timeoutMs: p.timeoutMs ?? 15_000 });
     } catch (e) {
       last = e;
     }
@@ -236,6 +240,22 @@ export async function main(argv: string[], io: Io): Promise<number> {
     const checks = await doctor(io.probes ?? nodeProbes({ dev: p.dev, env: io.env, ...(p.timeoutMs ? { timeoutMs: p.timeoutMs } : {}) }));
     print(p, io, { version: io.version, checks }, `bungee ${io.version}\n${doctorText(checks)}`);
     return checks.some((c) => c.state === 'bad') ? EXIT.failed : EXIT.ok;
+  }
+  if (p.command.cmd === 'mcp') {
+    if (!io.stdio) {
+      io.err('bungee mcp needs standard input and output.\n');
+      return EXIT.failed;
+    }
+    // Standard output carries only MCP messages from here on.
+    await serveMcp({
+      input: io.stdio.input,
+      output: io.stdio.output,
+      connect: () => connect(p, io, 'mcp').catch(() => null),
+      version: io.version,
+      os: osKind(),
+      log: (line) => io.err(`${line}\n`),
+    });
+    return EXIT.ok;
   }
   let client: ControlClient;
   try {

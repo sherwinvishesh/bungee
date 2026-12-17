@@ -8,7 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@bungee/core": "0.1.0",
-    "@bungee/driver": "0.1.0"
-  }
+    "@bungee/core": "0.1.0"
+  },
+  "description": "Bungee's MCP server: Bungee's tools for another agent, over stdio, through the same rules."
 }

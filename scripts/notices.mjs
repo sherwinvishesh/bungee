@@ -52,9 +52,10 @@ for (const [key, v] of Object.entries(lock)) {
   const row = { key, name, version: v.version, licence: v.license ?? 'see package', url: repoUrl(key) || `https://www.npmjs.com/package/${name}` };
   // Electron is a dev dependency of the workspace but ships as the app's runtime.
   if (name === 'electron') shipped.push({ ...row, note: 'the app runtime (includes Chromium and Node.js)' });
-  else if (!v.dev && !v.optional) shipped.push(row);
+  // devOptional: wanted by a dev dependency, and otherwise only as an optional peer that a production install leaves out.
+  else if (!v.dev && !v.devOptional && !v.optional) shipped.push(row);
   // Native builds for one platform each; an installer carries only its own.
-  else if (!v.dev && v.optional) shipped.push({ ...row, note: 'native build for one platform' });
+  else if (!v.dev && !v.devOptional && v.optional) shipped.push({ ...row, note: 'native build for one platform' });
   else if (!key.includes('/node_modules/', 'node_modules/'.length) && !name.startsWith('@types/')) tools.push(row);
 }
 // Libraries compiled into a package above rather than listed in the lockfile.

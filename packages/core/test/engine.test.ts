@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import net from 'node:net';
 import { DriverError, FakeDesktop, scenes, type FakeAppSpec } from '@bungee/driver';
 import { ScriptedModel, type ScriptStep } from '../../providers/src/scripted';
-import { Engine, type ApprovalAnswer, type ApprovalRequest, type Approver, type EngineEvent, type TaskOptions, countInRequest } from '../src/engine/engine';
+import { DEFAULT_TASK, Engine, type ApprovalAnswer, type ApprovalRequest, type Approver, type EngineEvent, type TaskOptions, countInRequest } from '../src/engine/engine';
 import { Journal, MemoryJournalStore } from '../src/engine/journal';
 import { ProviderError, type TurnRequest } from '../src/model/types';
 import { installNetworkGuard, isLoopback, NetworkRefused, type NetworkGuard } from '../src/privacy/network-guard';
@@ -652,6 +652,22 @@ describe('steps a connected agent asks for', () => {
     const res = await r.engine.runAction('Turn on dark mode', { do: 'click', ref: r.ref('Dark mode') }, { ...FAST, mode: 'preview' });
     expect(res.status).toBe('previewed');
     expect(r.desk.node('app.bungee.playground.toggles', 'dark').checked).toBe(false);
+  });
+
+  it('shows a connected agent nothing from inside an excluded app, not even a picture', async () => {
+    const vault: FakeAppSpec = { appId: 'com.1password.1password', name: '1Password', windows: [{ id: 'v', title: 'All items', root: [{ id: 'pw', role: 'textfield', name: 'Bank password', value: 'hunter2' }] }] };
+    const r = await rig([vault], []);
+    const seen = await r.engine.agentLook(FAST);
+    expect(seen.snapshot).toBeNull();
+    expect(seen.text).not.toMatch(/hunter2|Bank password|1Password/);
+    const pic = await r.engine.agentScreenshot(FAST);
+    expect('refused' in pic && pic.refused).toMatch(/does not look inside/);
+  });
+
+  it('gives no picture when the person turned screenshots off', async () => {
+    const r = await rig([scenes.togglesApp()], []);
+    const pic = await r.engine.agentScreenshot({ ...FAST, sight: { ...DEFAULT_TASK.sight, policy: 'never' } });
+    expect('refused' in pic && pic.refused).toMatch(/turned screenshots off/);
   });
 
   it('will not take talk or a finish from an agent as a step', async () => {

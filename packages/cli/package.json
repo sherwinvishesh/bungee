@@ -12,6 +12,7 @@
     "bungee": "dist/bungee.cjs"
   },
   "dependencies": {
-    "@bungee/core": "0.1.0"
+    "@bungee/core": "0.1.0",
+    "@bungee/mcp": "0.1.0"
   }
 }

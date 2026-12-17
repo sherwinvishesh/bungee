@@ -45,6 +45,7 @@ main(process.argv.slice(2), {
   env: process.env,
   version: typeof BUNGEE_VERSION === 'string' ? BUNGEE_VERSION : 'dev',
   readSecret,
+  stdio: { input: process.stdin, output: process.stdout },
 }).then(
   (code) => {
     process.exitCode = code;

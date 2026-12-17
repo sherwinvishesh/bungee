@@ -441,7 +441,13 @@ export class Engine {
    */
   async agentLook(options: Partial<TaskOptions> = {}): Promise<{ snapshot: Snapshot | null; text: string; locked: boolean }> {
     const o: TaskOptions = { ...DEFAULT_TASK, ...options };
-    const snap = await this.d.driver.snapshot({ maxElements: Math.max(o.screen.maxElements * 3, 300), timeoutMs: o.snapshotTimeoutMs, ...(o.appId ? { appId: o.appId } : {}) });
+    const shot = () => this.d.driver.snapshot({ maxElements: Math.max(o.screen.maxElements * 3, 300), timeoutMs: o.snapshotTimeoutMs, ...(o.appId ? { appId: o.appId } : {}) });
+    let snap = await shot();
+    // A window that has just opened can still be building its accessibility tree.
+    for (let i = 0; i < 6 && snap.window && snap.elements.length === 0 && !snap.screenLocked; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      snap = await shot();
+    }
     const locked = snap.screenLocked === true;
     return { snapshot: this.hidden(snap, o) || locked ? null : snap, text: this.screenFor(snap, o), locked };
   }
@@ -1182,12 +1188,12 @@ export class Engine {
     return snap;
   }
 
-  /** Bungee's own app, an excluded app, or a private window: nothing from inside it leaves. */
   /** An app Bungee does not look inside, built in or added by the person. */
   isExcluded(app: AppInfo, options: Partial<TaskOptions> = {}): boolean {
     return !!(appMatches(app, DEFAULT_EXCLUDED_APPS) || appMatches(app, options.extraExcludedApps ?? DEFAULT_TASK.extraExcludedApps));
   }
 
+  /** Bungee's own app, an excluded app, or a private window: nothing from inside it leaves. */
   private hidden(snap: Snapshot, o: TaskOptions): 'app' | 'private' | null {
     const app = snap.app;
     if (app && (app.isOwn || appMatches(app, DEFAULT_EXCLUDED_APPS) || appMatches(app, o.extraExcludedApps))) return 'app';
