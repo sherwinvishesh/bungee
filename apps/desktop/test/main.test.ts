@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { pageUrl, resolvePagePath } from '../src/main/page-path';
-import { DEFAULTS, folderProblem, parseSettings, prettyShortcut, SettingsStore } from '../src/main/settings';
+import { cleanAppName, DEFAULTS, folderProblem, parseSettings, prettyShortcut, SettingsStore } from '../src/main/settings';
 import * as check from '../src/main/validate';
 import { checkLog, GRID_NAMES, SCENES } from '../src/shared/playground';
 
@@ -40,6 +40,17 @@ describe('settings', () => {
     expect(s.vaultGb).toBe(0.5);
     expect(parseSettings({ fileFolders: 'nope', vaultDays: 0, vaultGb: 1e9 })).toMatchObject({ fileFolders: [], vaultDays: 7, vaultGb: 2 });
     expect(parseSettings({ fileFolders: Array.from({ length: 50 }, (_, i) => `/tmp/f${i}`) }).fileFolders).toHaveLength(20);
+  });
+
+  it('keeps the person’s excluded apps tidy, and the spending limit in range', () => {
+    expect(parseSettings({ excludedApps: ['  Banking  App ', 'banking app', 'com.example.bank', '', 7, 'a\u0007b', 'x'.repeat(101)] }).excludedApps).toEqual(['Banking App', 'com.example.bank']);
+    expect(parseSettings({ excludedApps: Array.from({ length: 40 }, (_, i) => `App ${i}`) }).excludedApps).toHaveLength(30);
+    expect(parseSettings({ maxCostUsd: 2.555 }).maxCostUsd).toBe(2.56);
+    expect(parseSettings({ maxCostUsd: 0 }).maxCostUsd).toBe(1);
+    expect(parseSettings({ maxCostUsd: 500 }).maxCostUsd).toBe(1);
+    expect(parseSettings({ maxCostUsd: Number.NaN }).maxCostUsd).toBe(1);
+    expect(cleanAppName('\tNotes\n')).toBe('Notes');
+    expect(cleanAppName(null)).toBeNull();
   });
 
   it('survives a restart, and a broken file', () => {

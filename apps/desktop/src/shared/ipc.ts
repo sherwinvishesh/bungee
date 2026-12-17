@@ -127,6 +127,9 @@ export const SETTINGS = {
   addFolder: 'settings:add-folder',
   removeFolder: 'settings:remove-folder',
   setStorage: 'settings:set-storage',
+  /** Adds an app to, or removes one from, the person's excluded list. */
+  setExcluded: 'settings:set-excluded',
+  setCostCap: 'settings:set-cost-cap',
   /** Main to window: the settings changed somewhere else. */
   changed: 'settings:changed',
 } as const;

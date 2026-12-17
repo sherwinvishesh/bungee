@@ -40,6 +40,10 @@ export interface SubmitOptions {
   source: 'person' | 'agent';
   /** Run in this app ("pid:123", a bundle id or a name) instead of the front app. */
   app?: string;
+  /** Apps the person added to the built-in excluded list. */
+  excludedApps?: string[];
+  /** Stop the task when it has cost this many US dollars. */
+  maxCostUsd?: number;
 }
 
 export type SubmitOutcome =

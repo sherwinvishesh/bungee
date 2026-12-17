@@ -177,6 +177,16 @@ export interface SettingsView {
   binAvailable: boolean;
   vaultDays: number;
   vaultGb: number;
+  /** The person's own excluded apps, and the built-in ones that can't be removed. */
+  excludedApps: string[];
+  alwaysExcluded: string[];
+  maxCostUsd: number;
+}
+
+export interface ExcludedAnswer {
+  ok: boolean;
+  message?: string;
+  view: SettingsView;
 }
 
 export interface FolderAnswer {

@@ -16,6 +16,7 @@ import {
   installNetworkGuard,
   Journal,
   matchInstant,
+  userExclusions,
   ProviderError,
   type ApprovalAnswer,
   type ApprovalRequest,
@@ -232,6 +233,8 @@ function taskOptions(o: SubmitOptions): Partial<TaskOptions> & { homeDir: string
     ...(o.level ? { level: o.level } : {}),
     ...(o.screenshots ? { sight: { ...DEFAULT_SIGHT, policy: o.screenshots } } : {}),
     ...(o.app ? { appId: o.app } : {}),
+    ...(o.excludedApps ? { extraExcludedApps: userExclusions(o.excludedApps.slice(0, 30)) } : {}),
+    ...(typeof o.maxCostUsd === 'number' && o.maxCostUsd > 0 ? { maxCostUsd: o.maxCostUsd } : {}),
     fileFolders,
   };
 }

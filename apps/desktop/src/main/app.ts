@@ -9,6 +9,7 @@ import { app, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerSaveBlock
 import {
   controlEndpoint,
   ControlServer,
+  DEFAULT_EXCLUDED_APPS,
   ensurePrivateDir,
   tokenPath,
   writeToken,
@@ -22,11 +23,11 @@ import {
 import type { PermissionState, PermissionStatus } from '@bungee/driver';
 import type { EngineConfig, EngineModel, FilesConfig, SnapBackHow, SubmitOptions, SubmitOutcome } from '../shared/engine-protocol';
 import { APPROVE, BAR, SETTINGS, type ApprovalView, type BarView, type PermissionView, type TimelineRow, type TimelineView } from '../shared/ipc';
-import { KINDS, cleanUrl, kindInfo, type FolderAnswer, type KeyStatus, type ModelKind, type ModelStatus, type ProbeView, type SettingsView } from '../shared/models';
+import { KINDS, cleanUrl, kindInfo, type ExcludedAnswer, type FolderAnswer, type KeyStatus, type ModelKind, type ModelStatus, type ProbeView, type SettingsView } from '../shared/models';
 import { KeyStore, NoSecretStore } from './keys';
 import { EngineHost } from './engine-host';
 import { appName, asset, dataDir, helperPath, playgroundDataDir } from './paths';
-import { folderProblem, MAX_FILE_FOLDERS, prettyShortcut, SettingsStore, type Settings } from './settings';
+import { cleanAppName, COST_CAP_RANGE, folderProblem, MAX_EXCLUDED_APPS, MAX_FILE_FOLDERS, prettyShortcut, SettingsStore, type Settings } from './settings';
 import * as check from './validate';
 import { pictureView } from './picture';
 import { registerScheme } from './pages';
@@ -366,6 +367,8 @@ async function submit(text: string, from: From, o: { preview?: boolean; app?: st
     mode: o.preview ? 'preview' : s.mode,
     level: s.level,
     screenshots: s.screenshots,
+    excludedApps: s.excludedApps,
+    maxCostUsd: s.maxCostUsd,
     ...(o.app ? { app: o.app } : {}),
   };
   const out = await engine.call<SubmitOutcome>('submit', { text, options }, TASK_CALL_MS);
@@ -568,6 +571,9 @@ function settingsView(): SettingsView {
     binAvailable: process.platform === 'darwin' || process.platform === 'linux',
     vaultDays: s.vaultDays,
     vaultGb: s.vaultGb,
+    excludedApps: s.excludedApps,
+    alwaysExcluded: DEFAULT_EXCLUDED_APPS.map((a) => a.name),
+    maxCostUsd: s.maxCostUsd,
   };
 }
 
@@ -689,6 +695,27 @@ function registerSettingsIpc(): void {
     if (!own(e) || typeof path !== 'string') return refuse();
     settings.update({ fileFolders: settings.get().fileFolders.filter((f) => f !== path) });
     await applyFiles();
+    return settingsView();
+  });
+  ipcMain.handle(SETTINGS.setExcluded, (e, raw: unknown): ExcludedAnswer => {
+    const o = (raw ?? {}) as { add?: unknown; remove?: unknown };
+    if (!own(e)) throw new Error('Not allowed.');
+    const have = settings.get().excludedApps;
+    if (o.remove !== undefined) {
+      settings.update({ excludedApps: have.filter((a) => a !== o.remove) });
+      return { ok: true, view: settingsView() };
+    }
+    const name = cleanAppName(o.add);
+    if (!name) return { ok: false, message: 'Type an app’s name, like Banking, or its bundle id.', view: settingsView() };
+    if (have.some((a) => a.toLowerCase() === name.toLowerCase())) return { ok: true, view: settingsView() };
+    if (have.length >= MAX_EXCLUDED_APPS) return { ok: false, message: `Up to ${MAX_EXCLUDED_APPS} apps. Remove one first.`, view: settingsView() };
+    settings.update({ excludedApps: [...have, name] });
+    return { ok: true, view: settingsView() };
+  });
+  ipcMain.handle(SETTINGS.setCostCap, (e, raw: unknown) => {
+    const usd = (raw as { usd?: unknown } | null)?.usd;
+    if (!own(e)) return refuse();
+    if (typeof usd === 'number' && Number.isFinite(usd)) settings.update({ maxCostUsd: Math.min(COST_CAP_RANGE.max, Math.max(COST_CAP_RANGE.min, usd)) });
     return settingsView();
   });
   ipcMain.handle(SETTINGS.setStorage, async (e, raw: unknown) => {

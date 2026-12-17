@@ -1,7 +1,7 @@
 // Settings: choose the model, keep its key, see what leaves this computer, and set how Bungee acts.
 // A key typed here goes to the main process once and is never shown again, only its state.
 
-import { kindInfo, type FolderAnswer, type KindInfo, type ModelChoice, type ModelKind, type ProbeView, type SettingsView } from '../../shared/models';
+import { kindInfo, type ExcludedAnswer, type FolderAnswer, type KindInfo, type ModelChoice, type ModelKind, type ProbeView, type SettingsView } from '../../shared/models';
 
 interface Bridge {
   get(): Promise<SettingsView>;
@@ -16,6 +16,9 @@ interface Bridge {
   addFolder(): Promise<FolderAnswer>;
   removeFolder(path: string): Promise<SettingsView>;
   setStorage(s: { days: number; gb: number }): Promise<SettingsView>;
+  excludeApp(name: string): Promise<ExcludedAnswer>;
+  includeApp(name: string): Promise<ExcludedAnswer>;
+  setCostCap(usd: number): Promise<SettingsView>;
   onChanged(cb: (v: SettingsView) => void): void;
 }
 
@@ -469,6 +472,56 @@ vaultDays.addEventListener('change', () => void saveStorage());
 vaultGb.addEventListener('change', () => void saveStorage());
 
 // ---------------------------------------------------------------------------
+// Apps Bungee never sees, and the spending limit.
+
+const excludeMsg = $('exclude-msg');
+const excludeInput = $<HTMLInputElement>('exclude-input');
+const costCap = $<HTMLInputElement>('cost-cap');
+
+function renderPrivacy(v: SettingsView): void {
+  $('always-excluded').textContent = `Always hidden: ${v.alwaysExcluded.join(', ')}.`;
+  $('excluded').replaceChildren(
+    ...v.excludedApps.map((a) => {
+      const li = el('li');
+      const rm = el('button', 'btn', 'Remove');
+      rm.type = 'button';
+      rm.setAttribute('aria-label', `Stop excluding ${a}`);
+      rm.addEventListener('click', async () => {
+        const r = await bungee.includeApp(a);
+        excludeMsg.textContent = '';
+        render(r.view);
+        excludeInput.focus();
+      });
+      li.append(el('span', 'path', a), rm);
+      return li;
+    }),
+  );
+  if (document.activeElement !== costCap) costCap.value = v.maxCostUsd.toFixed(2);
+}
+
+$('exclude-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const r = await bungee.excludeApp(excludeInput.value);
+  excludeMsg.className = `msg ${r.ok ? '' : 'bad'}`;
+  excludeMsg.textContent = r.message ?? '';
+  if (r.ok) excludeInput.value = '';
+  render(r.view);
+});
+
+costCap.addEventListener('change', async () => {
+  const usd = Number(costCap.value);
+  const msg = $('cost-msg');
+  if (!Number.isFinite(usd) || usd < 0.05 || usd > 50) {
+    msg.className = 'help bad';
+    msg.textContent = 'Pick an amount from US$0.05 to US$50.';
+    return;
+  }
+  msg.className = 'help';
+  msg.textContent = 'Only paid cloud models cost anything. Models on this computer are free.';
+  render(await bungee.setCostCap(Math.round(usd * 100) / 100));
+});
+
+// ---------------------------------------------------------------------------
 
 function render(v: SettingsView): void {
   const first = view === null;
@@ -490,6 +543,7 @@ function render(v: SettingsView): void {
   permChip('perm-ax', v.permissions?.accessibility);
   permChip('perm-sr', v.permissions?.screenRecording);
   renderFiles(v);
+  renderPrivacy(v);
   $('version').textContent = v.version;
   $('data-dir').textContent = v.dataDir;
 }

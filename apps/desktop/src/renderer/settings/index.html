@@ -83,6 +83,18 @@
         <div id="shots" class="seg"></div>
         <p id="shots-help" class="help"></p>
       </fieldset>
+      <fieldset class="seg-group">
+        <legend class="tag">Apps Bungee never sees</legend>
+        <p class="help">Nothing from these apps goes to a model: not their name, window titles or contents. Bungee never acts in them either.</p>
+        <p id="always-excluded" class="help always"></p>
+        <ul id="excluded" class="folder-list" aria-label="Apps you excluded"></ul>
+        <form id="exclude-form" class="exclude-row">
+          <label for="exclude-input" class="sr-only">App name or bundle id</label>
+          <input id="exclude-input" class="input" type="text" maxlength="100" placeholder="An app’s name, like Banking, or its bundle id" autocomplete="off" spellcheck="false">
+          <button class="btn" type="submit">Exclude</button>
+        </form>
+        <p id="exclude-msg" class="msg" role="status" aria-live="polite"></p>
+      </fieldset>
     </section>
 
     <section id="behaviour" class="sec" aria-labelledby="h-behaviour">
@@ -97,6 +109,13 @@
         <legend class="tag">When Bungee asks first</legend>
         <div id="levels" class="seg"></div>
         <p id="level-help" class="help"></p>
+      </fieldset>
+      <fieldset class="seg-group">
+        <legend class="tag">Spending limit per task</legend>
+        <div class="storage-row">
+          <label for="cost-cap">Stop a task when it has cost</label><span class="unit">US$</span><input id="cost-cap" class="input num" type="number" min="0.05" max="50" step="0.05">
+        </div>
+        <p id="cost-msg" class="help">Only paid cloud models cost anything. Models on this computer are free.</p>
       </fieldset>
       <div class="kv">
         <span class="tag">Open the bar</span><kbd id="shortcut" class="kbd"></kbd>

@@ -70,7 +70,7 @@ body { display: flex; flex-direction: column; overflow: hidden; font-size: 13.5p
 .msg { margin: 0 0 12px; font-size: 12.5px; line-height: 1.45; }
 .msg:empty { display: none; }
 .msg.good { color: var(--good); }
-.msg.bad { color: var(--bad); }
+.msg.bad, .help.bad { color: var(--bad); }
 .msg.warn { color: var(--warn); }
 .row-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
@@ -123,6 +123,13 @@ body { display: flex; flex-direction: column; overflow: hidden; font-size: 13.5p
 .storage-row label + .input { margin-right: 0; }
 .input.num { width: 76px; height: 30px; }
 .storage-row span { margin-right: 14px; color: var(--muted); }
+.storage-row span.unit { margin-right: 0; }
+
+/* Excluded apps */
+.always { font-size: 12px; }
+.exclude-row { display: flex; gap: 8px; margin-top: 10px; }
+.exclude-row .input { flex: 1; height: 32px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* Permissions */
 .perm-list { display: flex; flex-direction: column; gap: 8px; }

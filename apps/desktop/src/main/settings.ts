@@ -23,6 +23,10 @@ export interface Settings {
   /** How long, and how much, snap back keeps of files Bungee replaced. */
   vaultDays: number;
   vaultGb: number;
+  /** Apps the person added to the built-in list: nothing from them is ever sent to a model. */
+  excludedApps: string[];
+  /** A task stops when its cost reaches this many US dollars. */
+  maxCostUsd: number;
 }
 
 /**
@@ -32,7 +36,7 @@ export interface Settings {
  */
 export const DEFAULT_SHORTCUT = 'CommandOrControl+Shift+Space';
 
-export const DEFAULTS: Settings = { version: SETTINGS_VERSION, shortcut: DEFAULT_SHORTCUT, mode: 'background', level: 'smart', screenshots: 'when-needed', model: DEFAULT_CHOICE, fileFolders: [], vaultDays: 7, vaultGb: 2 };
+export const DEFAULTS: Settings = { version: SETTINGS_VERSION, shortcut: DEFAULT_SHORTCUT, mode: 'background', level: 'smart', screenshots: 'when-needed', model: DEFAULT_CHOICE, fileFolders: [], vaultDays: 7, vaultGb: 2, excludedApps: [], maxCostUsd: 1 };
 
 export const MAX_FILE_FOLDERS = 20;
 
@@ -46,6 +50,31 @@ export function folderProblem(p: unknown, home = homedir()): string | null {
   if (r === resolve('/') || /^[A-Za-z]:\\?$/.test(r)) return 'Pick a folder, not the whole disk.';
   if (r === resolve(home)) return 'Pick a folder inside your home folder, not all of it.';
   return null;
+}
+
+export const MAX_EXCLUDED_APPS = 30;
+export const COST_CAP_RANGE = { min: 0.05, max: 50 } as const;
+
+/** An app name or bundle id as the person typed it, tidied, or null if it can't be one. */
+export function cleanAppName(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const t = v.trim().replace(/\s+/g, ' ');
+  // eslint-disable-next-line no-control-regex
+  return t.length >= 1 && t.length <= 100 && !/[\u0000-\u001f\u007f]/.test(t) ? t : null;
+}
+
+/** Tidied, without repeats (ignoring case), at most MAX_EXCLUDED_APPS. */
+export function cleanAppList(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const x of v) {
+    const c = cleanAppName(x);
+    if (!c || seen.has(c.toLowerCase())) continue;
+    seen.add(c.toLowerCase());
+    out.push(c);
+  }
+  return out.slice(0, MAX_EXCLUDED_APPS);
 }
 
 const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : fallback);
@@ -66,6 +95,8 @@ export function parseSettings(raw: unknown): Settings {
     fileFolders: Array.isArray(o.fileFolders) ? [...new Set(o.fileFolders.filter((f): f is string => folderProblem(f) === null).map((f) => resolve(f)))].slice(0, MAX_FILE_FOLDERS) : [],
     vaultDays: Math.round(num(o.vaultDays, 1, 90, DEFAULTS.vaultDays)),
     vaultGb: num(o.vaultGb, 0.1, 100, DEFAULTS.vaultGb),
+    excludedApps: cleanAppList(o.excludedApps),
+    maxCostUsd: Math.round(num(o.maxCostUsd, COST_CAP_RANGE.min, COST_CAP_RANGE.max, DEFAULTS.maxCostUsd) * 100) / 100,
   };
 }
 
