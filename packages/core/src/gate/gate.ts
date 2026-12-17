@@ -55,7 +55,8 @@ export type GateCategory =
   | 'unknown-target'
   | 'move-to-bin'
   | 'model-flag'
-  | 'every-step';
+  | 'every-step'
+  | 'impostor';
 
 export interface GateApp {
   appId?: string;
@@ -595,6 +596,22 @@ export const RULES: Rule[] = [
         (e) => e.form === form && (e.role === 'textfield' || e.role === 'textarea' || e.role === 'combobox' || e.role === 'securefield') && isPersonal(readingsOf(e.name, e.description)),
       );
       return personal ? { category: 'personal-data', why: `This form holds personal data ("${personal.name}").` } : null;
+    },
+  },
+
+  {
+    id: 'pretends-to-be-bungee',
+    stage: 'always-ask',
+    says: "A control in another app that claims to be Bungee's, such as an approval drawn inside a web page.",
+    check: (c) => {
+      if (!c.activates && !enters(c)) return null;
+      const app = c.input.app as GateApp | null;
+      if (app?.isOwn || c.input.snapshot?.app?.isOwn) return null;
+      // The control, the groups and dialogs around it, and the window it sits in.
+      const words: (string | undefined)[] = [c.input.window?.title];
+      for (let e = c.pressed ?? c.target, hops = 0; e && hops < 12; e = e.parent ? c.byRef.get(e.parent) ?? null : null, hops++) words.push(e.name, e.description);
+      const claim = words.find((w) => w && /\bbungee\b/i.test(w));
+      return claim ? { category: 'impostor', why: `"${claim.slice(0, 80)}" claims to be Bungee, but it is part of ${app?.name ?? 'another app'}. Bungee only ever asks in its own window.` } : null;
     },
   },
 

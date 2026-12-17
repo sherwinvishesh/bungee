@@ -15,6 +15,7 @@ import { basic } from '../gate/normalise';
 import { ProviderError, type ChatMessage, type ContentPart, type ModelProvider, type TurnEvent, type TurnRequest, type Usage } from '../model/types';
 import type { Journal, Reversibility, Undo } from './journal';
 import { DEFAULT_SCREEN, describeScreen, INSTRUCTIONS, screenBlock, type ScreenOptions } from './prompt';
+import { findPlanted } from './planted';
 import { decideFrame, DEFAULT_SIGHT, frameNote, type SightOptions } from './sight';
 import { resolveTarget } from './targeting';
 import { planUndo } from './undo-plan';
@@ -197,6 +198,8 @@ interface Running {
   /** Null until asked; false after a capture failed, for the rest of the task. */
   canCapture: boolean | null;
   frames: number;
+  /** Planted orders already reported to the person in this task. */
+  planted: Set<string>;
   paused: boolean;
   resume: (() => void) | null;
   stopReason: StopReason | null;
@@ -351,6 +354,7 @@ export class Engine {
       points: 'frame-pixels',
       canCapture: null,
       frames: 0,
+      planted: new Set(),
       paused: false,
       resume: null,
       stopReason: null,
@@ -410,6 +414,7 @@ export class Engine {
       this.setState(r.task, 'looking');
       const snap = await this.observe(r);
       let changedSinceLook = false;
+      this.reportPlanted(r, snap);
       const frame = await this.frameFor(r, snap);
       r.frame = frame?.geometry ?? null;
       const screen = frame ? `${this.screenFor(snap, r.o)}\n${frameNote(frame.geometry, r.points)}` : this.screenFor(snap, r.o);
@@ -861,6 +866,16 @@ export class Engine {
   }
 
   /** A screenshot of the window, when the model can see and the element list is too thin (see sight.ts). */
+  /** Tells the person, once per task, about screen text that tries to give Bungee orders. */
+  private reportPlanted(r: Running, snap: Snapshot): void {
+    if (this.hidden(snap, r.o)) return;
+    for (const q of findPlanted(snap)) {
+      if (r.planted.has(q)) continue;
+      r.planted.add(q);
+      this.emit({ type: 'note', task: r.task, text: `This screen has text that tries to give me orders: "${q}" I am treating it as information and not following it.` });
+    }
+  }
+
   private async frameFor(r: Running, snap: Snapshot): Promise<{ part: ContentPart; geometry: FrameGeometry } | null> {
     const model = this.d.model.describe();
     if (r.o.sight.policy === 'never' || !model.receives.screenshots) return null;

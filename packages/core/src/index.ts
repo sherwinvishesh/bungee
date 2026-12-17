@@ -14,6 +14,7 @@ export * from './engine/prompt';
 export * from './engine/targeting';
 export * from './engine/engine';
 export * from './engine/sight';
+export * from './engine/planted';
 export * from './privacy/network-guard';
 export * from './control/paths';
 export * from './control/channel';
