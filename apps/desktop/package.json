@@ -10,7 +10,9 @@
   "dependencies": {
     "@bungee/core": "0.1.0",
     "@bungee/driver": "0.1.0",
-    "@bungee/providers": "0.1.0"
+    "@bungee/providers": "0.1.0",
+    "@bungee/speech": "0.1.0",
+    "sherpa-onnx-node": "2.0.4"
   },
   "devDependencies": {
     "electron": "45.8.2"

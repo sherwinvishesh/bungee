@@ -30,6 +30,12 @@ function repoUrl(dir) {
   }
 }
 
+/** The standard Apache 2.0 text, for packages that declare it but ship no copy; taken from a package that does. */
+function apacheText() {
+  const t = licenceText('node_modules/typescript');
+  return t && /^Apache License\s+Version 2\.0/.test(t) ? t : null;
+}
+
 function licenceText(dir) {
   const abs = join(root, dir);
   if (!existsSync(abs)) return null;
@@ -42,13 +48,49 @@ const tools = [];
 for (const [key, v] of Object.entries(lock)) {
   if (!key.startsWith('node_modules/') || v.link) continue;
   const name = key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length);
-  const row = { key, name, version: v.version, licence: v.license ?? 'see package', url: repoUrl(key) };
+  // A native build for another platform isn't installed here, so its page on npm stands in for its source.
+  const row = { key, name, version: v.version, licence: v.license ?? 'see package', url: repoUrl(key) || `https://www.npmjs.com/package/${name}` };
   // Electron is a dev dependency of the workspace but ships as the app's runtime.
   if (name === 'electron') shipped.push({ ...row, note: 'the app runtime (includes Chromium and Node.js)' });
   else if (!v.dev && !v.optional) shipped.push(row);
-  else if (!v.dev && v.optional) continue;
+  // Native builds for one platform each; an installer carries only its own.
+  else if (!v.dev && v.optional) shipped.push({ ...row, note: 'native build for one platform' });
   else if (!key.includes('/node_modules/', 'node_modules/'.length) && !name.startsWith('@types/')) tools.push(row);
 }
+// Libraries compiled into a package above rather than listed in the lockfile.
+const MIT_MICROSOFT = `MIT License
+
+Copyright (c) Microsoft Corporation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.`;
+shipped.push({ key: '', name: 'ONNX Runtime', version: '1.28.2', licence: 'MIT', url: 'https://github.com/microsoft/onnxruntime', note: 'compiled into the sherpa-onnx native builds', text: MIT_MICROSOFT });
+
+// Models Bungee can download when the person asks. Kept in step with packages/speech/src/catalog.ts by a test there.
+const models = [
+  {
+    name: 'NVIDIA Parakeet TDT 0.6B v2 (English), int8 ONNX export',
+    licence: 'CC BY 4.0',
+    url: 'https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2',
+    credit: 'Parakeet TDT 0.6B v2 by NVIDIA, licensed CC BY 4.0; ONNX export by the sherpa-onnx project (Apache-2.0). NVIDIA does not endorse Bungee.',
+  },
+];
+
 const byName = (a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version);
 shipped.sort(byName);
 
@@ -87,6 +129,14 @@ const md = [
   '',
   ...table(shipped),
   '',
+  '## Models downloaded only when the person asks (not shipped)',
+  '',
+  'Push-to-talk needs a speech model. Settings downloads it from the address below, pinned to one revision and checked file by file against SHA-256 hashes.',
+  '',
+  '| Model | Licence | Source | Credit |',
+  '|---|---|---|---|',
+  ...models.map((m) => `| ${cell(m.name)} | ${m.licence} | ${m.url} | ${cell(m.credit)} |`),
+  '',
   '## Used to build and test Bungee (not shipped)',
   '',
   ...table(directTools),
@@ -108,7 +158,7 @@ if (args.includes('--check')) {
 
 if (licensesOut) {
   const parts = shipped.map((r) => {
-    const text = licenceText(r.key);
+    const text = r.text ?? (r.key ? licenceText(r.key) : null) ?? (r.licence === 'Apache-2.0' ? apacheText() : null);
     return `${'='.repeat(72)}\n${r.name} ${r.version} (${r.licence})\n${r.url}\n${'='.repeat(72)}\n\n${text ?? `No licence file is included in this package. Its package.json declares ${r.licence}.`}\n`;
   });
   writeFileSync(licensesOut, `Licence texts for the open-source packages shipped inside Bungee.\n\n${parts.join('\n')}`);
