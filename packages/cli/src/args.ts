@@ -6,7 +6,10 @@ export type Command =
   | { cmd: 'permissions-open'; pane: 'accessibility' | 'screenRecording' }
   | { cmd: 'look'; app: string | null; elements: boolean }
   | { cmd: 'playground'; scene: string | null }
-  | { cmd: 'mode'; mode: 'preview' | 'background' | 'drive' | null };
+  | { cmd: 'mode'; mode: 'preview' | 'background' | 'drive' | null }
+  | { cmd: 'model'; set: { kind: string; model: string; baseUrl?: string } | null }
+  | { cmd: 'model-test' }
+  | { cmd: 'key'; kind: string; remove: boolean; session: boolean };
 
 export interface Parsed {
   command: Command;
@@ -42,6 +45,15 @@ Usage:
   bungee playground [--scene <name>]   Open the practice app
   bungee playground close      Close it
   bungee mode [preview|background|drive]   Show or change how Bungee acts
+  bungee model                 Show which model Bungee uses and where it runs
+  bungee model <provider> <model> [<address>]
+                               Switch model: ollama, openai, anthropic, gemini or
+                               openai-compatible
+  bungee model test            Check the model can see, follow the format, and how fast it is
+  bungee key <provider> [--session]
+                               Save an API key, read from the keyboard or a pipe, never
+                               from the command line. --session keeps it until Bungee quits
+  bungee key <provider> remove Remove a saved key
   bungee show | hide           Show or hide the bar
   bungee quit                  Quit Bungee
 
@@ -61,7 +73,7 @@ Approvals are never given from here. Bungee asks you in its own window.
 `;
 
 export function parseArgs(argv: string[]): Parsed {
-  const flags = { json: false, dev: false, quiet: false, preview: false, elements: false };
+  const flags = { json: false, dev: false, quiet: false, preview: false, elements: false, session: false };
   let app: string | null = null;
   let scene: string | null = null;
   let timeoutMs: number | null = null;
@@ -87,6 +99,7 @@ export function parseArgs(argv: string[]): Parsed {
     else if (a === '--quiet' || a === '-q') flags.quiet = true;
     else if (a === '--preview') flags.preview = true;
     else if (a === '--elements') flags.elements = true;
+    else if (a === '--session') flags.session = true;
     else if (a === '--app') app = value();
     else if (a === '--scene') scene = value();
     else if (a === '--timeout') {
@@ -141,6 +154,19 @@ export function parseArgs(argv: string[]): Parsed {
       if (m === undefined) return { ...base, command: { cmd: 'mode', mode: null } };
       if (m !== 'preview' && m !== 'background' && m !== 'drive') throw new UsageError(`${m} is not a mode. Use preview, background or drive.`);
       return { ...base, command: { cmd: 'mode', mode: m } };
+    }
+    case 'model': {
+      if (rest.length === 0) return { ...base, command: { cmd: 'model', set: null } };
+      if (rest.length === 1 && rest[0] === 'test') return { ...base, command: { cmd: 'model-test' } };
+      if (rest.length < 2 || rest.length > 3) throw new UsageError('Use bungee model, bungee model test, or bungee model <provider> <model> [<address>].');
+      const [kind, model, baseUrl] = rest as [string, string, string | undefined];
+      return { ...base, command: { cmd: 'model', set: { kind, model, ...(baseUrl ? { baseUrl } : {}) } } };
+    }
+    case 'key': {
+      const [kind, what] = rest;
+      if (!kind || rest.length > 2 || (what !== undefined && what !== 'remove'))
+        throw new UsageError('Use bungee key <provider> [--session], or bungee key <provider> remove. The key is read from the keyboard or a pipe.');
+      return { ...base, command: { cmd: 'key', kind, remove: what === 'remove', session: flags.session } };
     }
     default:
       throw new UsageError(`Unknown command ${verb}. Try bungee --help.`);

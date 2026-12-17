@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+<title>Bungee Settings</title>
+<link rel="stylesheet" href="../shared/theme.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="grid-ground">
+<header class="top">
+  <svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><defs><mask id="mk"><rect width="100" height="100" fill="#fff"/><path class="m-cut" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></mask></defs><circle class="m-ring" cx="50" cy="45" r="28" mask="url(#mk)"/><path class="m-arrow" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></svg>
+  <span class="brand">Bungee</span><span class="slash" aria-hidden="true">/</span><span class="tag">Settings</span>
+  <span id="in-use" class="in-use chip" role="status"><span class="led" aria-hidden="true"></span><span id="in-use-text">Starting</span></span>
+</header>
+
+<div class="layout">
+  <nav class="rail" aria-label="Settings sections">
+    <a href="#model" class="rail-link" data-for="model"><span class="idx">01</span>Model</a>
+    <a href="#privacy" class="rail-link" data-for="privacy"><span class="idx">02</span>What leaves</a>
+    <a href="#behaviour" class="rail-link" data-for="behaviour"><span class="idx">03</span>Behaviour</a>
+    <a href="#access" class="rail-link" data-for="access"><span class="idx">04</span>Permissions</a>
+    <a href="#about" class="rail-link" data-for="about"><span class="idx">05</span>About</a>
+  </nav>
+
+  <main id="main" class="main">
+    <section id="model" class="sec" aria-labelledby="h-model">
+      <h2 id="h-model" class="sec-title"><span class="tag">01</span>Model</h2>
+      <p class="lead">The model is Bungee’s brain. It reads what is on the screen and decides the next step. Short commands like “scroll down” never use it.</p>
+
+      <div id="kinds" class="kinds" role="radiogroup" aria-label="Where the model runs"></div>
+
+      <div class="panel" id="config">
+        <div class="field">
+          <label for="model-name" class="tag">Model name</label>
+          <input id="model-name" class="input mono" list="model-list" autocomplete="off" spellcheck="false" maxlength="128">
+          <datalist id="model-list"></datalist>
+          <p id="model-help" class="help"></p>
+        </div>
+        <div class="field" id="url-field">
+          <label for="base-url" class="tag">Address</label>
+          <input id="base-url" class="input mono" autocomplete="off" spellcheck="false" maxlength="512">
+          <p id="url-help" class="help"></p>
+        </div>
+        <div class="field" id="key-field">
+          <label for="key" class="tag">API key</label>
+          <div class="key-row">
+            <input id="key" class="input mono" type="password" autocomplete="off" spellcheck="false" maxlength="512">
+            <button id="key-save" class="btn" type="button">Save key</button>
+            <button id="key-session" class="btn" type="button" hidden>Keep until Bungee quits</button>
+          </div>
+          <div class="key-state">
+            <span id="key-chip" class="chip"></span>
+            <button id="key-clear" class="btn quiet" type="button">Remove key</button>
+          </div>
+          <p id="key-help" class="help"></p>
+        </div>
+        <p id="config-msg" class="msg" role="status" aria-live="polite"></p>
+        <div class="row-actions">
+          <button id="apply" class="btn primary" type="button">Use this model</button>
+          <button id="test" class="btn" type="button">Test the model in use</button>
+        </div>
+      </div>
+
+      <div class="panel readout" id="probe" hidden aria-live="polite">
+        <div class="readout-head"><span class="tag">Test result</span><span id="probe-chip" class="chip"></span></div>
+        <p id="probe-msg" class="probe-msg"></p>
+        <dl id="probe-grid" class="probe-grid"></dl>
+        <ul id="probe-notes" class="notes"></ul>
+      </div>
+    </section>
+
+    <section id="privacy" class="sec" aria-labelledby="h-privacy">
+      <h2 id="h-privacy" class="sec-title"><span class="tag">02</span>What leaves this computer</h2>
+      <p class="lead">For the model in use. Bungee sends nothing anywhere else: no usage data, no crash reports.</p>
+      <table class="table">
+        <thead><tr><th scope="col">What</th><th scope="col">Where it goes</th></tr></thead>
+        <tbody id="leaves"></tbody>
+      </table>
+    </section>
+
+    <section id="behaviour" class="sec" aria-labelledby="h-behaviour">
+      <h2 id="h-behaviour" class="sec-title"><span class="tag">03</span>Behaviour</h2>
+      <p class="lead">These apply to every task. The bar also lets you switch how Bungee acts.</p>
+      <fieldset class="seg-group">
+        <legend class="tag">How Bungee acts</legend>
+        <div id="modes" class="seg"></div>
+        <p id="mode-help" class="help"></p>
+      </fieldset>
+      <fieldset class="seg-group">
+        <legend class="tag">When Bungee asks first</legend>
+        <div id="levels" class="seg"></div>
+        <p id="level-help" class="help"></p>
+      </fieldset>
+      <div class="kv">
+        <span class="tag">Open the bar</span><kbd id="shortcut" class="kbd"></kbd>
+        <span class="tag">Stop at any time</span><span><kbd class="kbd">Esc</kbd> <kbd class="kbd">Esc</kbd></span>
+      </div>
+    </section>
+
+    <section id="access" class="sec" aria-labelledby="h-access">
+      <h2 id="h-access" class="sec-title"><span class="tag">04</span>Permissions</h2>
+      <p class="lead">The system decides these. Bungee opens the right page; you turn the switch.</p>
+      <div class="perm-list">
+        <div class="perm"><div><strong>Accessibility</strong><p class="help">Read and use other apps. Bungee can’t act without it.</p></div><span id="perm-ax" class="chip"></span><button id="open-ax" class="btn" type="button">Open</button></div>
+        <div class="perm"><div><strong>Screen Recording</strong><p class="help">See apps that don’t describe their contents. Optional.</p></div><span id="perm-sr" class="chip"></span><button id="open-sr" class="btn" type="button">Open</button></div>
+      </div>
+    </section>
+
+    <section id="about" class="sec" aria-labelledby="h-about">
+      <h2 id="h-about" class="sec-title"><span class="tag">05</span>About</h2>
+      <div class="kv">
+        <span class="tag">Version</span><span id="version" class="mono"></span>
+        <span class="tag">Data folder</span><span id="data-dir" class="mono path"></span>
+        <span class="tag">Licence</span><span>MIT. Open source. Not affiliated with OpenAI, Anthropic or Google.</span>
+      </div>
+      <div class="row-actions"><button id="playground" class="btn" type="button">Open the Playground</button></div>
+    </section>
+  </main>
+</div>
+<script src="main.js"></script>
+</body>
+</html>

@@ -52,6 +52,22 @@ describe('parseArgs', () => {
     expect(parseArgs(['--timeout', '2.5', 'status']).timeoutMs).toBe(2500);
   });
 
+  it('reads the model and key commands', () => {
+    expect(parseArgs(['model']).command).toEqual({ cmd: 'model', set: null });
+    expect(parseArgs(['model', 'test']).command).toEqual({ cmd: 'model-test' });
+    expect(parseArgs(['model', 'openai', 'gpt-6-luna']).command).toEqual({ cmd: 'model', set: { kind: 'openai', model: 'gpt-6-luna' } });
+    expect(parseArgs(['model', 'openai-compatible', 'llama3', 'http://127.0.0.1:1234/v1']).command).toEqual({
+      cmd: 'model',
+      set: { kind: 'openai-compatible', model: 'llama3', baseUrl: 'http://127.0.0.1:1234/v1' },
+    });
+    expect(() => parseArgs(['model', 'openai'])).toThrow(UsageError);
+    expect(parseArgs(['key', 'openai']).command).toEqual({ cmd: 'key', kind: 'openai', remove: false, session: false });
+    expect(parseArgs(['key', 'openai', '--session']).command).toEqual({ cmd: 'key', kind: 'openai', remove: false, session: true });
+    expect(parseArgs(['key', 'openai', 'remove']).command).toEqual({ cmd: 'key', kind: 'openai', remove: true, session: false });
+    expect(() => parseArgs(['key'])).toThrow(UsageError);
+    expect(() => parseArgs(['key', 'openai', 'sk-pasted-on-the-command-line'])).toThrow(UsageError);
+  });
+
   it('maps task results to exit codes', () => {
     expect(exitForStatus('done')).toBe(EXIT.ok);
     expect(exitForStatus('previewed')).toBe(EXIT.ok);
@@ -120,6 +136,37 @@ describe('main, against a real control channel', () => {
   it('cannot approve anything', async () => {
     const { run } = await start({});
     expect(await run(['approve'])).toBe(EXIT.usage);
+  });
+
+  it('reads a key from the keyboard, never the command line, and never prints it', async () => {
+    const seen: unknown[] = [];
+    const { out, err, run } = await start({
+      key: (p) => {
+        seen.push(p);
+        return { message: 'Key kept until Bungee quits.', key: { saved: true, where: 'session' } };
+      },
+    });
+    const io = (secret: string) => ({ out: (s: string) => out.push(s), err: (s: string) => err.push(s), env: { BUNGEE_HOME: dir }, version: '9.9.9', readSecret: async () => secret });
+    expect(await main(['key', 'openai', '--session'], io('  sk-test-0123456789abcdef\n'))).toBe(EXIT.ok);
+    expect(seen).toEqual([{ kind: 'openai', key: 'sk-test-0123456789abcdef', session: true }]);
+    expect(out.join('')).toBe('Key kept until Bungee quits.\n');
+    expect(out.join('') + err.join('')).not.toContain('sk-test');
+    expect(await main(['key', 'openai'], io('   '))).toBe(EXIT.usage);
+    expect(seen).toHaveLength(1);
+    expect(await run(['key', 'openai'])).toBe(EXIT.usage);
+  });
+
+  it('removes a key without asking for one', async () => {
+    const seen: unknown[] = [];
+    const { out, run } = await start({
+      key: (p) => {
+        seen.push(p);
+        return { message: 'Key removed.' };
+      },
+    });
+    expect(await run(['key', 'anthropic', 'remove'])).toBe(EXIT.ok);
+    expect(seen).toEqual([{ kind: 'anthropic', remove: true }]);
+    expect(out.join('')).toBe('Key removed.\n');
   });
 
   it('prints help and the version without connecting', async () => {

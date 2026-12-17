@@ -1,0 +1,441 @@
+// Settings: choose the model, keep its key, see what leaves this computer, and set how Bungee acts.
+// A key typed here goes to the main process once and is never shown again, only its state.
+
+import { kindInfo, type KindInfo, type ModelChoice, type ModelKind, type ProbeView, type SettingsView } from '../../shared/models';
+
+interface Bridge {
+  get(): Promise<SettingsView>;
+  setModel(choice: ModelChoice): Promise<SettingsView>;
+  setKey(kind: string, key: string, session: boolean): Promise<{ ok: boolean; message: string; view: SettingsView }>;
+  clearKey(kind: string): Promise<SettingsView>;
+  test(): Promise<ProbeView>;
+  localModels(baseUrl: string): Promise<{ name: string; bytes: number }[]>;
+  setBehaviour(b: { mode?: string; level?: string }): Promise<SettingsView>;
+  openPermission(pane: 'accessibility' | 'screenRecording'): void;
+  openPlayground(): void;
+  onChanged(cb: (v: SettingsView) => void): void;
+}
+
+const bungee = (window as unknown as { bungee: Bridge }).bungee;
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+const kindsEl = $('kinds');
+const modelName = $<HTMLInputElement>('model-name');
+const modelList = $<HTMLDataListElement>('model-list');
+const modelHelp = $('model-help');
+const urlField = $('url-field');
+const baseUrl = $<HTMLInputElement>('base-url');
+const urlHelp = $('url-help');
+const keyField = $('key-field');
+const keyInput = $<HTMLInputElement>('key');
+const keySave = $<HTMLButtonElement>('key-save');
+const keySession = $<HTMLButtonElement>('key-session');
+const keyChip = $('key-chip');
+const keyClear = $<HTMLButtonElement>('key-clear');
+const keyHelp = $('key-help');
+const configMsg = $('config-msg');
+const apply = $<HTMLButtonElement>('apply');
+const testBtn = $<HTMLButtonElement>('test');
+const probe = $('probe');
+const probeChip = $('probe-chip');
+const probeMsg = $('probe-msg');
+const probeGrid = $('probe-grid');
+const probeNotes = $('probe-notes');
+const inUse = $('in-use');
+const inUseText = $('in-use-text');
+
+const DEFAULT_URL: Partial<Record<ModelKind, string>> = { ollama: 'http://127.0.0.1:11434' };
+const WHERE: Record<ModelKind, string> = {
+  ollama: 'On this computer',
+  openai: 'Cloud',
+  anthropic: 'Cloud',
+  gemini: 'Cloud',
+  'openai-compatible': 'Your server',
+};
+
+let view: SettingsView | null = null;
+/** The provider being looked at, which may not be the one in use yet. */
+let draft: ModelKind = 'ollama';
+/** What was typed per provider, so moving between cards keeps it. */
+const typed: Partial<Record<ModelKind, { model: string; url: string }>> = {};
+let installed: string[] = [];
+
+function say(text: string, tone: '' | 'good' | 'bad' | 'warn' = ''): void {
+  configMsg.textContent = text;
+  configMsg.className = `msg ${tone}`;
+}
+
+// ---------------------------------------------------------------------------
+// Provider cards
+
+const GROUPS: [string, ModelKind[]][] = [
+  ['Runs on your own machines', ['ollama', 'openai-compatible']],
+  ['Cloud, with your API key', ['openai', 'anthropic', 'gemini']],
+];
+
+function renderKinds(): void {
+  kindsEl.replaceChildren();
+  for (const [title, members] of GROUPS) {
+    kindsEl.append(el('div', 'kind-group tag', title));
+    for (const kind of members) kindsEl.append(kindCard(kindInfo(kind)));
+  }
+}
+
+function kindCard(k: KindInfo): HTMLButtonElement {
+  const b = el('button', `kind ${k.needsKey ? 'cloud' : 'local'}`);
+  b.type = 'button';
+  b.setAttribute('role', 'radio');
+  b.setAttribute('aria-checked', String(k.kind === draft));
+  b.tabIndex = k.kind === draft ? 0 : -1;
+  b.dataset.kind = k.kind;
+  b.append(el('span', 'kind-name', k.label), el('span', 'kind-blurb', k.blurb));
+  const meta = el('span', 'kind-meta');
+  if (!k.needsKey) meta.append(el('span', `chip${k.kind === 'ollama' ? ' good' : ''}`, WHERE[k.kind]));
+  if (view?.choice.kind === k.kind) meta.append(el('span', 'chip on', 'In use'));
+  const ks = view?.keys[k.kind];
+  if (k.needsKey) meta.append(el('span', ks?.saved ? 'chip' : 'chip warn', !ks?.saved ? 'Needs a key' : ks.where === 'session' ? 'Key until quit' : 'Key saved'));
+  b.append(meta);
+  b.addEventListener('click', () => pick(k.kind, true));
+  return b;
+}
+
+kindsEl.addEventListener('keydown', (e) => {
+  const order = GROUPS.flatMap(([, m]) => m);
+  const i = order.indexOf(draft);
+  const next = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? i - 1 : null;
+  if (next === null) return;
+  e.preventDefault();
+  pick(order[(next + order.length) % order.length] ?? draft, true);
+  (kindsEl.querySelector('[aria-checked="true"]') as HTMLElement | null)?.focus();
+});
+
+function remember(): void {
+  typed[draft] = { model: modelName.value.trim(), url: baseUrl.value.trim() };
+}
+
+function pick(kind: ModelKind, user: boolean): void {
+  if (user) remember();
+  draft = kind;
+  const info = kindInfo(kind);
+  const inUseHere = view?.choice.kind === kind;
+  const t = typed[kind];
+  modelName.value = t?.model ?? (inUseHere ? view!.choice.model : info.defaultModel);
+  baseUrl.value = t?.url ?? (inUseHere ? (view!.choice.baseUrl ?? '') : '');
+  if (user) say('');
+  renderKinds();
+  renderConfig(info);
+  if (kind === 'ollama') void loadInstalled();
+}
+
+// ---------------------------------------------------------------------------
+// The form for the chosen provider
+
+function renderConfig(info: KindInfo): void {
+  urlField.hidden = !info.takesUrl;
+  baseUrl.placeholder = DEFAULT_URL[info.kind] ?? 'http://127.0.0.1:1234/v1';
+  urlHelp.textContent =
+    info.kind === 'ollama'
+      ? 'Leave empty to use Ollama on this computer.'
+      : 'The address of a server that speaks the OpenAI Chat Completions format. Use http only on this computer or your own network.';
+
+  modelName.placeholder = info.defaultModel || 'The model name your server uses';
+  const names = new Set<string>([...info.suggestions, ...(info.kind === 'ollama' ? installed : [])]);
+  modelList.replaceChildren(...[...names].map((n) => Object.assign(el('option'), { value: n })));
+  modelHelp.textContent =
+    info.kind === 'ollama'
+      ? installed.length
+        ? `Installed here: ${installed.slice(0, 6).join(', ')}${installed.length > 6 ? '…' : ''}. A model that can see images works best.`
+        : 'Install a model with Ollama first, for example: ollama pull qwen3-vl:2b-instruct'
+      : info.suggestions.length
+        ? `Suggested: ${info.suggestions.join(', ')}.`
+        : '';
+
+  const usesKey = info.needsKey || info.kind === 'openai-compatible';
+  keyField.hidden = !usesKey;
+  if (usesKey) renderKey(info);
+  apply.textContent = view?.choice.kind === info.kind ? 'Save changes' : `Use ${info.label}`;
+}
+
+function renderKey(info: KindInfo): void {
+  const ks = view?.keys[info.kind];
+  const secure = view?.secureStorage !== false;
+  keyInput.value = '';
+  keyInput.placeholder = ks?.saved ? 'Paste a new key to replace the saved one' : info.needsKey ? 'Paste your key' : 'Only if your server asks for one';
+  keySave.hidden = !secure;
+  keySession.hidden = secure;
+  keyClear.hidden = !ks?.saved || ks.where === 'environment';
+  keyChip.className = `chip ${ks?.saved ? 'good' : info.needsKey ? 'warn' : ''}`;
+  keyChip.textContent = !ks?.saved
+    ? 'No key saved'
+    : ks.where === 'keychain'
+      ? 'Saved, encrypted by the system'
+      : ks.where === 'session'
+        ? 'Kept until Bungee quits'
+        : 'From the environment (development)';
+  keyHelp.textContent = secure
+    ? 'The key is encrypted with this computer’s secret store and is never shown again.'
+    : 'This computer has no secret store Bungee can use, so it won’t write the key to disk. It can keep the key in memory until Bungee quits.';
+}
+
+async function loadInstalled(): Promise<void> {
+  try {
+    const list = await bungee.localModels(baseUrl.value.trim());
+    installed = list.map((m) => m.name);
+  } catch {
+    installed = [];
+  }
+  if (draft === 'ollama') renderConfig(kindInfo('ollama'));
+}
+
+async function saveKey(session: boolean): Promise<boolean> {
+  const key = keyInput.value;
+  if (!key.trim()) return true;
+  keyInput.value = '';
+  const r = await bungee.setKey(draft, key, session);
+  render(r.view);
+  if (!r.ok) {
+    say(r.message, 'bad');
+    if (/until Bungee quits/i.test(r.message)) {
+      keySession.hidden = false;
+    }
+    return false;
+  }
+  say(r.message, 'good');
+  return true;
+}
+
+keySave.addEventListener('click', () => void saveKey(false));
+keySession.addEventListener('click', () => void saveKey(true));
+keyInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    void saveKey(view?.secureStorage === false);
+  }
+});
+keyClear.addEventListener('click', async () => {
+  render(await bungee.clearKey(draft));
+  say('Key removed.', 'good');
+});
+baseUrl.addEventListener('change', () => {
+  if (draft === 'ollama') void loadInstalled();
+});
+
+apply.addEventListener('click', async () => {
+  const info = kindInfo(draft);
+  const model = modelName.value.trim() || info.defaultModel;
+  if (!model) {
+    say('Type the name of the model to use.', 'bad');
+    modelName.focus();
+    return;
+  }
+  if (draft === 'openai-compatible' && !baseUrl.value.trim()) {
+    say('Type your server’s address.', 'bad');
+    baseUrl.focus();
+    return;
+  }
+  apply.disabled = true;
+  try {
+    if (keyInput.value.trim() && !(await saveKey(view?.secureStorage === false))) return;
+    const choice: ModelChoice = { kind: draft, model };
+    if (info.takesUrl && baseUrl.value.trim()) choice.baseUrl = baseUrl.value.trim();
+    const v = await bungee.setModel(choice);
+    delete typed[draft];
+    render(v);
+    if (v.model.problem) say(v.model.problem, 'warn');
+    else say(`Bungee now uses ${v.model.label}. Test it to check it works.`, 'good');
+  } catch (err) {
+    say(plain(err), 'bad');
+  } finally {
+    apply.disabled = false;
+  }
+});
+
+testBtn.addEventListener('click', async () => {
+  testBtn.disabled = true;
+  testBtn.textContent = 'Testing…';
+  probe.hidden = false;
+  probeChip.className = 'chip on';
+  probeChip.textContent = 'Running';
+  probeMsg.textContent = `Asking ${view?.model.label ?? 'the model'} a few short questions. This can take up to a minute for a model on this computer.`;
+  probeGrid.replaceChildren(el('div', 'busy-line'));
+  probeNotes.replaceChildren();
+  try {
+    showProbe(await bungee.test());
+  } catch (err) {
+    showProbe({ ok: false, message: plain(err) });
+  } finally {
+    testBtn.disabled = false;
+    testBtn.textContent = 'Test the model in use';
+  }
+});
+
+function showProbe(p: ProbeView): void {
+  probeChip.className = `chip ${p.ok ? 'good' : 'bad'}`;
+  probeChip.textContent = p.ok ? 'Works' : 'Problem';
+  probeMsg.textContent = p.message;
+  const yn = (v: boolean | 'unknown' | undefined) => (v === true ? ['Yes', 'yes'] : v === false ? ['No', 'no'] : ['Unknown', '']);
+  const cells: [string, string, string][] = [];
+  if (p.vision !== undefined) cells.push(['Reads images', ...yn(p.vision)] as [string, string, string]);
+  if (p.tools !== undefined) cells.push(['Uses tools', ...yn(p.tools)] as [string, string, string]);
+  if (p.structuredOutput !== undefined) cells.push(['Reply format', p.structuredOutput === 'none' ? 'Loose' : 'Exact', p.structuredOutput === 'none' ? 'no' : 'yes']);
+  if (p.firstTokenMs != null) cells.push(['First word', `${Math.round(p.firstTokenMs)} ms`, '']);
+  if (p.tokensPerSecond != null) cells.push(['Speed', `${Math.round(p.tokensPerSecond)} tok/s`, '']);
+  if (p.contextWindow != null) cells.push(['Context', `${Math.round(p.contextWindow / 1024)}k tokens`, '']);
+  probeGrid.replaceChildren(
+    ...cells.map(([k, v, c]) => {
+      const d = el('div');
+      d.append(el('dt', '', k), el('dd', c, v));
+      return d;
+    }),
+  );
+  probeGrid.hidden = cells.length === 0;
+  probeNotes.replaceChildren(...(p.notes ?? []).map((n) => el('li', '', n)));
+}
+
+function plain(err: unknown): string {
+  const m = err instanceof Error ? err.message : String(err);
+  // Electron prefixes errors that cross from the main process; people don't need that part.
+  return m.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+}
+
+// ---------------------------------------------------------------------------
+// What leaves this computer
+
+function renderLeaves(v: SettingsView): void {
+  const body = $('leaves');
+  const m = v.model;
+  const dest = (sent: boolean): HTMLElement => {
+    const d = el('span', 'dest');
+    if (!sent) {
+      d.append(el('span', 'chip good', 'Not sent'));
+      return d;
+    }
+    if (m.where === 'this-computer') d.append(el('span', 'chip good', 'Stays on this computer'));
+    else if (m.where === 'local-network') d.append(el('span', 'chip', 'Your server'));
+    else if (m.where === 'cloud') d.append(el('span', 'chip on', 'Sent to the cloud'));
+    else d.append(el('span', 'chip warn', 'No model yet'));
+    if (m.endpoint) d.append(el('span', 'ep', m.endpoint));
+    return d;
+  };
+  const row = (what: string, sub: string, sent: boolean) => {
+    const tr = el('tr');
+    const a = el('td', '', what);
+    a.append(el('span', 'sub', sub));
+    const b = el('td');
+    b.append(dest(sent));
+    tr.append(a, b);
+    return tr;
+  };
+  body.replaceChildren(
+    row('Text', 'What you ask, and the names and text of what is on the screen', m.receives.text || m.where === 'none'),
+    row('Screenshots', 'Pictures of the screen', m.receives.screenshots),
+    row('Your voice', 'Voice input is not in this version', false),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Behaviour, permissions and about
+
+const MODES = [
+  ['background', 'Background', 'Works inside the app without moving your pointer or switching apps, where the system allows it.'],
+  ['drive', 'Drive', 'Uses the real pointer and keyboard. Move the mouse or press a key to pause it.'],
+  ['preview', 'Preview', 'Shows what it would do on the screen and does nothing.'],
+] as const;
+const LEVELS = [
+  ['every-step', 'Ask every step', 'Every action that changes something waits for your yes.'],
+  ['smart', 'Smart', 'Asks before sending, paying, deleting, signing in and anything else that looks risky. The rest runs and can be snapped back.'],
+  ['free-run', 'Free run', 'Asks only for the things it always asks about, such as sending, paying, deleting for good and signing in. Those can’t be turned off.'],
+] as const;
+
+function segment(host: HTMLElement, help: HTMLElement, items: readonly (readonly [string, string, string])[], current: string, onPick: (v: string) => void): void {
+  host.setAttribute('role', 'radiogroup');
+  host.replaceChildren(
+    ...items.map(([value, label, about]) => {
+      const b = el('button', '', label);
+      b.type = 'button';
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(value === current));
+      b.tabIndex = value === current ? 0 : -1;
+      b.title = about;
+      b.addEventListener('click', () => onPick(value));
+      b.addEventListener('keydown', (e) => {
+        const i = items.findIndex((x) => x[0] === current);
+        const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+        if (!d) return;
+        e.preventDefault();
+        const to = items[(i + d + items.length) % items.length];
+        if (to) onPick(to[0]);
+      });
+      return b;
+    }),
+  );
+  help.textContent = items.find((x) => x[0] === current)?.[2] ?? '';
+}
+
+async function behaviour(b: { mode?: string; level?: string }): Promise<void> {
+  render(await bungee.setBehaviour(b));
+  const host = b.mode ? $('modes') : $('levels');
+  (host.querySelector('[aria-checked="true"]') as HTMLElement | null)?.focus();
+}
+
+function permChip(id: string, state: string | undefined): void {
+  const c = $(id);
+  c.className = `chip ${state === 'granted' ? 'good' : state === 'denied' ? 'bad' : ''}`;
+  c.textContent = state === 'granted' ? 'On' : state === 'denied' ? 'Off' : 'Unknown';
+}
+
+$('open-ax').addEventListener('click', () => bungee.openPermission('accessibility'));
+$('open-sr').addEventListener('click', () => bungee.openPermission('screenRecording'));
+$('playground').addEventListener('click', () => bungee.openPlayground());
+
+// ---------------------------------------------------------------------------
+
+function render(v: SettingsView): void {
+  const first = view === null;
+  view = v;
+  const m = v.model;
+  inUse.className = `in-use chip ${m.problem ? 'problem' : m.where === 'this-computer' ? 'local' : m.where === 'none' ? '' : 'cloud'}`;
+  inUseText.textContent = m.problem ? `${m.label}: ${m.problem}` : `In use: ${m.label}`;
+  inUse.title = inUseText.textContent;
+  if (first) pick(v.choice.kind, false);
+  else {
+    renderKinds();
+    renderConfig(kindInfo(draft));
+  }
+  renderLeaves(v);
+  segment($('modes'), $('mode-help'), MODES, v.mode, (mode) => void behaviour({ mode }));
+  segment($('levels'), $('level-help'), LEVELS, v.level, (level) => void behaviour({ level }));
+  $('shortcut').textContent = v.shortcut;
+  permChip('perm-ax', v.permissions?.accessibility);
+  permChip('perm-sr', v.permissions?.screenRecording);
+  $('version').textContent = v.version;
+  $('data-dir').textContent = v.dataDir;
+}
+
+// The rail marks the section in view.
+const links = [...document.querySelectorAll<HTMLAnchorElement>('.rail-link')];
+const spy = new IntersectionObserver(
+  (entries) => {
+    for (const en of entries) {
+      if (!en.isIntersecting) continue;
+      for (const l of links) {
+        const on = l.dataset.for === en.target.id;
+        l.classList.toggle('on', on);
+        if (on) l.setAttribute('aria-current', 'true');
+        else l.removeAttribute('aria-current');
+      }
+    }
+  },
+  { root: $('main'), rootMargin: '0px 0px -70% 0px' },
+);
+for (const s of document.querySelectorAll('.sec')) spy.observe(s);
+
+if (/Mac/.test(navigator.userAgent)) document.body.classList.add('mac');
+bungee.onChanged(render);
+void bungee.get().then(render);

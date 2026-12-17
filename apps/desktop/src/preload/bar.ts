@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('bungee', {
   resize: (height: number) => ipcRenderer.send(BAR.resize, { height: Number(height) }),
   setMode: (mode: string) => ipcRenderer.send(BAR.setMode, { mode: String(mode) }),
   openSettings: (pane: string) => ipcRenderer.send(BAR.openSettings, { pane: String(pane) }),
+  showSettings: () => ipcRenderer.send(BAR.showSettings),
   painted: () => ipcRenderer.send(BAR.painted),
   onView: (cb: (v: BarView) => void) => {
     ipcRenderer.on(BAR.view, (_e, v: BarView) => cb(v));

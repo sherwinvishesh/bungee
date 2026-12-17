@@ -21,7 +21,9 @@ import {
   type TaskOptions,
 } from '@bungee/core';
 import { DriverError, HelperDriver, type Target } from '@bungee/driver';
-import type { EngineConfig, FromEngine, SubmitOptions, SubmitOutcome, ToEngine } from '../shared/engine-protocol';
+import { createProvider, OllamaProvider, type ProviderConfig } from '@bungee/providers';
+import type { EngineConfig, EngineModel, FromEngine, SubmitOptions, SubmitOutcome, ToEngine } from '../shared/engine-protocol';
+import type { ModelStatus, ProbeView } from '../shared/models';
 
 interface ParentPort {
   on(event: 'message', cb: (e: { data: unknown }) => void): void;
@@ -34,19 +36,63 @@ function send(msg: FromEngine): void {
   port.postMessage(msg);
 }
 
-/** Until a model is set up (milestone M4), only instant commands run. */
+/** Stands in when the chosen model can't be used (no key, no address). Only instant commands run. */
 class NoModel implements ModelProvider {
   readonly id = 'none';
+  constructor(readonly problem: string) {}
   describe(): ProviderInfo {
-    return { id: 'none', label: 'No model set up', model: 'none', where: 'this-computer', endpoint: 'none', receives: { text: false, screenshots: false, audio: false } };
+    return { id: 'none', label: 'No model', model: 'none', where: 'this-computer', endpoint: 'none', receives: { text: false, screenshots: false, audio: false } };
   }
   probe(): Promise<never> {
-    return Promise.reject(new ProviderError('not-running', 'No model is set up yet.'));
+    return Promise.reject(new ProviderError('not-running', this.problem));
   }
   stream(): AsyncIterable<never> {
     return {
-      [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(new ProviderError('not-running', 'No model is set up yet.')) }),
+      [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(new ProviderError('not-running', this.problem)) }),
     };
+  }
+}
+
+/**
+ * The engine keeps one of these for its whole life; the model behind it changes when
+ * the person picks another in Settings. Never while a task runs, so one task never
+ * mixes two models, and never as a fallback: a failing model fails.
+ */
+class CurrentModel implements ModelProvider {
+  inner: ModelProvider & { close?(): Promise<void> } = new NoModel('No model is set up yet. Choose one in Settings.');
+  get id(): string {
+    return this.inner.id;
+  }
+  describe(): ProviderInfo {
+    return this.inner.describe();
+  }
+  probe(signal: AbortSignal) {
+    return this.inner.probe(signal);
+  }
+  stream(req: Parameters<ModelProvider['stream']>[0], signal: AbortSignal) {
+    return this.inner.stream(req, signal);
+  }
+  get usable(): boolean {
+    return !(this.inner instanceof NoModel);
+  }
+
+  use(m: EngineModel): void {
+    const old = this.inner;
+    const c: ProviderConfig = { kind: m.choice.kind, model: m.choice.model, ...(m.choice.baseUrl ? { baseUrl: m.choice.baseUrl } : {}), ...(m.choice.contextTokens ? { contextTokens: m.choice.contextTokens } : {}) };
+    try {
+      this.inner = createProvider(c, m.key);
+    } catch (e) {
+      this.inner = new NoModel((e as Error).message);
+    }
+    void old.close?.().catch(() => undefined);
+  }
+
+  status(): ModelStatus {
+    const i = this.inner.describe();
+    if (this.inner instanceof NoModel) return { label: 'No model', where: 'none', endpoint: '', receives: i.receives, problem: this.inner.problem };
+    // What this build actually sends: the engine describes the screen as text and attaches no
+    // screenshots yet, whatever the model could accept.
+    return { label: `${i.model} · ${i.label}`, where: i.where, endpoint: i.endpoint, receives: { text: true, screenshots: false, audio: false }, problem: null };
   }
 }
 
@@ -84,7 +130,7 @@ let config: EngineConfig | null = null;
 let driver: HelperDriver | null = null;
 let engine: Engine | null = null;
 const approver = new WindowApprover();
-const model: ModelProvider = new NoModel();
+const model = new CurrentModel();
 
 function onEvent(e: EngineEvent): void {
   send({ t: 'event', e });
@@ -92,6 +138,7 @@ function onEvent(e: EngineEvent): void {
 
 async function start(c: EngineConfig): Promise<void> {
   config = c;
+  model.use(c.model);
   const d = new HelperDriver({ command: c.helperPath, args: c.ownPids.flatMap((p) => ['--own-pid', String(p)]), platform: process.platform as 'darwin' });
   driver = d;
   // If the helper dies, stop the task safely, tell the main process, and exit.
@@ -136,7 +183,36 @@ async function submit(text: string, o: SubmitOptions): Promise<SubmitOutcome> {
     return { kind: 'steered' };
   }
   if (m) return { kind: 'instant', result: await e.runInstant(text, m.steps, taskOptions(o)) };
-  return { kind: 'refused', message: 'Bungee has no model set up yet, so it can only run short commands such as "scroll down" or "open TextEdit".' };
+  if (!model.usable) return { kind: 'refused', message: `${model.status().problem ?? 'No model is set up.'} Until then Bungee can run short commands such as "scroll down" or "open TextEdit".` };
+  return { kind: 'model', result: await e.run(text, taskOptions(o)) };
+}
+
+/** A short test of the chosen model: can it see, use tools, follow a schema, and how fast is it. */
+async function probe(): Promise<ProbeView> {
+  const signal = AbortSignal.timeout(60_000);
+  try {
+    const c = await model.probe(signal);
+    const words = [
+      c.vision === true ? 'it can read images' : c.vision === false ? 'it reads text only' : null,
+      c.structuredOutput === 'json-schema' ? 'it follows Bungee’s reply format exactly' : c.structuredOutput === 'json-mode' ? 'it answers in JSON' : 'it may not follow Bungee’s reply format',
+      c.firstTokenMs !== null ? `first word in ${c.firstTokenMs} ms` : null,
+    ].filter(Boolean);
+    return { ok: true, message: `Works: ${words.join(', ')}.`, ...c };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Models already downloaded to Ollama on this computer, for the Settings list. */
+async function localModels(baseUrl: string | undefined): Promise<{ name: string; bytes: number }[]> {
+  const o = new OllamaProvider({ model: 'none', ...(baseUrl ? { baseUrl } : {}) });
+  try {
+    return await o.installed(AbortSignal.timeout(3000));
+  } catch {
+    return [];
+  } finally {
+    void o.close().catch(() => undefined);
+  }
 }
 
 async function look(p: Record<string, unknown>): Promise<unknown> {
@@ -181,6 +257,16 @@ async function call(m: string, p: Record<string, unknown>): Promise<unknown> {
       return look(p);
     case 'read-field':
       return driver.readState(p.target as Target);
+    case 'set-model':
+      if (engine.busy) throw new Error('Stop the current task before changing the model.');
+      model.use(p as unknown as EngineModel);
+      return model.status();
+    case 'model-status':
+      return model.status();
+    case 'probe-model':
+      return probe();
+    case 'local-models':
+      return localModels(typeof p.baseUrl === 'string' ? p.baseUrl : undefined);
     default:
       throw new Error(`Unknown engine call ${m}.`);
   }

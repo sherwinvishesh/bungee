@@ -12,6 +12,7 @@
     "@bungee/core": "0.1.0",
     "@google/genai": "3.11.1",
     "ollama": "0.6.4",
-    "openai": "7.77.0"
+    "openai": "7.77.0",
+    "undici": "7.30.5"
   }
 }

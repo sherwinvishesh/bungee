@@ -4,6 +4,7 @@
 
 import type { ApprovalLevel, ApprovalRequest, EngineEvent, TaskResult } from '@bungee/core';
 import type { InputMode, PermissionStatus } from '@bungee/driver';
+import type { ModelChoice } from './models';
 
 export type PermissionKind = 'accessibility' | 'screenRecording' | 'inputMonitoring' | 'microphone';
 
@@ -13,6 +14,13 @@ export interface EngineConfig {
   ownPids: number[];
   os: 'mac' | 'win' | 'linux';
   homeDir: string;
+  model: EngineModel;
+}
+
+/** The model to use. The key travels only over this private pipe and is never logged. */
+export interface EngineModel {
+  choice: ModelChoice;
+  key: string | null;
 }
 
 export interface SubmitOptions {
@@ -36,7 +44,7 @@ export type ToEngine =
   | { t: 'approval-answer'; id: string; answer: 'yes' | 'no' | 'timeout' }
   | { t: 'shutdown' };
 
-export type EngineMethod = 'submit' | 'stop' | 'steer' | 'status' | 'permissions' | 'request-permission' | 'open-settings' | 'set-own-pids' | 'look' | 'read-field' | 'helper-call';
+export type EngineMethod = 'submit' | 'stop' | 'steer' | 'status' | 'permissions' | 'request-permission' | 'open-settings' | 'set-own-pids' | 'look' | 'read-field' | 'helper-call' | 'set-model' | 'model-status' | 'probe-model' | 'local-models';
 
 export type FromEngine =
   | { t: 'ready'; helper: { version: number; pid: number; permissions: PermissionStatus } | null; problem?: string }

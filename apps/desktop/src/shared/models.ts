@@ -1,0 +1,170 @@
+// The model choice, as the settings file stores it and the Settings window shows
+// it. Plain data only, so the window can use it without loading any provider code.
+
+export type ModelKind = 'ollama' | 'openai' | 'openai-compatible' | 'anthropic' | 'gemini';
+
+export interface ModelChoice {
+  kind: ModelKind;
+  model: string;
+  /** For Ollama on another port, a compatible server, or a proxy. */
+  baseUrl?: string;
+  /** For local models: how many tokens the model is loaded with. */
+  contextTokens?: number;
+}
+
+export interface KindInfo {
+  kind: ModelKind;
+  /** What the person picks. */
+  label: string;
+  /** One line under the choice. */
+  blurb: string;
+  needsKey: boolean;
+  /** Can take a base address. */
+  takesUrl: boolean;
+  defaultModel: string;
+  /** Offered in the model field; the person can type any other. */
+  suggestions: string[];
+  /** Where to get a key, in words. */
+  keyHelp: string;
+}
+
+export const KINDS: readonly KindInfo[] = [
+  {
+    kind: 'ollama',
+    label: 'On this computer (Ollama)',
+    blurb: 'Free and private. Nothing leaves this computer. Slower, and less able on long tasks.',
+    needsKey: false,
+    takesUrl: true,
+    defaultModel: 'qwen3-vl:2b-instruct',
+    suggestions: ['qwen3-vl:2b-instruct', 'qwen3-vl:4b-instruct', 'qwen3-vl:8b-instruct'],
+    keyHelp: '',
+  },
+  {
+    kind: 'openai',
+    label: 'OpenAI',
+    blurb: 'Fast and able. Uses your OpenAI API key and is billed to it.',
+    needsKey: true,
+    takesUrl: false,
+    defaultModel: 'gpt-6-luna',
+    suggestions: ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-5-mini'],
+    keyHelp: 'Create a key at platform.openai.com, under API keys.',
+  },
+  {
+    kind: 'anthropic',
+    label: 'Anthropic',
+    blurb: 'Uses your Anthropic API key and is billed to it.',
+    needsKey: true,
+    takesUrl: false,
+    defaultModel: 'claude-haiku-5-5',
+    suggestions: ['claude-haiku-5-5', 'claude-sonnet-5-5'],
+    keyHelp: 'Create a key at console.anthropic.com, under API keys.',
+  },
+  {
+    kind: 'gemini',
+    label: 'Google Gemini',
+    blurb: 'Uses your Gemini API key and is billed to it.',
+    needsKey: true,
+    takesUrl: false,
+    defaultModel: 'gemini-2.5-flash-lite',
+    suggestions: ['gemini-2.5-flash-lite', 'gemini-2.5-flash'],
+    keyHelp: 'Create a key in Google AI Studio.',
+  },
+  {
+    kind: 'openai-compatible',
+    label: 'My own server',
+    blurb: 'Any server that speaks the OpenAI Chat Completions format: LM Studio, vLLM, llama.cpp, a gateway.',
+    needsKey: false,
+    takesUrl: true,
+    defaultModel: '',
+    suggestions: [],
+    keyHelp: 'Only if your server asks for one.',
+  },
+];
+
+export function kindInfo(kind: ModelKind): KindInfo {
+  return KINDS.find((k) => k.kind === kind)!;
+}
+
+export const DEFAULT_CHOICE: ModelChoice = { kind: 'ollama', model: kindInfo('ollama').defaultModel };
+
+const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$/;
+
+/** A base address Bungee will send requests to: http or https, no credentials in it. */
+export function cleanUrl(v: unknown): string | null {
+  if (typeof v !== 'string' || v.length === 0 || v.length > 300) return null;
+  let u: URL;
+  try {
+    u = new URL(v.trim());
+  } catch {
+    return null;
+  }
+  if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username || u.password || u.search || u.hash) return null;
+  return u.toString().replace(/\/+$/, '');
+}
+
+/** Anything unreadable falls back to the default choice; a bad optional value is dropped. */
+export function parseChoice(raw: unknown): ModelChoice {
+  const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const info = KINDS.find((k) => k.kind === o.kind);
+  if (!info) return { ...DEFAULT_CHOICE };
+  const model = typeof o.model === 'string' && MODEL_NAME.test(o.model.trim()) ? o.model.trim() : info.defaultModel;
+  const out: ModelChoice = { kind: info.kind, model };
+  const url = info.takesUrl ? cleanUrl(o.baseUrl) : null;
+  if (url) out.baseUrl = url;
+  if (typeof o.contextTokens === 'number' && Number.isInteger(o.contextTokens) && o.contextTokens >= 2048 && o.contextTokens <= 1_048_576) out.contextTokens = o.contextTokens;
+  return out;
+}
+
+/** A key as pasted: trimmed, one line, printable, and a sensible length. Never echoed back. */
+export function cleanKey(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const k = v.trim();
+  if (k.length < 8 || k.length > 512) return null;
+  return /^[\x21-\x7e]+$/.test(k) ? k : null;
+}
+
+// ---------------------------------------------------------------------------
+// What the Settings window shows.
+
+export interface ModelStatus {
+  /** "gpt-6-luna on OpenAI" */
+  label: string;
+  where: 'this-computer' | 'local-network' | 'cloud' | 'none';
+  endpoint: string;
+  receives: { text: boolean; screenshots: boolean; audio: boolean };
+  /** Why the model can't be used yet, in plain words, or null when it can. */
+  problem: string | null;
+}
+
+export interface KeyStatus {
+  /** Saved for this provider. */
+  saved: boolean;
+  /** 'keychain' when encrypted by the OS; 'session' when kept in memory only until Bungee quits; 'environment' in a development build. */
+  where: 'keychain' | 'session' | 'environment' | null;
+}
+
+export interface ProbeView {
+  ok: boolean;
+  message: string;
+  vision?: boolean | 'unknown';
+  tools?: boolean | 'unknown';
+  structuredOutput?: string;
+  firstTokenMs?: number | null;
+  tokensPerSecond?: number | null;
+  contextWindow?: number | null;
+  notes?: string[];
+}
+
+export interface SettingsView {
+  choice: ModelChoice;
+  model: ModelStatus;
+  keys: Record<ModelKind, KeyStatus>;
+  /** False when the system has no secret store to encrypt keys with. */
+  secureStorage: boolean;
+  mode: 'preview' | 'background' | 'drive';
+  level: 'every-step' | 'smart' | 'free-run';
+  shortcut: string;
+  permissions: { accessibility: string; screenRecording: string } | null;
+  version: string;
+  dataDir: string;
+}

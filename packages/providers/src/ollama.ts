@@ -23,6 +23,11 @@ export interface OllamaOptions extends CommonOptions {
   keepAlive?: string;
 }
 
+/** Known thinking builds that ignore think:false (the plain qwen3 and qwen3-vl tags). */
+export function thinkingBuild(model: string): boolean {
+  return /qwen3/i.test(model) && !/instruct/i.test(model);
+}
+
 /** A rough token count: about four characters a token, plus a fixed cost per picture. */
 export function estimateTokens(req: TurnRequest, perImage = 800): number {
   let chars = req.system.length;
@@ -49,7 +54,9 @@ export class OllamaProvider extends HttpProvider {
   constructor(private readonly o: OllamaOptions) {
     super((o.baseUrl ?? OLLAMA_URL).replace(/\/+$/, ''), o);
     this.ctx = o.contextTokens ?? DEFAULT_CONTEXT;
-    this.closeThinking = /qwen3/i.test(o.model);
+    // Qwen3 tags without "instruct" are thinking builds. Instruct builds must not get the
+    // empty thinking block: with an answer already started, Ollama stops enforcing the schema.
+    this.closeThinking = thinkingBuild(o.model);
   }
 
   describe(): ProviderInfo {

@@ -1,7 +1,9 @@
 // Checks for every message that arrives from a window. A window can only ask for
 // what its own channels allow, and anything malformed is dropped.
 
+import type { ApprovalLevel } from '@bungee/core';
 import { LIMITS, type ModeName } from '../shared/ipc';
+import { cleanKey, KINDS, parseChoice, type ModelChoice, type ModelKind } from '../shared/models';
 
 export type Check<T> = (v: unknown) => T | null;
 
@@ -55,3 +57,42 @@ export const answer: Check<AnswerMsg> = (v) => {
 export function yesCounts(o: { fromWindow: boolean; trusted: boolean; sinceShownMs: number; armMs: number; focused: boolean }): boolean {
   return o.fromWindow && o.trusted && o.sinceShownMs >= o.armMs && o.focused;
 }
+
+export const level: Check<ApprovalLevel> = (v) => {
+  if (typeof v !== 'object' || v === null) return null;
+  const l = (v as { level?: unknown }).level;
+  return l === 'every-step' || l === 'smart' || l === 'free-run' ? l : null;
+};
+
+export const kind: Check<ModelKind> = (v) => {
+  if (typeof v !== 'object' || v === null) return null;
+  const k = (v as { kind?: unknown }).kind;
+  return KINDS.some((i) => i.kind === k) ? (k as ModelKind) : null;
+};
+
+/** A model choice from the Settings window; a choice that doesn't parse as sent is refused, not repaired. */
+export const choice: Check<ModelChoice> = (v) => {
+  if (typeof v !== 'object' || v === null) return null;
+  const raw = (v as { choice?: unknown }).choice;
+  if (typeof raw !== 'object' || raw === null) return null;
+  const c = parseChoice(raw);
+  const r = raw as Record<string, unknown>;
+  if (c.kind !== r.kind || c.model !== (typeof r.model === 'string' ? r.model.trim() : null)) return null;
+  if (r.baseUrl !== undefined && r.baseUrl !== '' && !c.baseUrl) return null;
+  return c;
+};
+
+export interface KeyMsg {
+  kind: ModelKind;
+  key: string;
+  /** Keep in memory only, until Bungee quits. */
+  session: boolean;
+}
+
+export const key: Check<KeyMsg> = (v) => {
+  const k = kind(v);
+  if (!k) return null;
+  const o = v as { key?: unknown; session?: unknown };
+  const clean = cleanKey(o.key);
+  return clean ? { kind: k, key: clean, session: o.session === true } : null;
+};

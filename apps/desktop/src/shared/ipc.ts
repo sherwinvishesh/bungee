@@ -25,6 +25,8 @@ export interface BarView {
   permissions: PermissionView | null;
   shortcut: string;
   shortcutProblem: string | null;
+  /** The model in use, in a few words, and whether it stays on this computer. */
+  model: { label: string; local: boolean; problem: string | null };
 }
 
 export interface OverlayMark {
@@ -56,6 +58,8 @@ export const BAR = {
   resize: 'bar:resize',
   setMode: 'bar:set-mode',
   openSettings: 'bar:open-settings',
+  /** Bungee's own Settings window. */
+  showSettings: 'bar:show-settings',
   view: 'bar:view',
   focus: 'bar:focus',
   /** The bar has drawn its first frame after being shown, for the timing budget. */
@@ -70,6 +74,20 @@ export const OVERLAY = {
 export const APPROVE = {
   show: 'approve:show',
   answer: 'approve:answer',
+} as const;
+
+export const SETTINGS = {
+  get: 'settings:get',
+  setModel: 'settings:set-model',
+  setKey: 'settings:set-key',
+  clearKey: 'settings:clear-key',
+  test: 'settings:test',
+  localModels: 'settings:local-models',
+  setBehaviour: 'settings:set-behaviour',
+  openPermission: 'settings:open-permission',
+  openPlayground: 'settings:open-playground',
+  /** Main to window: the settings changed somewhere else. */
+  changed: 'settings:changed',
 } as const;
 
 export const LIMITS = {

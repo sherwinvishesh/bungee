@@ -1,9 +1,10 @@
-// Bungee's windows: the bar, the overlay (one per display) and the approval
-// prompt. Every window is sandboxed, isolated, loads only Bungee's own pages
+// Bungee's windows: the bar, the overlay (one per display), the approval
+// prompt and Settings. Every window is sandboxed, isolated, loads only Bungee's own pages
 // (bungee://app/), and can't navigate or open new windows.
 
 import { BrowserWindow, screen, session, type Display, type WebContents } from 'electron';
-import { APPROVE, BAR, LIMITS, OVERLAY, type ApprovalView, type BarView, type OverlayMark } from '../shared/ipc';
+import { APPROVE, BAR, LIMITS, OVERLAY, SETTINGS, type ApprovalView, type BarView, type OverlayMark } from '../shared/ipc';
+import type { SettingsView } from '../shared/models';
 import { CSP, ORIGIN, pageUrl } from './page-path';
 import { servePages } from './pages';
 import { preload } from './paths';
@@ -298,4 +299,54 @@ export function placeNear(
   if (near.x - gap - size.width >= wa.x) return { x: clampX(near.x - gap - size.width), y: clampY(near.y + near.height / 2 - size.height / 2) };
   if (near.y + near.height + gap + size.height <= wa.y + wa.height) return { x: clampX(near.x + near.width / 2 - size.width / 2), y: clampY(near.y + near.height + gap) };
   return { x: clampX(near.x + near.width / 2 - size.width / 2), y: clampY(near.y - gap - size.height) };
+}
+
+// ---------------------------------------------------------------------------
+// Settings: an ordinary window, opened from the bar or the menu-bar icon.
+
+export class SettingsWindow {
+  readonly win: BrowserWindow;
+  readonly loaded: Promise<void>;
+
+  constructor() {
+    const mac = process.platform === 'darwin';
+    this.win = new BrowserWindow({
+      width: 880,
+      height: 640,
+      minWidth: 720,
+      minHeight: 520,
+      show: false,
+      title: 'Bungee Settings',
+      ...(mac ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 18 } } : { autoHideMenuBar: true }),
+      backgroundColor: '#07090c',
+      webPreferences: secure('settings'),
+    });
+    lockDown(this.win.webContents);
+    this.loaded = this.win.loadURL(pageUrl('settings'));
+    void this.loaded.then(() => {
+      if (!this.win.isDestroyed()) this.win.show();
+    });
+  }
+
+  get alive(): boolean {
+    return !this.win.isDestroyed();
+  }
+
+  focus(): void {
+    if (!this.alive) return;
+    if (this.win.isMinimized()) this.win.restore();
+    this.win.show();
+    this.win.focus();
+  }
+
+  push(v: SettingsView): void {
+    void this.loaded.then(() => {
+      if (this.alive) this.win.webContents.send(SETTINGS.changed, v);
+    });
+  }
+
+  /** Only the window's own top frame counts as the Settings window. */
+  owns(sender: WebContents, frame: unknown): boolean {
+    return this.alive && sender === this.win.webContents && frame === this.win.webContents.mainFrame;
+  }
 }

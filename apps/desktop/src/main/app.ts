@@ -5,7 +5,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { app, globalShortcut, ipcMain, Menu, nativeImage, powerSaveBlocker, Tray, type IpcMainEvent } from 'electron';
+import { app, globalShortcut, ipcMain, Menu, nativeImage, powerSaveBlocker, safeStorage, Tray, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import {
   controlEndpoint,
   ControlServer,
@@ -18,14 +18,16 @@ import {
   type TaskStatus,
 } from '@bungee/core';
 import type { PermissionState, PermissionStatus } from '@bungee/driver';
-import type { EngineConfig, SubmitOptions, SubmitOutcome } from '../shared/engine-protocol';
-import { APPROVE, BAR, type ApprovalView, type BarView, type PermissionView } from '../shared/ipc';
+import type { EngineConfig, EngineModel, SubmitOptions, SubmitOutcome } from '../shared/engine-protocol';
+import { APPROVE, BAR, SETTINGS, type ApprovalView, type BarView, type PermissionView } from '../shared/ipc';
+import { KINDS, cleanUrl, kindInfo, type KeyStatus, type ModelKind, type ModelStatus, type ProbeView, type SettingsView } from '../shared/models';
+import { KeyStore, NoSecretStore } from './keys';
 import { EngineHost } from './engine-host';
 import { appName, asset, dataDir, helperPath, playgroundDataDir } from './paths';
 import { prettyShortcut, SettingsStore } from './settings';
 import * as check from './validate';
 import { registerScheme } from './pages';
-import { ApprovalWindow, Bar, hardenSessions, Overlays } from './windows';
+import { ApprovalWindow, Bar, hardenSessions, Overlays, SettingsWindow } from './windows';
 
 type From = NonNullable<BarView['from']>;
 
@@ -40,6 +42,9 @@ let tray: Tray | null = null;
 let engine: EngineHost;
 let control: ControlServer | null = null;
 let settings: SettingsStore;
+let keys: KeyStore;
+let settingsWin: SettingsWindow | null = null;
+let modelStatus: ModelStatus | null = null;
 let view: BarView;
 let pendingFrom: From | null = null;
 const approvals = new Map<string, ApprovalWindow>();
@@ -113,8 +118,23 @@ async function ready(): Promise<void> {
   hardenSessions();
   if (process.platform === 'darwin') app.dock?.hide();
   settings = new SettingsStore(dataDir());
+  // A development build started with BUNGEE_DEV_ENV_KEYS=1 may use keys from its environment (tests);
+  // they are never written anywhere. A packaged app only uses keys the person saved.
+  keys = new KeyStore(dataDir(), safeStorage, !app.isPackaged && process.env.BUNGEE_DEV_ENV_KEYS === '1' ? process.env : null);
   const s = settings.get();
-  view = { busy: false, status: 'Ready', step: '', message: '', tone: 'neutral', mode: s.mode, from: null, permissions: null, shortcut: s.shortcut, shortcutProblem: null };
+  view = {
+    busy: false,
+    status: 'Ready',
+    step: '',
+    message: '',
+    tone: 'neutral',
+    mode: s.mode,
+    from: null,
+    permissions: null,
+    shortcut: s.shortcut,
+    shortcutProblem: null,
+    model: { label: s.model.model || kindInfo(s.model.kind).label, local: s.model.kind === 'ollama', problem: null },
+  };
   bar = new Bar();
   overlays = new Overlays();
   registerIpc();
@@ -127,6 +147,7 @@ async function ready(): Promise<void> {
     const r = await engine.start();
     mark('engine');
     if (r.helper) setPermissions(r.helper.permissions);
+    void refreshModelStatus();
   } catch (e) {
     onProblem((e as Error).message);
   }
@@ -144,7 +165,33 @@ function engineConfig(): EngineConfig {
     ownPids: [process.pid],
     os: process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'win' : 'linux',
     homeDir: homedir(),
+    model: engineModel(),
   };
+}
+
+function engineModel(): EngineModel {
+  const choice = settings.get().model;
+  return { choice, key: kindInfo(choice.kind).needsKey || choice.kind === 'openai-compatible' ? keys.get(choice.kind) : null };
+}
+
+function showModel(m: ModelStatus): void {
+  modelStatus = m;
+  const c = settings.get().model;
+  setView({ model: { label: m.problem ? kindInfo(c.kind).label : c.model, local: m.where === 'this-computer', problem: m.problem } });
+  pushSettings();
+}
+
+async function refreshModelStatus(): Promise<void> {
+  try {
+    showModel(await engine.call<ModelStatus>('model-status', {}, 5000));
+  } catch {
+    // The engine reports its own problems.
+  }
+}
+
+/** Tells the engine about a new model or key. Refused while a task runs. */
+async function applyModel(): Promise<void> {
+  showModel(await engine.call<ModelStatus>('set-model', { ...engineModel() }, 5000));
 }
 
 // ---------------------------------------------------------------------------
@@ -165,6 +212,7 @@ function permissionWord(s: PermissionState): PermissionView['accessibility'] {
 
 function setPermissions(p: PermissionStatus): void {
   setView({ permissions: { accessibility: permissionWord(p.accessibility), screenRecording: permissionWord(p.screenRecording) } });
+  pushSettings();
 }
 
 /** Asking once is what puts Bungee in the system's list. The person flips the switch. */
@@ -359,7 +407,139 @@ function registerIpc(): void {
     lastBarMs = Date.now() - shortcutAt;
     shortcutAt = 0;
   });
+  ipcMain.on(BAR.showSettings, (e) => {
+    if (!fromBar(e)) return;
+    if (!view.busy) bar.hide();
+    openSettingsWindow();
+  });
   ipcMain.on(APPROVE.answer, onAnswer);
+  registerSettingsIpc();
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+
+/**
+ * Whether keys can be encrypted at rest. On macOS and Windows there is always a store
+ * (the Keychain, DPAPI); asking safeStorage there would touch the Keychain just to look,
+ * so it is only asked when a key is saved. On Linux the backend says it.
+ */
+function secretStoreLikely(): boolean {
+  if (process.platform !== 'linux') return true;
+  try {
+    return safeStorage.getSelectedStorageBackend() !== 'basic_text';
+  } catch {
+    return false;
+  }
+}
+
+function settingsView(): SettingsView {
+  const s = settings.get();
+  const keyStates = Object.fromEntries(KINDS.map((k) => [k.kind, keys.status(k.kind)])) as Record<ModelKind, KeyStatus>;
+  return {
+    choice: s.model,
+    model: modelStatus ?? { label: s.model.model, where: 'none', endpoint: '', receives: { text: false, screenshots: false, audio: false }, problem: 'Bungee’s engine is starting.' },
+    keys: keyStates,
+    secureStorage: secretStoreLikely(),
+    mode: s.mode,
+    level: s.level,
+    shortcut: prettyShortcut(s.shortcut),
+    permissions: view.permissions,
+    version: app.getVersion(),
+    dataDir: dataDir(),
+  };
+}
+
+function pushSettings(): void {
+  settingsWin?.push(settingsView());
+}
+
+function openSettingsWindow(): void {
+  if (settingsWin?.alive) {
+    settingsWin.focus();
+    return;
+  }
+  const w = new SettingsWindow();
+  settingsWin = w;
+  w.win.on('closed', () => {
+    if (settingsWin === w) settingsWin = null;
+  });
+  void refreshPermissions().then(pushSettings);
+}
+
+/** Saves the key, encrypted, then hands it to the engine if this provider is in use. The key is never returned. */
+async function saveKey(m: check.KeyMsg): Promise<{ ok: boolean; message: string; view: SettingsView }> {
+  try {
+    if (m.session) keys.setForSession(m.kind, m.key);
+    else keys.set(m.kind, m.key);
+  } catch (e) {
+    const message = e instanceof NoSecretStore ? e.message : 'Bungee could not save the key.';
+    return { ok: false, message, view: settingsView() };
+  }
+  let message = m.session ? 'Key kept until Bungee quits.' : 'Key saved, encrypted by your system’s keychain.';
+  if (settings.get().model.kind === m.kind) {
+    try {
+      await applyModel();
+    } catch (e) {
+      message += ` It will be used from the next task: ${(e as Error).message}`;
+    }
+  }
+  pushSettings();
+  return { ok: true, message, view: settingsView() };
+}
+
+function registerSettingsIpc(): void {
+  const own = (e: IpcMainInvokeEvent | IpcMainEvent) => Boolean(settingsWin?.owns(e.sender, e.senderFrame));
+  const refuse = () => Promise.reject(new Error('Not allowed.'));
+  ipcMain.handle(SETTINGS.get, (e) => (own(e) ? settingsView() : refuse()));
+  ipcMain.handle(SETTINGS.setModel, async (e, raw: unknown) => {
+    const c = check.choice(raw);
+    if (!own(e) || !c) return refuse();
+    if (view.busy) throw new Error('Stop the current task before changing the model.');
+    settings.update({ model: c });
+    await applyModel();
+    return settingsView();
+  });
+  ipcMain.handle(SETTINGS.setKey, (e, raw: unknown) => {
+    const k = check.key(raw);
+    if (!own(e)) return refuse();
+    if (!k) return { ok: false, message: 'That doesn’t look like a key. Paste it again, without spaces or line breaks.', view: settingsView() };
+    return saveKey(k);
+  });
+  ipcMain.handle(SETTINGS.clearKey, async (e, raw: unknown) => {
+    const k = check.kind(raw);
+    if (!own(e) || !k) return refuse();
+    keys.clear(k);
+    if (settings.get().model.kind === k && !view.busy) await applyModel().catch(() => undefined);
+    pushSettings();
+    return settingsView();
+  });
+  ipcMain.handle(SETTINGS.test, (e) => (own(e) ? engine.call<ProbeView>('probe-model', {}, 70_000) : refuse()));
+  ipcMain.handle(SETTINGS.localModels, (e, raw: unknown) => {
+    if (!own(e)) return refuse();
+    const given = (raw as { baseUrl?: unknown } | null)?.baseUrl;
+    const url = given ? cleanUrl(given) : null;
+    if (given && !url) return [];
+    return engine.call('local-models', url ? { baseUrl: url } : {}, 5000);
+  });
+  ipcMain.handle(SETTINGS.setBehaviour, (e, raw: unknown) => {
+    if (!own(e)) return refuse();
+    const m = check.mode(raw);
+    const l = check.level(raw);
+    if (m) {
+      settings.update({ mode: m });
+      setView({ mode: m });
+    }
+    if (l) settings.update({ level: l });
+    return settingsView();
+  });
+  ipcMain.on(SETTINGS.openPermission, (e, raw: unknown) => {
+    const p = check.pane(raw);
+    if (own(e) && p) void openPermission(p).catch(() => undefined);
+  });
+  ipcMain.on(SETTINGS.openPlayground, (e) => {
+    if (own(e)) launchPlayground();
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -407,6 +587,7 @@ function updateTray(): void {
       { label: 'Stop', enabled: view.busy, click: () => void stopAll() },
       { label: 'Snap back (coming in a later build)', enabled: false },
       { type: 'separator' },
+      { label: 'Settings…', accelerator: 'CommandOrControl+,', registerAccelerator: false, click: () => openSettingsWindow() },
       { label: 'Open the Playground', click: () => void launchPlayground() },
       {
         label: 'Permissions',
@@ -477,6 +658,7 @@ const handlers: Record<string, ControlHandler> = {
     playground: playground?.pid ?? null,
     mode: settings.get().mode,
     level: settings.get().level,
+    model: modelStatus,
     networkGuard: await engineNetworkGuard(),
   }),
   run: async (p, ctx) => {
@@ -515,6 +697,34 @@ const handlers: Record<string, ControlHandler> = {
       setView({ mode: m });
     }
     return settings.get().mode;
+  },
+  /** The model choice (never a key). With kind and model, switches to it. */
+  model: async (p) => {
+    if (typeof p.kind === 'string') {
+      const c = check.choice({ choice: p });
+      if (!c) throw new Error('Name a provider (ollama, openai, anthropic, gemini or openai-compatible) and a model.');
+      if (view.busy) throw new Error('Stop the current task before changing the model.');
+      settings.update({ model: c });
+      await applyModel();
+    }
+    return { choice: settings.get().model, status: modelStatus, key: keys.status(settings.get().model.kind) };
+  },
+  'model-test': () => engine.call('probe-model', {}, 70_000),
+  // A key from the command line (read from its keyboard or a pipe). The answer never contains it.
+  key: async (p) => {
+    if (p.remove === true) {
+      const k = check.kind(p);
+      if (!k) throw new Error('Name a provider: openai, anthropic, gemini or openai-compatible.');
+      keys.clear(k);
+      if (settings.get().model.kind === k && !view.busy) await applyModel().catch(() => undefined);
+      pushSettings();
+      return { message: 'Key removed.', key: keys.status(k) };
+    }
+    const m = check.key(p);
+    if (!m) throw new Error('That doesn’t look like an API key, or the provider is not one of openai, anthropic, gemini or openai-compatible.');
+    const r = await saveKey(m);
+    if (!r.ok) throw new Error(r.message);
+    return { message: r.message, key: keys.status(m.kind) };
   },
   playground: (p) => launchPlayground(typeof p.scene === 'string' ? p.scene : undefined),
   'playground-close': () => {
@@ -560,6 +770,7 @@ async function cleanUp(): Promise<void> {
   for (const w of approvals.values()) w.close();
   approvals.clear();
   closePlayground();
+  if (settingsWin?.alive) settingsWin.win.destroy();
   await control?.close().catch(() => undefined);
   await engine?.shutdown().catch(() => undefined);
   overlays?.destroy();

@@ -12,6 +12,8 @@ export interface Io {
   err(s: string): void;
   env: NodeJS.ProcessEnv;
   version: string;
+  /** Reads a secret from the keyboard without showing it, or from a pipe. */
+  readSecret?(prompt: string): Promise<string>;
 }
 
 type Outcome = { kind: 'instant' | 'model'; result: { status: string; summary: string; question?: string; steps: number; elapsedMs: number } } | { kind: 'steered' } | { kind: 'stopped' } | { kind: 'refused'; message: string };
@@ -112,6 +114,36 @@ async function runCommand(c: Command, p: Parsed, io: Io, client: ControlClient):
       print(p, io, { mode: m }, `Mode: ${m}`);
       return EXIT.ok;
     }
+    case 'model': {
+      const m = await client.call<{ choice: { kind: string; model: string; baseUrl?: string }; status: { label: string; where: string; endpoint: string; problem: string | null } | null }>(
+        'model',
+        c.set ?? {},
+      );
+      const where = m.status?.where === 'this-computer' ? 'stays on this computer' : m.status?.where === 'cloud' ? `sends to ${m.status.endpoint}` : (m.status?.endpoint ?? '');
+      print(p, io, m, m.status?.problem ? `Model: ${m.choice.kind} ${m.choice.model}. ${m.status.problem}` : `Model: ${m.status?.label ?? m.choice.model} (${where})`);
+      return m.status?.problem ? EXIT.needsPerson : EXIT.ok;
+    }
+    case 'model-test': {
+      const r = await client.call<{ ok: boolean; message: string }>('model-test', {}, 75_000);
+      print(p, io, r, r.message);
+      return r.ok ? EXIT.ok : EXIT.failed;
+    }
+    case 'key': {
+      if (c.remove) {
+        const r = await client.call<{ message: string }>('key', { kind: c.kind, remove: true });
+        print(p, io, r, r.message);
+        return EXIT.ok;
+      }
+      if (!io.readSecret) throw new UsageError('This build cannot read a key.');
+      const key = (await io.readSecret(`Paste the ${c.kind} key and press Enter (it is not shown): `)).trim();
+      if (!key) {
+        io.err('No key given.\n');
+        return EXIT.usage;
+      }
+      const r = await client.call<{ message: string }>('key', { kind: c.kind, key, session: c.session });
+      print(p, io, r, r.message);
+      return EXIT.ok;
+    }
     case 'show':
     case 'hide':
       await client.call(c.cmd === 'show' ? 'show-bar' : 'hide-bar');
@@ -159,6 +191,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
     const msg = e instanceof Error ? e.message : String(e);
     if (p.json) io.out(`${JSON.stringify({ error: e instanceof ControlError ? e.code : 'failed', message: msg })}\n`);
     else io.err(`${msg}\n`);
+    if (e instanceof UsageError) return EXIT.usage;
     return e instanceof ControlError && e.code === 'closed' ? EXIT.notRunning : EXIT.failed;
   } finally {
     client.close();
