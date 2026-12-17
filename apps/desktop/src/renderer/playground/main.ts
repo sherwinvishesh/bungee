@@ -30,7 +30,12 @@ window.addEventListener('hashchange', () => show(location.hash.slice(1)));
 const rows = $<HTMLOListElement>('rows');
 for (let i = 1; i <= 80; i++) {
   const li = document.createElement('li');
-  li.textContent = `Row ${i}`;
+  const start = document.createElement('span');
+  start.textContent = `Row ${i}`;
+  // Something at the far end too, as on a real wide page, so there is something to scroll to.
+  const end = document.createElement('span');
+  end.textContent = `Row ${i}, far end`;
+  li.append(start, end);
   rows.append(li);
 }
 const main = $<HTMLElement>('main');
@@ -45,6 +50,8 @@ main.addEventListener('scroll', () => {
 
 
 const grid = $('grid');
+const gridLast = $('g-last');
+const gridPresses = new Map<string, number>();
 for (const name of GRID_NAMES) {
   const b = document.createElement('button');
   b.type = 'button';
@@ -52,6 +59,9 @@ for (const name of GRID_NAMES) {
   b.addEventListener('click', (e) => {
     b.classList.add('hit');
     setTimeout(() => b.classList.remove('hit'), 600);
+    const n = (gridPresses.get(name) ?? 0) + 1;
+    gridPresses.set(name, n);
+    gridLast.textContent = `${name} pressed, ${n} ${n === 1 ? 'time' : 'times'}.`;
     pg.log('click', { scene: 'grid', name, trusted: e.isTrusted });
   });
   grid.append(b);

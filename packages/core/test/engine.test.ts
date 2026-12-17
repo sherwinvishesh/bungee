@@ -562,6 +562,69 @@ describe('engine: preview, limits and failures', () => {
   });
 });
 
+describe('engine: switches and clicks that change nothing', () => {
+  const TOGGLES = 'app.bungee.playground.toggles';
+  const clicksOn = (desk: FakeDesktop, ref: string) => desk.recorded.filter((x) => x.action.kind === 'press' && 'target' in x.action && x.action.target.ref === ref).length;
+
+  it('clicks a switch once, and does not click it again in the same task', async () => {
+    const r0 = await rig([scenes.togglesApp()], []);
+    const dark = r0.ref('Dark mode');
+    const r = await rig(
+      [scenes.togglesApp()],
+      [{ actions: [{ do: 'click', ref: dark }] }, { actions: [{ do: 'click', ref: dark }] }, { actions: [{ do: 'done', summary: 'Dark mode is on.', evidence: [dark] }] }],
+    );
+    const res = await r.engine.run('Turn on dark mode.', FAST);
+    expect(res.status).toBe('done');
+    expect(r.desk.node(TOGGLES, 'dark').checked).toBe(true);
+    expect(clicksOn(r.desk, dark)).toBe(1);
+    expect(told(r.model.requests[1])).toContain(`${dark} is now on.`);
+    expect(told(r.model.requests[2])).toContain('"Dark mode" is already on');
+    expect(r.events.some((e) => e.type === 'step' && e.status === 'skipped' && (e.reason ?? '').includes('would switch it back'))).toBe(true);
+  });
+
+  it('still sets a switch it already flipped when asked for a state outright', async () => {
+    const r0 = await rig([scenes.togglesApp()], []);
+    const dark = r0.ref('Dark mode');
+    const r = await rig(
+      [scenes.togglesApp()],
+      [{ actions: [{ do: 'click', ref: dark }] }, { actions: [{ do: 'check', ref: dark, on: false }] }, { actions: [{ do: 'done', summary: 'Dark mode is off again.', evidence: [dark] }] }],
+    );
+    const res = await r.engine.run('Turn dark mode on, then off again.', FAST);
+    expect(res.status).toBe('done');
+    expect(r.desk.node(TOGGLES, 'dark').checked).toBe(false);
+  });
+
+  it('confirms a switch from its own state when the app announces nothing', async () => {
+    const r0 = await rig([scenes.togglesApp()], []);
+    const dark = r0.ref('Dark mode');
+    const r = await rig([scenes.togglesApp()], [{ actions: [{ do: 'click', ref: dark }] }, { actions: [{ do: 'done', summary: 'On.', evidence: [dark] }] }]);
+    r.desk.waitForQuiet = async () => ({ settled: true, waitedMs: 0, events: 0 });
+    await r.engine.run('Turn on dark mode.', FAST);
+    const step = r.journal.lastTask()!.steps[0]!;
+    expect(step.confirmed).toBe(true);
+    expect(told(r.model.requests[1])).not.toContain('Nothing seemed to change');
+  });
+
+  it('counts a click as confirmed when the window changed, though the app announced nothing', async () => {
+    const app: FakeAppSpec = {
+      appId: 'app.bungee.playground.pages',
+      name: 'Practice Pages',
+      windows: [{ id: 'pages', title: 'Pages', root: [{ id: 'next', role: 'link', name: 'Next page', onPress: 'next' }, { id: 'where', role: 'text', name: 'Page', value: '1' }] }],
+      behaviours: { next: ({ desk }) => Object.assign(desk.node('app.bungee.playground.pages', 'where'), { value: '2' }) },
+    };
+    const r0 = await rig([app], []);
+    const next = r0.ref('Next page');
+    const r = await rig([app], [{ actions: [{ do: 'click', ref: next }] }, { actions: [{ do: 'click', ref: next }] }, { actions: [{ do: 'done', summary: 'On page 2.', evidence: [r0.ref('Page')] }] }]);
+    r.desk.waitForQuiet = async () => ({ settled: true, waitedMs: 0, events: 0 });
+    await r.engine.run('Go to the next page.', FAST);
+    const steps = r.journal.lastTask()!.steps;
+    // The first click moved the page on; the second changed nothing, and the model is told so.
+    expect(steps.map((s) => s.confirmed)).toEqual([true, false]);
+    expect(told(r.model.requests[1])).not.toContain('Nothing seemed to change');
+    expect(told(r.model.requests[2])).toContain('Nothing seemed to change after');
+  });
+});
+
 describe('instant commands and the network guard', () => {
   let guard: NetworkGuard | null = null;
   afterEach(() => {
@@ -605,6 +668,52 @@ describe('instant commands and the network guard', () => {
     const r = await rig([scenes.togglesApp()], []);
     expect((await r.engine.runInstant('click nothing', [{ kind: 'clickByName', name: 'Nope' }], FAST)).summary).toContain("can't see");
     expect(r.desk.recorded).toHaveLength(0);
+  });
+
+  it('looks once more for a name that is not on the screen yet', async () => {
+    const r = await rig([scenes.togglesApp()], []);
+    r.desk.userEdit('app.bungee.playground.toggles', 'dark', { hidden: true });
+    // The window shows its new control a moment later, as a page that has just switched does.
+    const quiet = r.desk.waitForQuiet.bind(r.desk);
+    r.desk.waitForQuiet = async (o) => {
+      r.desk.userEdit('app.bungee.playground.toggles', 'dark', { hidden: false });
+      return quiet(o);
+    };
+    const res = await r.engine.runInstant('turn on dark mode', [{ kind: 'clickByName', name: 'Dark mode' }], FAST);
+    expect(res.status).toBe('done');
+    expect(r.desk.node('app.bungee.playground.toggles', 'dark').checked).toBe(true);
+  });
+
+  it('does not say an instant command worked when nothing on the screen changed', async () => {
+    const app: FakeAppSpec = { appId: 'app.example.quiet', name: 'Quiet', windows: [{ id: 'q', title: 'Quiet', root: [{ id: 'b', role: 'button', name: 'Nothing' }] }] };
+    const r = await rig([app], []);
+    r.desk.waitForQuiet = async () => ({ settled: true, waitedMs: 0, events: 0 });
+    const res = await r.engine.runInstant('click Nothing', [{ kind: 'clickByName', name: 'Nothing' }], FAST);
+    expect(res.status).toBe('done-unconfirmed');
+    expect(res.summary).toBe('Done, but I could not see it change anything. Nothing seemed to change after: click (e1).'.replace('e1', r.ref('Nothing')));
+  });
+
+  it('sees a change that a window behind others shows late', async () => {
+    const app: FakeAppSpec = {
+      appId: 'app.example.slow',
+      name: 'Slow',
+      windows: [{ id: 's', title: 'Slow', root: [{ id: 'go', role: 'button', name: 'Go', onPress: 'go' }, { id: 'out', role: 'text', name: 'Result', value: '' }] }],
+      behaviours: { go: ({ desk }) => void setTimeout(() => Object.assign(desk.node('app.example.slow', 'out'), { value: 'went' }), 200) },
+    };
+    const r = await rig([app], []);
+    r.desk.waitForQuiet = async () => ({ settled: true, waitedMs: 0, events: 0 });
+    const res = await r.engine.runInstant('click Go', [{ kind: 'clickByName', name: 'Go' }], FAST);
+    expect(res.status).toBe('done');
+    expect(r.journal.lastTask()!.steps[0]!.confirmed).toBe(true);
+  });
+
+  it("counts a shortcut the app ran as its own menu command as done", async () => {
+    const r = await rig([scenes.togglesApp()], []);
+    r.desk.waitForQuiet = async () => ({ settled: true, waitedMs: 0, events: 0 });
+    r.desk.act = async () => ({ ok: true, delivered: 'accessibility', detail: "Chose Zoom In from the app's menu.", elapsedMs: 1 });
+    const res = await r.engine.runInstant('zoom in', [{ kind: 'key', combo: 'cmd+=' }], { ...FAST, appId: 'app.bungee.playground.toggles' });
+    expect(res.status).toBe('done');
+    expect(r.journal.lastTask()!.steps[0]!.confirmed).toBe(true);
   });
 
   it('opens a well-known folder by path, and journals how to go back', async () => {

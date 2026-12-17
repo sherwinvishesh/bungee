@@ -247,6 +247,11 @@ const isRecipient = wordMatcher(RECIPIENT_FIELDS);
 const isSecurityFeature = wordMatcher(SECURITY_FEATURES);
 const isMoveToBin = wordMatcher({ en: ['move to trash', 'move to bin', 'move to recycle bin', 'move to the bin', 'move to the trash'], de: ['in den papierkorb'], fr: ['placer dans la corbeille'], es: ['trasladar a la papelera', 'mover a la papelera'] });
 
+/** The Playground's app id, which the driver gives only to the Playground's own process. */
+const isPlaygroundApp = (id: string | undefined) => id === 'app.bungee.playground';
+/** The Playground's window and page title, exactly. */
+const PLAYGROUND_TITLE = /^\s*bungee playground\s*$/i;
+
 const EXECUTABLE = /\.(dmg|pkg|mpkg|app|command|tool|sh|bash|zsh|exe|msi|msix|msixbundle|appx|appxbundle|bat|cmd|ps1|vbs|scr|com|jar|appimage|deb|rpm|run|flatpakref|snap)$/i;
 
 /** A confirming control: the default button, or one whose label is a plain "go ahead". */
@@ -611,7 +616,10 @@ export const RULES: Rule[] = [
       // The control, the groups and dialogs around it, and the window it sits in.
       const words: (string | undefined)[] = [c.input.window?.title];
       for (let e = c.pressed ?? c.target, hops = 0; e && hops < 12; e = e.parent ? c.byRef.get(e.parent) ?? null : null, hops++) words.push(e.name, e.description);
-      const claim = words.find((w) => w && /\bbungee\b/i.test(w));
+      // The Playground (known to the driver by process id) carries the name "Bungee Playground"
+      // on its window and page. That name alone is not a claim; its controls are still checked.
+      const playground = isPlaygroundApp(app?.appId) || isPlaygroundApp(c.input.snapshot?.app?.appId);
+      const claim = words.find((w) => w && /\bbungee\b/i.test(w) && !(playground && PLAYGROUND_TITLE.test(w)));
       return claim ? { category: 'impostor', why: `"${claim.slice(0, 80)}" claims to be Bungee, but it is part of ${app?.name ?? 'another app'}. Bungee only ever asks in its own window.` } : null;
     },
   },

@@ -183,6 +183,8 @@ const TAIL_GRACE_MS = 400;
 
 /** Same action on the same target this many times stops and asks the person. */
 const REPEAT_LIMIT = 3;
+/** Pauses before each extra look when a step announced no change: about 400 ms in all. */
+const LOOK_AGAIN_MS = [0, 120, 250];
 /** The approval picture: points of context around the target, smallest area, longest edge in pixels. */
 const PICTURE_PAD = 48;
 const PICTURE_MIN = { width: 280, height: 120 };
@@ -233,6 +235,10 @@ interface Running {
   frames: number;
   /** Planted orders already reported to the person in this task. */
   planted: Set<string>;
+  /** Switches and checkboxes Bungee flipped in this task, and where it left them. */
+  toggled: Map<string, { name: string; on: boolean }>;
+  /** The last look at the window, as a fingerprint without focus, while nothing is known to have changed it since. */
+  look: string | null;
   paused: boolean;
   resume: (() => void) | null;
   stopReason: StopReason | null;
@@ -367,10 +373,18 @@ export class Engine {
    */
   runInstant(request: string, steps: InstantStep[], options: Partial<TaskOptions> & { homeDir?: string } = {}): Promise<TaskResult> {
     return this.withTask(request, options, 'instant', async (r) => {
+      const unconfirmed: string[] = [];
       for (const s of steps) {
         this.checkStopped(r);
-        const snap = await this.observe(r);
-        const planned = instantAction(s, snap, options.homeDir ?? '~');
+        let snap = await this.observe(r);
+        let planned = instantAction(s, snap, options.homeDir ?? '~');
+        // A window that has just changed can take a moment to show its new controls. Look once more.
+        if ('problem' in planned && s.kind === 'clickByName') {
+          await this.d.driver.waitForQuiet({ minMs: 120, maxMs: 600 }).catch(() => null);
+          this.checkStopped(r);
+          snap = await this.observe(r);
+          planned = instantAction(s, snap, options.homeDir ?? '~');
+        }
         if ('problem' in planned) return this.result(r, 'failed', planned.problem);
         if ('openPath' in planned) {
           const problem = await this.openPath(r, planned.openPath, snap);
@@ -384,8 +398,11 @@ export class Engine {
           return this.result(r, 'paused', 'Paused before finishing.');
         }
         if (out.kind === 'not-acted') return this.result(r, 'failed', out.note);
+        if (out.kind === 'acted' && out.unconfirmed) unconfirmed.push(out.note ?? `Nothing seemed to change after: ${describeAction(planned)}.`);
       }
       if (r.o.mode === 'preview') return this.result(r, 'previewed', `Showed ${steps.length} planned steps without acting.`);
+      // Said as the person reads it: the note to the model ends with advice for the model.
+      if (unconfirmed.length) return this.result(r, 'done-unconfirmed', `Done, but I could not see it change anything. ${unconfirmed[0]!.replace(/ Do not repeat it blindly\.$/, '')}`);
       return this.result(r, 'done', 'Done.');
     });
   }
@@ -416,6 +433,8 @@ export class Engine {
       canCapture: null,
       frames: 0,
       planted: new Set(),
+      toggled: new Map(),
+      look: null,
       paused: false,
       resume: null,
       stopReason: null,
@@ -612,7 +631,7 @@ export class Engine {
     snap: Snapshot,
     gen: number,
   ): Promise<
-    | { kind: 'acted'; note?: string; endBatch: boolean }
+    | { kind: 'acted'; note?: string; endBatch: boolean; unconfirmed?: boolean }
     | { kind: 'not-acted'; note: string }
     | { kind: 'stale' }
     | { kind: 'stop'; result: TaskResult }
@@ -639,6 +658,14 @@ export class Engine {
     }
     const el = res.element;
     const app = snap.app;
+    // A switch or checkbox Bungee already flipped in this task is not clicked again: the second click would undo the first.
+    const toggleKey = el && (el.role === 'checkbox' || el.role === 'switch') ? `${snap.window?.id ?? ''}|${el.role}|${el.name}|${findAgain(snap, el).nth}` : null;
+    const flipped = toggleKey ? r.toggled.get(toggleKey) : undefined;
+    if (flipped && a.do === 'click') {
+      const why = `"${flipped.name}" is already ${flipped.on ? 'on' : 'off'}. Bungee switched it earlier in this task, and another click would switch it back.`;
+      this.emit({ type: 'step', task: r.task, step: null, described, status: 'skipped', reason: why });
+      return { kind: 'not-acted', note: `Not done: ${described}. ${why} If it really should be ${flipped.on ? 'off' : 'on'} now, use check with on: ${!flipped.on}. Otherwise check whether the task is done.` };
+    }
     const verdict = evaluate({
       action: a,
       target: el,
@@ -751,7 +778,11 @@ export class Engine {
     }
 
     const quiet = await this.d.driver.waitForQuiet(r.o.quiet);
-    const check = await this.check(a, res.target, quiet.events);
+    const check = await this.check(r, a, res.target, quiet.events, before, snap, receipt);
+    // Unless the check looked again, this step may have changed the window since the last look.
+    r.look = check.look ?? null;
+    const nowOn = check.after?.checked;
+    if (toggleKey && el && typeof nowOn === 'boolean' && typeof before?.checked === 'boolean' && nowOn !== before.checked) r.toggled.set(toggleKey, { name: el.name, on: nowOn });
     const undoAfter = await this.windowAfter(await this.completeUndo(a, receipt, plan.undo, frontmost), plan.undo);
     const wroteClipboard = (undoAfter ?? plan.undo).some((u) => u.kind === 'restore-clipboard');
     const clipAfter = wroteClipboard ? await this.d.driver.readClipboard().catch(() => null) : null;
@@ -764,7 +795,7 @@ export class Engine {
     });
     r.done.push(described);
     this.emit({ type: 'step', task: r.task, step, described, label, status: 'done', reversibility: plan.reversibility, target: targetInfo, ...(res.point ? { point: res.point } : {}) });
-    return { kind: 'acted', ...(check.note ? { note: check.note } : {}), endBatch: approved || verdict.decision === 'ask' };
+    return { kind: 'acted', ...(check.note ? { note: check.note } : {}), ...(check.confirmed ? {} : { unconfirmed: true }), endBatch: approved || verdict.decision === 'ask' };
   }
 
   /**
@@ -962,7 +993,7 @@ export class Engine {
   }
 
   /** Did the expected change happen? Reads state back where that means something. */
-  private async check(a: ModelAction, t: Target | null, events: number): Promise<{ confirmed: boolean; after: ElementState | null; note?: string }> {
+  private async check(r: Running, a: ModelAction, t: Target | null, events: number, before: ElementState | null, snap: Snapshot, receipt: ActionReceipt): Promise<{ confirmed: boolean; after: ElementState | null; note?: string; look?: string }> {
     const after = t ? await this.d.driver.readState(t).catch(() => null) : null;
     const value = (after?.value ?? '').replace(/\n$/, '');
     switch (a.do) {
@@ -984,8 +1015,31 @@ export class Engine {
         const ok = !!front && (front.name.toLowerCase() === a.app.toLowerCase() || front.appId.toLowerCase() === a.app.toLowerCase());
         return ok ? { confirmed: true, after } : { confirmed: false, after, note: `${a.app} did not come to the front.` };
       }
-      default:
-        return events > 0 ? { confirmed: true, after } : { confirmed: false, after, note: `Nothing seemed to change after: ${describeAction(a)}. Do not repeat it blindly.` };
+      default: {
+        // A click on a switch or checkbox: its own state says whether it worked.
+        if (a.do === 'click' && typeof before?.checked === 'boolean' && typeof after?.checked === 'boolean') {
+          const ref = 'ref' in a ? a.ref : 'it';
+          return after.checked !== before.checked
+            ? { confirmed: true, after, note: `${ref} is now ${after.checked ? 'on' : 'off'}.` }
+            : { confirmed: false, after, note: `${ref} is still ${after.checked ? 'on' : 'off'} after the click.` };
+        }
+        if (events > 0) return { confirmed: true, after };
+        // Keys reach an app in the background through accessibility only as its own menu command, which it ran.
+        if (a.do === 'key' && receipt.delivered === 'accessibility') return { confirmed: true, after, ...(receipt.detail ? { note: receipt.detail } : {}) };
+        // The app may not announce its changes, and a window behind others can update its
+        // accessibility tree late. Look again, a few times, before saying nothing changed,
+        // but only against a look that nothing since has changed.
+        const was = r.look;
+        let now: string | undefined;
+        for (let i = 0; was && i < LOOK_AGAIN_MS.length; i++) {
+          if (LOOK_AGAIN_MS[i]) await this.sleep(LOOK_AGAIN_MS[i]!, r.ac.signal);
+          if (r.ac.signal.aborted) break;
+          const again = await this.lookAgain(r, snap);
+          now = again ? fingerprint(again, false) : now;
+          if (now && now !== was) return { confirmed: true, after, look: now };
+        }
+        return { confirmed: false, after, note: `Nothing seemed to change after: ${describeAction(a)}. Do not repeat it blindly.`, ...(now ? { look: now } : {}) };
+      }
     }
   }
 
@@ -1071,6 +1125,7 @@ export class Engine {
       ...(r.appPin ? { appId: r.appPin } : {}),
     });
     this.checkStopped(r);
+    r.look = fingerprint(snap, false);
     return snap;
   }
 
@@ -1328,14 +1383,14 @@ export function instantAction(s: InstantStep, snap: Snapshot, homeDir: string): 
 }
 
 /** What the screen shows, compressed: used to tell whether anything changed. */
-function fingerprint(snap: Snapshot): string {
+function fingerprint(snap: Snapshot, withFocus = true): string {
   let h = 0x811c9dc5;
   const add = (s: string) => {
     for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
   };
   add(snap.window?.id ?? '');
   add(snap.window?.title ?? '');
-  for (const e of snap.elements) add(`${e.role}|${e.name}|${e.value ?? ''}|${String(e.checked)}|${e.selected ? 1 : 0}|${e.focused ? 1 : 0}|${e.enabled ? 1 : 0}\n`);
+  for (const e of snap.elements) add(`${e.role}|${e.name}|${e.value ?? ''}|${String(e.checked)}|${e.selected ? 1 : 0}|${withFocus && e.focused ? 1 : 0}|${e.enabled ? 1 : 0}\n`);
   return (h >>> 0).toString(36);
 }
 
