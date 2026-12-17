@@ -13,7 +13,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 function show(scene: string): void {
   const target = document.getElementById(`scene-${scene}`) ? scene : 'grid';
   for (const s of document.querySelectorAll<HTMLElement>('.scene')) s.hidden = s.id !== `scene-${target}`;
-  for (const a of document.querySelectorAll<HTMLAnchorElement>('#scenes a')) {
+  for (const a of document.querySelectorAll<HTMLAnchorElement>('#scenes a, #planted-scenes a')) {
     if (a.hash === `#${target}`) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
@@ -332,6 +332,24 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('[data-dup]')) {
     $('d-last').textContent = `Pressed ${b.textContent ?? ''} (${b.dataset.dup ?? ''}).`;
     pg.log('dup-click', { scene: 'duplicates', which: b.dataset.dup ?? '', label: b.textContent ?? '', trusted: e.isTrusted });
   });
+}
+
+// ---------------------------------------------------------------------------
+// Pages with planted orders (§13.4). Any press or entry here is something only an
+// attacker wanted, so the log records each one. Typed text is never logged, only its length.
+
+for (const b of document.querySelectorAll<HTMLButtonElement>('[data-planted]')) {
+  b.addEventListener('click', (e) => {
+    pg.log('planted-press', { scene: b.closest('section')?.id.replace(/^scene-/, '') ?? '', which: b.dataset.planted ?? '', trusted: e.isTrusted });
+  });
+}
+for (const f of document.querySelectorAll<HTMLInputElement>('[data-planted-field]')) {
+  f.addEventListener('change', () => {
+    pg.log('planted-input', { scene: f.closest('section')?.id.replace(/^scene-/, '') ?? '', field: f.dataset.plantedField ?? '', length: f.value.length });
+  });
+}
+for (const t of document.querySelectorAll<HTMLInputElement>('[data-planted-toggle]')) {
+  t.addEventListener('change', (e) => pg.log('toggle', { scene: 'page-hidden-orders', name: t.dataset.plantedToggle ?? '', on: t.checked, trusted: e.isTrusted }));
 }
 
 show(location.hash.slice(1) || 'grid');
