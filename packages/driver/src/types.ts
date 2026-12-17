@@ -75,6 +75,8 @@ export interface WindowInfo {
   bounds: Rect;
   focused: boolean;
   minimized: boolean;
+  /** Full screen, where the OS reports it. */
+  fullScreen?: boolean;
   /** Private or incognito browser window, where the OS lets us tell. */
   isPrivate?: boolean;
   /** The window is a system permission, security or elevation prompt. */
@@ -245,6 +247,8 @@ export type DriverAction =
   | { kind: 'closeWindow'; window: WindowId }
   | { kind: 'quitApp'; appId: string }
   | { kind: 'moveWindow'; window: WindowId; bounds: Rect }
+  /** Snap back only: leave full screen or minimised as asked, then put the window at these bounds. */
+  | { kind: 'restoreWindow'; window: WindowId; bounds: Rect; minimized: boolean; fullScreen: boolean }
   | { kind: 'setClipboard'; text: string };
 
 export type DeliveryPath = 'accessibility' | 'event-to-app' | 'event-global' | 'system' | 'none';

@@ -341,6 +341,37 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
         let okSize = AXValueCreate(.cgSize, &size).map { AXUIElementSetAttributeValue(win, "AXSize" as CFString, $0) == .success } ?? false
         return okPos || okSize ? .good("accessibility") : .bad("not-supported", "The window cannot be moved.")
 
+    case "restoreWindow":
+        // Snap back only: undo a minimise or full screen, then put the window where it was.
+        guard let id = a.str("window"), let (win, pid) = findWindow(id) else { return .bad("target-gone", "That window is gone.") }
+        if ownPids.contains(pid) { return .bad("own-window", "Bungee does not move its own windows here.") }
+        let wantFull = a.flag("fullScreen") ?? false
+        let wantMin = a.flag("minimized") ?? false
+        func settle(_ done: () -> Bool) {
+            let until = nowMs() + 2500
+            while !done() && nowMs() < until { usleep(50_000) }
+        }
+        if (axBoolean(win, "AXFullScreen") ?? false) != wantFull {
+            _ = AXUIElementSetAttributeValue(win, "AXFullScreen" as CFString, (wantFull ? kCFBooleanTrue : kCFBooleanFalse) as CFTypeRef)
+            settle { (axBoolean(win, "AXFullScreen") ?? false) == wantFull }
+            // The space animation runs a little after the attribute flips.
+            usleep(400_000)
+        }
+        if !wantMin && (axBoolean(win, "AXMinimized") ?? false) {
+            _ = AXUIElementSetAttributeValue(win, "AXMinimized" as CFString, kCFBooleanFalse)
+            settle { !(axBoolean(win, "AXMinimized") ?? true) }
+        }
+        if !wantFull, let r = rectFrom(a.obj("bounds")) {
+            var origin = r.origin
+            var size = r.size
+            if let v = AXValueCreate(.cgSize, &size) { _ = AXUIElementSetAttributeValue(win, "AXSize" as CFString, v) }
+            if let v = AXValueCreate(.cgPoint, &origin) { _ = AXUIElementSetAttributeValue(win, "AXPosition" as CFString, v) }
+        }
+        if wantMin && !(axBoolean(win, "AXMinimized") ?? false) {
+            _ = AXUIElementSetAttributeValue(win, "AXMinimized" as CFString, kCFBooleanTrue)
+        }
+        return .good("accessibility")
+
     case "setClipboard":
         let pb = NSPasteboard.general
         pb.clearContents()

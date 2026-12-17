@@ -422,6 +422,7 @@ func windowJSON(_ win: AXUIElement, app: NSRunningApplication) -> [String: Any] 
         "minimized": axBoolean(win, "AXMinimized") ?? false,
     ]
     if let e = axBoolean(win, "AXEdited") { d["documentEdited"] = e }
+    if let f = axBoolean(win, "AXFullScreen") { d["fullScreen"] = f }
     if let b = app.bundleIdentifier, SYSTEM_PROMPT_APPS.contains(b) { d["isSystemPrompt"] = true }
     return d
 }

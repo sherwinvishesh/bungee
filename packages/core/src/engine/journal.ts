@@ -13,6 +13,26 @@ import type { ModelAction } from '../actions/types';
 
 export const JOURNAL_VERSION = 1;
 
+/** Where a window is and how it is shown. */
+export interface WindowPlace {
+  bounds: Rect;
+  minimized: boolean;
+  fullScreen: boolean;
+}
+
+export function placeOf(w: { bounds: Rect; minimized: boolean; fullScreen?: boolean }): WindowPlace {
+  return { bounds: { ...w.bounds }, minimized: w.minimized, fullScreen: w.fullScreen === true };
+}
+
+/** Same place, give or take the two pixels window managers round to. */
+export function samePlace(a: WindowPlace, b: WindowPlace): boolean {
+  const near = (x: number, y: number) => Math.abs(x - y) <= 2;
+  if (a.minimized !== b.minimized || a.fullScreen !== b.fullScreen) return false;
+  // A minimised or full-screen window's frame is not its own to compare.
+  if (a.minimized || a.fullScreen) return true;
+  return near(a.bounds.x, b.bounds.x) && near(a.bounds.y, b.bounds.y) && near(a.bounds.width, b.bounds.width) && near(a.bounds.height, b.bounds.height);
+}
+
 export type Reversibility = 'can' | 'cannot' | 'may-not';
 
 /** One way to put something back. A step can need several, applied in order. */
@@ -25,6 +45,11 @@ export type Undo =
   | { kind: 'activate-app'; appId: string }
   | { kind: 'restore-clipboard'; text: string }
   | { kind: 'app-undo'; appId: string; count: number }
+  /**
+   * Put a window back where it was, after a minimise or full screen. Best effort. `after` is how
+   * Bungee left it (filled in once the step is done), so a later move by the person is left alone.
+   */
+  | { kind: 'window-frame'; appId: string; window: WindowId; was: WindowPlace; after?: WindowPlace | null }
   /** File tools: move what is at `from` back to `to`. `fp` is the item's contents, to spot a later change. */
   | { kind: 'file-move'; from: string; to: string; fp: string }
   /** File tools: move the copy Bungee made to the bin. */

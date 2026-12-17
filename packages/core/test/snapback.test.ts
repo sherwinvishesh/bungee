@@ -11,6 +11,7 @@ import { ScriptedModel, type ScriptStep } from '../../providers/src/scripted';
 import { Engine, type ApprovalAnswer, type ApprovalRequest, type Approver, type EngineEvent, type TaskOptions } from '../src/engine/engine';
 import { FileJournalStore, Journal, MemoryJournalStore } from '../src/engine/journal';
 import { timeline } from '../src/engine/snapback';
+import { isWindowKey } from '../src/engine/undo-plan';
 import type { ModelAction } from '../src/actions/types';
 
 class Yes implements Approver {
@@ -508,6 +509,76 @@ describe('snap back: opened apps and windows (14.2)', () => {
     ]);
     expect(sb.steps[1]!.reason).toMatch(/has unsaved changes, so Bungee left it open/);
     expect(r.desk.app('com.apple.TextEdit').windows).toHaveLength(2);
+  });
+});
+
+describe('snap back: minimised and full-screen windows (14.2, best effort)', () => {
+  const win = (r: Rig) => r.desk.app(MIX).windows.find((w) => w.id === 'mix-main')!;
+
+  it('knows which keys only minimise or go full screen, on each system', () => {
+    expect(isWindowKey('mac', 'cmd+m')).toBe(true);
+    expect(isWindowKey('mac', 'ctrl+cmd+f')).toBe(true);
+    expect(isWindowKey('mac', 'Command + Control + F')).toBe(true);
+    expect(isWindowKey('mac', 'cmd+h')).toBe(false);
+    expect(isWindowKey('win', 'meta+down')).toBe(true);
+    expect(isWindowKey('win', 'f11')).toBe(true);
+    expect(isWindowKey('linux', 'super+h')).toBe(true);
+    expect(isWindowKey('linux', 'ctrl+h')).toBe(false);
+  });
+
+  it('a window Bungee minimised comes back where it was', async () => {
+    const r = await rig([mixApp()], oneByOne([{ do: 'key', keys: 'cmd+m' }]));
+    r.desk.focusedWindow = 'mix-main';
+    const was = { ...win(r).bounds };
+    await r.engine.run('Minimise this.', FAST);
+    expect(win(r).minimized).toBe(true);
+    const sb = await r.engine.snapBack({ waitMs: 200 });
+    expect(sb.steps.map((x) => x.result)).toEqual(['reversed']);
+    expect(sb.steps[0]!.reason).toMatch(/Put the window back/);
+    expect(win(r).minimized).toBe(false);
+    expect(win(r).bounds).toEqual(was);
+  });
+
+  it('a window Bungee took full screen goes back to its old size and place', async () => {
+    const r = await rig([mixApp()], oneByOne([{ do: 'key', keys: 'ctrl+cmd+f' }]));
+    r.desk.focusedWindow = 'mix-main';
+    const was = { ...win(r).bounds };
+    await r.engine.run('Full screen.', FAST);
+    expect(win(r).fullScreen).toBe(true);
+    expect(win(r).bounds).toEqual(FakeDesktop.SCREEN);
+    const sb = await r.engine.snapBack({ waitMs: 200 });
+    expect(sb.steps.map((x) => x.result)).toEqual(['reversed']);
+    expect(win(r).fullScreen).toBe(false);
+    expect(win(r).bounds).toEqual(was);
+  });
+
+  it('a window the person moved afterwards is left where they put it', async () => {
+    const r = await rig([mixApp()], oneByOne([{ do: 'key', keys: 'cmd+m' }]));
+    r.desk.focusedWindow = 'mix-main';
+    await r.engine.run('Minimise this.', FAST);
+    const w = win(r);
+    w.minimized = false;
+    w.bounds = { x: 600, y: 300, width: 500, height: 400 };
+    const sb = await r.engine.snapBack({ waitMs: 200 });
+    expect(sb.steps.map((x) => x.result)).toEqual(['conflict']);
+    expect(sb.steps[0]!.reason).toMatch(/left it where you put it/);
+    expect(win(r).bounds).toEqual({ x: 600, y: 300, width: 500, height: 400 });
+  });
+
+  it('a window the person closed since is nothing to put back', async () => {
+    const r = await rig([mixApp()], oneByOne([{ do: 'key', keys: 'cmd+m' }]));
+    r.desk.focusedWindow = 'mix-main';
+    await r.engine.run('Minimise this.', FAST);
+    r.desk.app(MIX).windows = [];
+    const sb = await r.engine.snapBack({ waitMs: 200 });
+    expect(sb.steps.map((x) => x.result)).toEqual(['nothing']);
+  });
+
+  it('a key Bungee cannot model is still marked "may not snap back"', async () => {
+    const r = await rig([mixApp()], oneByOne([{ do: 'key', keys: 'cmd+shift+k' }]));
+    await r.engine.run('Press it.', FAST);
+    const sb = await r.engine.snapBack({ waitMs: 200 });
+    expect(sb.steps.map((x) => x.result)).toEqual(['may-not']);
   });
 });
 

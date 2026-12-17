@@ -13,13 +13,13 @@ import { appMatches, DEFAULT_EXCLUDED_APPS, type AppEntry } from '../gate/apps';
 import { WELL_KNOWN_FOLDERS, type InstantStep, type OsFamily } from '../instant/commands';
 import { basic } from '../gate/normalise';
 import { ProviderError, type ChatMessage, type ContentPart, type ModelProvider, type TurnEvent, type TurnRequest, type Usage } from '../model/types';
-import type { Journal, Reversibility, Undo } from './journal';
+import { placeOf, samePlace, type Journal, type Reversibility, type Undo } from './journal';
 import { DEFAULT_SCREEN, describeScreen, fileToolsBlock, INSTRUCTIONS, screenBlock, type ScreenOptions } from './prompt';
 import { findPlanted } from './planted';
 import { recheckApproval } from './recheck';
 import { decideFrame, DEFAULT_SIGHT, frameNote, type SightOptions } from './sight';
 import { resolveTarget } from './targeting';
-import { planUndo } from './undo-plan';
+import { isWindowKey, planUndo } from './undo-plan';
 import { sayAction, snapBack, timeline, type SnapBackOptions, type SnapBackResult, type StepResult, type Timeline } from './snapback';
 import { isFileAction, type FileAction, type FileTools } from '../files/tools';
 
@@ -706,7 +706,9 @@ export class Engine {
     const before = res.target && el && !el.secure ? await this.d.driver.readState(res.target).catch(() => null) : null;
     const frontmost = await this.frontmostApp();
     const clipboard = a.do === 'key' ? await this.d.driver.readClipboard().catch(() => null) : null;
-    const plan = planUndo({ action: a, target: el, targetRef: res.target, before, verdict, os: this.d.os, appId: app?.appId ?? null, frontmostAppId: frontmost?.appId ?? null, clipboard, radioWasOn: el?.role === 'radio' ? radioWasOn(snap, el) : null });
+    // A key that minimises or goes full screen acts on the focused window of the app in front.
+    const keyWindow = a.do === 'key' && isWindowKey(this.d.os, a.keys) && snap.window && frontmost && snap.window.app.appId === frontmost.appId ? snap.window : null;
+    const plan = planUndo({ action: a, target: el, targetRef: res.target, before, verdict, os: this.d.os, appId: app?.appId ?? null, frontmostAppId: frontmost?.appId ?? null, clipboard, radioWasOn: el?.role === 'radio' ? radioWasOn(snap, el) : null, window: keyWindow });
     const step = this.d.journal.intent(r.task, {
       action: a,
       described,
@@ -750,7 +752,7 @@ export class Engine {
 
     const quiet = await this.d.driver.waitForQuiet(r.o.quiet);
     const check = await this.check(a, res.target, quiet.events);
-    const undoAfter = await this.completeUndo(a, receipt, plan.undo, frontmost);
+    const undoAfter = await this.windowAfter(await this.completeUndo(a, receipt, plan.undo, frontmost), plan.undo);
     const wroteClipboard = (undoAfter ?? plan.undo).some((u) => u.kind === 'restore-clipboard');
     const clipAfter = wroteClipboard ? await this.d.driver.readClipboard().catch(() => null) : null;
     this.d.journal.outcome(r.task, step, {
@@ -985,6 +987,30 @@ export class Engine {
       default:
         return events > 0 ? { confirmed: true, after } : { confirmed: false, after, note: `Nothing seemed to change after: ${describeAction(a)}. Do not repeat it blindly.` };
     }
+  }
+
+  /** Records where a minimised or full-screen window ended up, so snap back can tell if the person moved it since. */
+  private async windowAfter(completed: Undo[] | null, planned: Undo[]): Promise<Undo[] | null> {
+    const list = completed ?? planned;
+    if (!list.some((u) => u.kind === 'window-frame')) return completed;
+    // Minimising and going full screen animate; wait for the window to leave its old place.
+    const end = Date.now() + 1500;
+    let wins = await this.d.driver.windows().catch(() => []);
+    const moved = () =>
+      list.every((u) => {
+        if (u.kind !== 'window-frame') return true;
+        const w = wins.find((x) => x.id === u.window);
+        return !w || !samePlace(placeOf(w), u.was);
+      });
+    while (!moved() && Date.now() < end) {
+      await new Promise((r) => setTimeout(r, 100));
+      wins = await this.d.driver.windows().catch(() => []);
+    }
+    return list.map((u) => {
+      if (u.kind !== 'window-frame') return u;
+      const w = wins.find((x) => x.id === u.window);
+      return { ...u, after: w ? placeOf(w) : null };
+    });
   }
 
   /** Adds what only the result can tell: windows or apps the action created. */

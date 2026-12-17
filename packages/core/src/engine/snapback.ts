@@ -9,7 +9,7 @@
 import type { DesktopDriver, ElementState, Snapshot, Target } from '@bungee/driver';
 import type { OsFamily } from '../instant/commands';
 import type { ModelAction } from '../actions/types';
-import { SETTLED, type Journal, type ReversalResult, type Reversibility, type StepView, type Undo } from './journal';
+import { placeOf, samePlace, SETTLED, type Journal, type ReversalResult, type Reversibility, type StepView, type Undo } from './journal';
 import type { FileUndo } from '../files/tools';
 
 /** What snap back needs from the file tools. */
@@ -243,6 +243,23 @@ async function applyUndo(ctx: Ctx, s: StepView, u: Undo): Promise<Outcome> {
       if (!rc.ok && rc.reason !== 'target-gone') return { result: 'failed', reason: `Bungee could not quit ${app.name}${rc.detail ? `: ${rc.detail}` : ''}.` };
       const gone = await until(ctx, async () => !(await d.apps()).some((a) => a.appId === u.appId));
       return gone ? { result: 'reversed', reason: `Quit ${app.name}, which Bungee had opened.` } : { result: 'left', reason: `${app.name} asked about unsaved changes, so Bungee left it open for you.` };
+    }
+
+    case 'window-frame': {
+      const find = async () => (await d.windows()).find((x) => x.id === u.window) ?? null;
+      const w = await find().catch(() => null);
+      if (!w) return { result: 'nothing', reason: 'The window is closed now, so there was nothing to put back.' };
+      if (w.app.isOwn) return { result: 'nothing', reason: '' };
+      const now = placeOf(w);
+      if (samePlace(now, u.was)) return { result: 'already', reason: 'The window is already where it was.' };
+      if (u.after && !samePlace(now, u.after)) return { result: 'conflict', reason: 'The window was moved after Bungee changed it, so Bungee left it where you put it.' };
+      const rc = await d.act({ kind: 'restoreWindow', window: u.window, bounds: u.was.bounds, minimized: u.was.minimized, fullScreen: u.was.fullScreen }, { mode: 'background', timeoutMs: 5000 });
+      if (!rc.ok) return { result: 'may-not', reason: `The app did not let Bungee put the window back${rc.detail ? `: ${rc.detail}` : ''}.` };
+      const back = await until(ctx, async () => {
+        const x = await find();
+        return x !== null && samePlace(placeOf(x), u.was);
+      });
+      return back ? { result: 'reversed', reason: 'Put the window back as it was.' } : { result: 'may-not', reason: 'Bungee tried to put the window back, but it is not quite as it was.' };
     }
 
     case 'app-undo': {

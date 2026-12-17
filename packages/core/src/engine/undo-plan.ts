@@ -2,12 +2,12 @@
 // The plan is written to the journal with the intent, so it exists even if the
 // step crashes half-way.
 
-import type { ClipboardContents, ElementState, SnapshotElement, Target } from '@bungee/driver';
+import type { ClipboardContents, ElementState, SnapshotElement, Target, WindowInfo } from '@bungee/driver';
 import type { ModelAction } from '../actions/types';
 import type { OsFamily } from '../instant/commands';
 import { parseCombo } from '../gate/gate';
 import type { Verdict } from '../gate/gate';
-import type { Reversibility, Undo } from './journal';
+import { placeOf, type Reversibility, type Undo } from './journal';
 
 export interface UndoContext {
   action: ModelAction;
@@ -22,6 +22,19 @@ export interface UndoContext {
   clipboard: ClipboardContents | null;
   /** For a radio button: the one in its group that was on before. Turning that back on is the undo. */
   radioWasOn?: Target | null;
+  /** The window a key press goes to, for keys that minimise or go full screen. */
+  window?: WindowInfo | null;
+}
+
+/** Keys that only minimise a window or take it full screen, per system. `meta` and `super` read as `cmd`. */
+const WINDOW_KEYS: Record<OsFamily, ReadonlySet<string>> = {
+  mac: new Set(['cmd+m', 'cmd+ctrl+f']),
+  win: new Set(['cmd+down', 'cmd+up', 'f11']),
+  linux: new Set(['cmd+h', 'cmd+up', 'cmd+down', 'f11']),
+};
+
+export function isWindowKey(os: OsFamily, keys: string): boolean {
+  return WINDOW_KEYS[os].has(parseCombo(keys).canonical);
 }
 
 export interface UndoPlan {
@@ -107,6 +120,9 @@ export function planUndo(c: UndoContext): UndoPlan {
         return { undo: [...undo, ...u], reversibility: 'can' };
       }
       if (isClipboardWrite && combo.key === 'c') return { undo, reversibility: 'can' };
+      if (isWindowKey(c.os, c.action.keys) && c.window && !c.window.app.isOwn) {
+        return { undo: [...undo, { kind: 'window-frame', appId: c.window.app.appId, window: c.window.id, was: placeOf(c.window) }], reversibility: 'can' };
+      }
       return { undo, reversibility: 'may-not', why: `Bungee cannot tell what ${c.action.keys} changed.` };
     }
     case 'scroll':

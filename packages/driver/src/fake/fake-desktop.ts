@@ -90,6 +90,9 @@ export interface FakeWindow {
   bounds: Rect;
   root: FakeNode;
   minimized: boolean;
+  fullScreen: boolean;
+  /** Where the window was before it went full screen. */
+  normalBounds: Rect | null;
   isPrivate: boolean;
   isSystemPrompt: boolean;
   dirty: boolean;
@@ -162,6 +165,8 @@ function buildWindow(spec: FakeWindowSpec, index: number): FakeWindow {
     bounds,
     root,
     minimized: false,
+    fullScreen: false,
+    normalBounds: null,
     isPrivate: spec.isPrivate ?? false,
     isSystemPrompt: spec.isSystemPrompt ?? false,
     dirty: spec.dirty ?? false,
@@ -597,6 +602,7 @@ export class FakeDesktop implements DesktopDriver {
       bounds: { ...w.bounds },
       focused: this.frontmost === a.appId && this.focusedWindow === w.id,
       minimized: w.minimized,
+      fullScreen: w.fullScreen,
       isPrivate: w.isPrivate,
       isSystemPrompt: w.isSystemPrompt,
       documentEdited: w.dirty,
@@ -878,6 +884,17 @@ export class FakeDesktop implements DesktopDriver {
         for (const n of walkNodes(found.win.root)) if (n.bounds) n.bounds = { ...n.bounds, x: n.bounds.x + dx, y: n.bounds.y + dy };
         return { ok: true, delivered: 'accessibility' };
       }
+      case 'restoreWindow': {
+        const found = this.findWindow(a.window);
+        if (!found) return { ok: false, delivered: 'none', reason: 'target-gone' };
+        if (found.app.isOwn) return { ok: false, delivered: 'none', reason: 'own-window' };
+        const w = found.win;
+        if (w.fullScreen && !a.fullScreen) this.setFullScreen(w, false);
+        w.minimized = a.minimized;
+        if (!a.fullScreen) this.placeWindow(w, a.bounds);
+        else if (!w.fullScreen) this.setFullScreen(w, true);
+        return { ok: true, delivered: 'accessibility' };
+      }
       case 'setClipboard': {
         this.clipboard = { text: a.text, otherTypes: [], stamp: this.clipboard.stamp + 1 };
         return { ok: true, delivered: 'system' };
@@ -902,6 +919,27 @@ export class FakeDesktop implements DesktopDriver {
     return { ok: true, delivered };
   }
 
+  /** The whole screen of the fake desktop, for full-screen windows. */
+  static readonly SCREEN: Rect = { x: 0, y: 0, width: 1512, height: 982 };
+
+  private placeWindow(w: FakeWindow, b: Rect): void {
+    const dx = b.x - w.bounds.x;
+    const dy = b.y - w.bounds.y;
+    w.bounds = { ...b };
+    for (const n of walkNodes(w.root)) if (n.bounds) n.bounds = { ...n.bounds, x: n.bounds.x + dx, y: n.bounds.y + dy };
+  }
+
+  private setFullScreen(w: FakeWindow, on: boolean): void {
+    if (on === w.fullScreen) return;
+    if (on) {
+      w.normalBounds = { ...w.bounds };
+      this.placeWindow(w, FakeDesktop.SCREEN);
+    } else if (w.normalBounds) {
+      this.placeWindow(w, w.normalBounds);
+    }
+    w.fullScreen = on;
+  }
+
   private key(app: FakeApp, combo: string): Omit<ActionReceipt, 'elapsedMs'> {
     const c = combo.toLowerCase().replace(/\s+/g, '');
     app.log.push(`key:${c}`);
@@ -920,6 +958,10 @@ export class FakeDesktop implements DesktopDriver {
       if (focused.secure || focused.role === 'securefield') return { ok: false, delivered: 'none', reason: 'secure-field' };
       app.undo.push({ windowId: win.id, nodeId: focused.id, before: focused.value ?? '' });
       focused.value = (focused.value ?? '') + (this.clipboard.text ?? '');
+    } else if (c === 'cmd+m' && win) {
+      win.minimized = true;
+    } else if ((c === 'ctrl+cmd+f' || c === 'cmd+ctrl+f') && win) {
+      this.setFullScreen(win, !win.fullScreen);
     } else if ((c === 'cmd+w' || c === 'ctrl+w') && win) {
       app.windows = app.windows.filter((w) => w !== win);
       this.bringToFront(app);
