@@ -30,6 +30,7 @@ import { DriverError, HelperDriver, type Target } from '@bungee/driver';
 import { createProvider, OllamaProvider, type ProviderConfig } from '@bungee/providers';
 import type { EngineConfig, EngineModel, FilesConfig, FromEngine, SnapBackHow, SubmitOptions, SubmitOutcome, ToEngine } from '../shared/engine-protocol';
 import type { ModelStatus, ProbeView } from '../shared/models';
+import { SpeechService } from './speech';
 
 interface ParentPort {
   on(event: 'message', cb: (e: { data: unknown }) => void): void;
@@ -167,6 +168,7 @@ let driver: HelperDriver | null = null;
 let engine: Engine | null = null;
 let vault: Vault | null = null;
 let fileFolders: string[] = [];
+let speech: SpeechService | null = null;
 
 /** The macOS bin, through the helper, which learns where each item went. */
 class HelperBin implements Bin {
@@ -202,6 +204,13 @@ function onEvent(e: EngineEvent): void {
 async function start(c: EngineConfig): Promise<void> {
   config = c;
   model.use(c.model);
+  speech = new SpeechService({
+    modulesDir: c.speechModules,
+    modelsDir: join(c.dataDir, 'speech-models'),
+    os: c.os,
+    onProgress: (p) => send({ t: 'speech-progress', doneBytes: p.doneBytes, totalBytes: p.totalBytes, fraction: p.fraction }),
+    ...(c.speechUrlBase ? { urlFor: (file: string) => `${c.speechUrlBase}/${encodeURIComponent(file)}` } : {}),
+  });
   const d = new HelperDriver({ command: c.helperPath, args: c.ownPids.flatMap((p) => ['--own-pid', String(p)]), platform: process.platform as 'darwin' });
   driver = d;
   // If the helper dies, stop the task safely, tell the main process, and exit.
@@ -354,7 +363,33 @@ function intList(v: unknown): number[] {
   return Array.isArray(v) ? v.filter((n): n is number => Number.isInteger(n)) : [];
 }
 
+/** Push-to-talk needs neither the helper nor a model, so it answers even before the engine is up. */
+async function speechCall(m: string, p: Record<string, unknown>): Promise<unknown> {
+  if (!speech) throw new Error('The engine has not started.');
+  switch (m) {
+    case 'speech-status':
+      return speech.status();
+    case 'speech-download':
+      return speech.download();
+    case 'speech-cancel-download':
+      speech.cancelDownload();
+      return true;
+    case 'speech-remove':
+      return speech.remove();
+    case 'speech-prepare':
+      return speech.prepare();
+    case 'speech-transcribe': {
+      const samples = p.samples;
+      if (!(samples instanceof Float32Array)) throw new Error('No audio arrived.');
+      return speech.transcribe(samples, typeof p.sampleRate === 'number' ? p.sampleRate : 0);
+    }
+    default:
+      throw new Error(`Unknown engine call ${m}.`);
+  }
+}
+
 async function call(m: string, p: Record<string, unknown>): Promise<unknown> {
+  if (m.startsWith('speech-')) return speechCall(m, p);
   if (!engine || !driver) throw new Error('The engine has not started.');
   switch (m) {
     case 'submit':
@@ -426,6 +461,7 @@ port.on('message', (ev) => {
       void (async () => {
         await engine?.stop('shutdown').catch(() => undefined);
         await driver?.close().catch(() => undefined);
+        speech?.close();
         process.exit(0);
       })();
       return;

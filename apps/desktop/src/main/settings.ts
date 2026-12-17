@@ -29,7 +29,15 @@ export interface Settings {
   maxCostUsd: number;
   /** Set when the person finishes or skips the first-run guide. */
   onboarded: boolean;
+  /** Push-to-talk in the bar. It works once the speech model is downloaded. */
+  talk: boolean;
+  /** What spoken words do: run like pressing Enter, or wait in the bar to be checked. */
+  afterSpeaking: AfterSpeaking;
+  /** Read Bungee's answers aloud with the computer's own voices. */
+  spokenReplies: boolean;
 }
+
+export type AfterSpeaking = 'run' | 'fill';
 
 /**
  * Command (or Control) + Shift + Space. Command+Space is Spotlight, Control+Space
@@ -38,7 +46,7 @@ export interface Settings {
  */
 export const DEFAULT_SHORTCUT = 'CommandOrControl+Shift+Space';
 
-export const DEFAULTS: Settings = { version: SETTINGS_VERSION, shortcut: DEFAULT_SHORTCUT, mode: 'background', level: 'smart', screenshots: 'when-needed', model: DEFAULT_CHOICE, fileFolders: [], vaultDays: 7, vaultGb: 2, excludedApps: [], maxCostUsd: 1, onboarded: false };
+export const DEFAULTS: Settings = { version: SETTINGS_VERSION, shortcut: DEFAULT_SHORTCUT, mode: 'background', level: 'smart', screenshots: 'when-needed', model: DEFAULT_CHOICE, fileFolders: [], vaultDays: 7, vaultGb: 2, excludedApps: [], maxCostUsd: 1, onboarded: false, talk: true, afterSpeaking: 'run', spokenReplies: false };
 
 export const MAX_FILE_FOLDERS = 20;
 
@@ -110,6 +118,9 @@ export function parseSettings(raw: unknown): Settings {
     excludedApps: cleanAppList(o.excludedApps),
     maxCostUsd: Math.round(num(o.maxCostUsd, COST_CAP_RANGE.min, COST_CAP_RANGE.max, DEFAULTS.maxCostUsd) * 100) / 100,
     onboarded: o.onboarded === true,
+    talk: typeof o.talk === 'boolean' ? o.talk : DEFAULTS.talk,
+    afterSpeaking: o.afterSpeaking === 'fill' || o.afterSpeaking === 'run' ? o.afterSpeaking : DEFAULTS.afterSpeaking,
+    spokenReplies: o.spokenReplies === true,
   };
 }
 

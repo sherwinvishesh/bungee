@@ -20,6 +20,12 @@ interface Bridge {
   includeApp(name: string): Promise<ExcludedAnswer>;
   setCostCap(usd: number): Promise<SettingsView>;
   diagnostics(): Promise<DiagnosticsView>;
+  setVoice(v: { talk?: boolean; afterSpeaking?: string; spokenReplies?: boolean }): Promise<SettingsView>;
+  speechDownload(): Promise<{ ok: boolean; message: string }>;
+  speechCancel(): void;
+  speechRemove(): Promise<SettingsView>;
+  openMicrophone(): void;
+  onSpeechProgress(cb: (p: { doneBytes: number; totalBytes: number; fraction: number }) => void): void;
   onChanged(cb: (v: SettingsView) => void): void;
 }
 
@@ -350,9 +356,141 @@ function renderLeaves(v: SettingsView): void {
   body.replaceChildren(
     row('Text', 'What you ask, and the names and text of what is on the screen', m.receives.text || m.where === 'none'),
     row('Screenshots', shotsWhy(v), m.receives.screenshots),
-    row('Your voice', 'Voice input is not in this version', false),
+    row(
+      'Your voice',
+      v.voice.talk
+        ? 'Turned into text on this computer while you hold the talk key. The recording is never saved or sent; the words are treated like typed text.'
+        : 'Push-to-talk is off, so the microphone is never used',
+      false,
+    ),
   );
 }
+
+// ---------------------------------------------------------------------------
+// Voice
+
+const TALK = [
+  ['on', 'On', 'Hold the talk key in the bar, or its microphone button, and speak. The microphone is on only while you hold it.'],
+  ['off', 'Off', 'Bungee never turns on the microphone. The bar shows no microphone button.'],
+] as const;
+const AFTER = [
+  ['run', 'Run it', 'What you say starts at once, as if you had pressed Enter. If Bungee isn’t sure and its best guess would snap back or undo, it puts the words in the bar for you to check instead.'],
+  ['fill', 'Put it in the bar', 'The words appear in the bar so you can check or change them, then press Enter.'],
+] as const;
+const REPLIES = [
+  ['off', 'Off', 'Results are shown in the bar.'],
+  ['on', 'On', 'When a task ends, the system’s own voice reads the result aloud as well. Only voices on this computer are used.'],
+] as const;
+
+const smChip = $('sm-chip');
+const smLabel = $('sm-label');
+const smAbout = $('sm-about');
+const smBar = $('sm-bar');
+const smMsg = $('sm-msg');
+const smGet = $<HTMLButtonElement>('sm-get');
+const smStop = $<HTMLButtonElement>('sm-stop');
+const smRemove = $<HTMLButtonElement>('sm-remove');
+const smCredit = $('sm-credit');
+let fetching = false;
+
+const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
+
+function smSay(text: string, tone: '' | 'good' | 'bad' | 'warn' = ''): void {
+  smMsg.textContent = text;
+  smMsg.className = `msg${tone ? ` ${tone}` : ''}`;
+}
+
+function showProgress(fraction: number, done: number, total: number): void {
+  smBar.hidden = false;
+  const pct = Math.round(fraction * 100);
+  smBar.setAttribute('aria-valuenow', String(pct));
+  (smBar.firstElementChild as HTMLElement).style.width = `${pct}%`;
+  smSay(`Downloading: ${mb(done)} of ${mb(total)}`);
+}
+
+async function setVoice(v: { talk?: boolean; afterSpeaking?: string; spokenReplies?: boolean }, host: HTMLElement): Promise<void> {
+  render(await bungee.setVoice(v));
+  (host.querySelector('[aria-checked="true"]') as HTMLElement | null)?.focus();
+}
+
+function renderVoice(v: SettingsView): void {
+  const vo = v.voice;
+  $('talk-key').textContent = vo.talkKey;
+  $('who-hears').textContent = vo.whoHears;
+  segment($('talk-seg'), $('talk-help'), TALK, vo.talk ? 'on' : 'off', (x) => void setVoice({ talk: x === 'on' }, $('talk-seg')));
+  segment($('after-seg'), $('after-help'), AFTER, vo.afterSpeaking, (x) => void setVoice({ afterSpeaking: x }, $('after-seg')));
+  segment($('replies-seg'), $('replies-help'), REPLIES, vo.spokenReplies ? 'on' : 'off', (x) => void setVoice({ spokenReplies: x === 'on' }, $('replies-seg')));
+  const sp = vo.speech;
+  if (!sp) {
+    smChip.className = 'chip';
+    smChip.textContent = 'Checking';
+    smAbout.textContent = 'Bungee’s engine is starting.';
+    smGet.hidden = smStop.hidden = smRemove.hidden = true;
+    return;
+  }
+  smLabel.textContent = sp.label;
+  smCredit.textContent = `${sp.credit} ${sp.page}`;
+  const downloading = sp.downloading || fetching;
+  if (sp.problem) {
+    smChip.className = 'chip warn';
+    smChip.textContent = 'Not available';
+    smAbout.textContent = sp.problem;
+  } else if (sp.installed) {
+    smChip.className = 'chip good';
+    smChip.textContent = 'On this computer';
+    smAbout.textContent = `${mb(sp.bytes)}. Turns speech into text here, with no network.`;
+  } else if (downloading) {
+    smChip.className = 'chip on';
+    smChip.textContent = 'Downloading';
+    smAbout.textContent = `${mb(sp.bytes)}, once. Turns speech into text on this computer.`;
+  } else {
+    smChip.className = 'chip';
+    smChip.textContent = 'Not downloaded';
+    smAbout.textContent =
+      sp.presentBytes > 0
+        ? `${mb(sp.presentBytes)} of ${mb(sp.bytes)} arrived before the download stopped. Downloading again picks up from there.`
+        : `Push-to-talk needs this model: ${mb(sp.bytes)}, downloaded once. After that, speech becomes text on this computer with no network.`;
+  }
+  smGet.hidden = Boolean(sp.problem) || sp.installed || downloading;
+  smGet.textContent = sp.presentBytes > 0 ? 'Carry on downloading' : `Download (${mb(sp.bytes)})`;
+  smStop.hidden = !downloading;
+  smRemove.hidden = !sp.installed || downloading;
+  if (!downloading) smBar.hidden = true;
+}
+
+smGet.addEventListener('click', () => {
+  if (fetching) return;
+  fetching = true;
+  smSay('Starting the download…');
+  if (view) renderVoice(view);
+  void bungee
+    .speechDownload()
+    .then(
+      (r) => smSay(r.message, r.ok ? 'good' : 'warn'),
+      (e: unknown) => smSay(plain(e), 'bad'),
+    )
+    .finally(() => {
+      fetching = false;
+      smBar.hidden = true;
+      void bungee.get().then(render);
+    });
+});
+smStop.addEventListener('click', () => bungee.speechCancel());
+smRemove.addEventListener('click', () => {
+  smRemove.disabled = true;
+  void bungee
+    .speechRemove()
+    .then(
+      (v) => {
+        render(v);
+        smSay('Removed. Push-to-talk needs the model again before it can hear you.');
+      },
+      (e: unknown) => smSay(plain(e), 'bad'),
+    )
+    .finally(() => (smRemove.disabled = false));
+});
+bungee.onSpeechProgress((p) => showProgress(p.fraction, p.doneBytes, p.totalBytes));
+$('open-mic').addEventListener('click', () => bungee.openMicrophone());
 
 // ---------------------------------------------------------------------------
 // Behaviour, permissions and about
@@ -594,6 +732,13 @@ function render(v: SettingsView): void {
   $('shortcut').textContent = v.shortcut;
   permChip('perm-ax', v.permissions?.accessibility);
   permChip('perm-sr', v.permissions?.screenRecording);
+  const mic = v.voice.microphone;
+  if (mic === 'not-determined') {
+    $('perm-mic').className = 'chip';
+    $('perm-mic').textContent = 'Not asked yet';
+  } else permChip('perm-mic', mic === 'not-needed' ? 'granted' : mic);
+  $('open-mic').hidden = mic === 'not-needed';
+  renderVoice(v);
   renderFiles(v);
   renderPrivacy(v);
   $('version').textContent = v.version;

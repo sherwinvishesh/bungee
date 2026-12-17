@@ -41,6 +41,17 @@ export function helperPath(): string {
   return join(projectRoot!, 'build', 'helper', name);
 }
 
+/**
+ * A folder whose node_modules holds the speech library (sherpa-onnx-node and its
+ * build for this platform), or null when this build has none. Packaging and the
+ * Bungee Dev staging copy the two packages there; from the project folder they are
+ * the ones npm installed.
+ */
+export function speechModuleDir(): string | null {
+  const dir = isRelease ? join(process.resourcesPath, 'speech') : isStaged ? join(distDir, '..', 'speech') : projectRoot!;
+  return existsSync(join(dir, 'node_modules', 'sherpa-onnx-node')) ? dir : null;
+}
+
 export function preload(name: string): string {
   return join(distDir, `preload-${name}.cjs`);
 }

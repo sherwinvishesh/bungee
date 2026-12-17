@@ -1,7 +1,7 @@
 // The bar's bridge: only the bar's own channels, with plain values only.
 
 import { contextBridge, ipcRenderer } from 'electron';
-import { BAR, type BarView } from '../shared/ipc';
+import { BAR, type BarView, type VoiceResult, type VoiceStart } from '../shared/ipc';
 
 contextBridge.exposeInMainWorld('bungee', {
   submit: (text: string) => ipcRenderer.send(BAR.submit, { text: String(text) }),
@@ -13,6 +13,11 @@ contextBridge.exposeInMainWorld('bungee', {
   showSettings: () => ipcRenderer.send(BAR.showSettings),
   painted: () => ipcRenderer.send(BAR.painted),
   snapBack: (how: string, step?: number) => ipcRenderer.send(BAR.snapBack, { how: String(how), ...(typeof step === 'number' ? { step: Number(step) } : {}) }),
+  voiceBegin: (): Promise<VoiceStart> => ipcRenderer.invoke(BAR.voiceBegin),
+  // Only a Float32Array of samples crosses, never anything else from the page.
+  voiceEnd: (samples: Float32Array, sampleRate: number): Promise<VoiceResult> =>
+    ipcRenderer.invoke(BAR.voiceEnd, { samples: samples instanceof Float32Array ? samples : new Float32Array(0), sampleRate: Number(sampleRate) }),
+  voiceCancel: () => ipcRenderer.send(BAR.voiceCancel),
   onView: (cb: (v: BarView) => void) => {
     ipcRenderer.on(BAR.view, (_e, v: BarView) => cb(v));
   },

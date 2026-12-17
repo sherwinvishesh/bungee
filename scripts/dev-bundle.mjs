@@ -138,4 +138,14 @@ if (existsSync(helper)) {
 } else {
   console.log('No helper to stage yet: run `node scripts/build-helper.mjs`. Bungee Dev starts, but cannot see or act.');
 }
+// The speech library for push-to-talk, copied only when it changed.
+execFileSync(process.execPath, [join(root, 'scripts', 'stage-speech.mjs')], { stdio: 'inherit' });
+const speech = join(root, 'build', 'speech');
+const stagedSpeech = join(codeDir, 'speech');
+const speechMarker = (dir) => (existsSync(join(dir, 'staged.json')) ? readFileSync(join(dir, 'staged.json'), 'utf8') : null);
+if (!existsSync(speech)) rmSync(stagedSpeech, { recursive: true, force: true });
+else if (speechMarker(speech) !== speechMarker(stagedSpeech)) {
+  rmSync(stagedSpeech, { recursive: true, force: true });
+  cpSync(speech, stagedSpeech, { recursive: true });
+}
 console.log(`${fresh ? '' : 'Bungee Dev.app is up to date. '}Staged the build in ${codeDir}.`);

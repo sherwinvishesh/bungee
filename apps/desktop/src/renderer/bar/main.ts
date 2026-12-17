@@ -1,8 +1,9 @@
 // The bar: one line to tell Bungee what to do, and a few lines of plain status.
 
-import type { BackResult, BarView, ModeName, StepMark, TimelineRow, TimelineView } from '../../shared/ipc';
+import type { BackResult, BarView, ModeName, StepMark, TimelineRow, TimelineView, VoiceResult } from '../../shared/ipc';
+import { HOLD_MS, PushToTalk, type VoiceBridge, type VoicePhase } from './voice';
 
-interface Bridge {
+interface Bridge extends VoiceBridge {
   submit(text: string): void;
   stop(): void;
   hide(): void;
@@ -45,6 +46,10 @@ const tlSnap = $<HTMLButtonElement>('tl-snap');
 const tlSnapText = $<HTMLElement>('tl-snap-text');
 const tlResult = $<HTMLElement>('tl-result');
 const tlRows = $<HTMLOListElement>('tl-rows');
+const talk = $<HTMLButtonElement>('talk');
+const voiceEl = $<HTMLElement>('voice');
+const voiceText = $<HTMLElement>('voice-text');
+const TALK_KEY = navigator.platform.startsWith('Mac') ? '⌥' : 'Alt';
 
 const MARK_WORDS: Record<StepMark, string> = { can: 'can snap back', cannot: 'can’t be undone', 'may-not': 'may not snap back' };
 const MARK_PATHS: Record<StepMark, string[]> = {
@@ -81,6 +86,7 @@ let view: BarView | null = null;
 let lastEsc = 0;
 
 function render(v: BarView): void {
+  const wasBusy = view?.busy ?? false;
   view = v;
   barEl.classList.toggle('busy', v.busy);
   for (const t of ['neutral', 'good', 'warn', 'bad']) barEl.classList.toggle(`tone-${t}`, !v.busy && v.tone === t);
@@ -108,7 +114,13 @@ function render(v: BarView): void {
 
   keys.hidden = !v.shortcutProblem;
   keysText.textContent = v.shortcutProblem ?? '';
-  hint.textContent = v.busy ? 'Esc twice, anywhere, stops' : `Enter to start · Esc to close · ${v.shortcut}`;
+  hint.textContent = v.busy ? 'Esc twice, anywhere, stops' : v.voice.on ? `Enter to start · Hold ${TALK_KEY} to talk · Esc to close` : `Enter to start · Esc to close · ${v.shortcut}`;
+  talk.hidden = !v.voice.on;
+  talk.title = v.voice.ready ? `Hold to talk, or hold ${TALK_KEY}` : 'Push-to-talk needs the speech model. Download it in Settings, under Voice.';
+  talk.setAttribute('aria-label', v.voice.ready ? 'Hold to talk' : 'Hold to talk (needs the speech model)');
+  if (!v.voice.on && ptt.busy) ptt.release(false);
+  // Spoken replies: the result of a task, read aloud by the system's own voice.
+  if (wasBusy && !v.busy && v.voice.speakReplies && (v.status || v.message)) speak([v.status, v.message].filter(Boolean).join('. '));
   const m = v.model;
   modelText.textContent = m.problem ? m.problem : m.local ? `${m.label} · on this computer` : `${m.label} · cloud`;
   modelEl.className = `model ${m.problem ? 'problem' : m.local ? 'local' : 'cloud'}`;
@@ -209,6 +221,128 @@ function renderTimeline(t: TimelineView | null, busy: boolean): void {
   latest?.scrollIntoView({ block: 'nearest' });
 }
 
+// ---------------------------------------------------------------------------
+// Voice
+
+const ptt = new PushToTalk(bungee, {
+  show: (phase: VoicePhase, text: string) => showVoice(phase, text),
+  hide: () => hideVoice(),
+  level: (x: number) => voiceEl.style.setProperty('--level', x.toFixed(2)),
+  result: (r: VoiceResult) => voiceResult(r),
+});
+
+function showVoice(phase: VoicePhase | 'heard', text: string | Node[]): void {
+  voiceEl.hidden = false;
+  voiceEl.className = `voice ${phase}`;
+  voiceEl.style.setProperty('--level', '0');
+  if (typeof text === 'string') voiceText.textContent = text;
+  else voiceText.replaceChildren(...text);
+  const on = phase === 'starting' || phase === 'listening';
+  talk.classList.toggle('on', on);
+  talk.setAttribute('aria-pressed', String(on));
+  fit();
+}
+
+function hideVoice(): void {
+  voiceEl.hidden = true;
+  talk.classList.remove('on');
+  talk.setAttribute('aria-pressed', 'false');
+  fit();
+}
+
+function quoted(t: string): HTMLElement {
+  return el('q', '', t);
+}
+
+function voiceResult(r: VoiceResult): void {
+  if (r.kind === 'nothing' || r.kind === 'error') return showVoice('problem', r.message);
+  const parts: Node[] = [document.createTextNode('Heard '), quoted(r.heard)];
+  if (r.corrected) parts.push(document.createTextNode(', taken as '), quoted(r.text));
+  if (r.kind === 'ran') return showVoice('heard', parts);
+  // Put in the bar to check first: the person presses Enter.
+  ask.value = r.text;
+  ask.focus();
+  ask.setSelectionRange(r.text.length, r.text.length);
+  // “Scroll down.” then the next sentence, without a second full stop.
+  const said = r.corrected ? r.text : r.heard;
+  parts.push(document.createTextNode(`${/[.!?]$/.test(said) ? '' : '.'} ${r.message}`));
+  showVoice('heard', parts);
+}
+
+function speak(text: string): void {
+  const synth = window.speechSynthesis;
+  if (!synth) return;
+  // Only the system's own voices: a network voice would send the words away.
+  const voices = synth.getVoices().filter((x) => x.localService);
+  const lang = navigator.language;
+  const voice = voices.find((x) => x.default) ?? voices.find((x) => x.lang === lang) ?? voices.find((x) => x.lang.startsWith(lang.split('-')[0]!)) ?? voices[0];
+  if (!voice) return;
+  synth.cancel();
+  const u = new SpeechSynthesisUtterance(text.slice(0, 400));
+  u.voice = voice;
+  u.lang = voice.lang;
+  synth.speak(u);
+}
+// The voice list fills in after the first ask.
+window.speechSynthesis?.getVoices();
+
+let holdTimer = 0;
+function cancelHold(): void {
+  clearTimeout(holdTimer);
+  holdTimer = 0;
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Alt') {
+    // The talk key on its own, held: not a chord like ⌥E, and not repeated.
+    if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.shiftKey && view?.voice.on && !ptt.busy && !holdTimer) {
+      holdTimer = window.setTimeout(() => {
+        holdTimer = 0;
+        window.speechSynthesis?.cancel();
+        void ptt.start('key');
+      }, HOLD_MS);
+    }
+    return;
+  }
+  // Any other key while the talk key is down is a shortcut or a special character.
+  cancelHold();
+  if (ptt.listening && ptt.by === 'key') {
+    ptt.release(false);
+    hideVoice();
+  }
+});
+window.addEventListener('keyup', (e) => {
+  if (e.key !== 'Alt') return;
+  if (holdTimer) cancelHold();
+  else if (ptt.by === 'key') ptt.release(true);
+});
+window.addEventListener('blur', () => {
+  cancelHold();
+  if (ptt.listening) ptt.release(false);
+});
+
+talk.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  talk.setPointerCapture(e.pointerId);
+  window.speechSynthesis?.cancel();
+  void ptt.start('button');
+});
+const letGo = () => {
+  if (ptt.by === 'button') ptt.release(true);
+};
+talk.addEventListener('pointerup', letGo);
+talk.addEventListener('pointercancel', letGo);
+talk.addEventListener('keydown', (e) => {
+  if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+    e.preventDefault();
+    void ptt.start('button');
+  }
+});
+talk.addEventListener('keyup', (e) => {
+  if (e.key === ' ' || e.key === 'Enter') letGo();
+});
+
 function fit(): void {
   const style = getComputedStyle(document.body);
   const pad = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
@@ -228,6 +362,12 @@ ask.addEventListener('keydown', (e) => {
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   e.preventDefault();
+  window.speechSynthesis?.cancel();
+  if (ptt.listening) {
+    ptt.release(false);
+    hideVoice();
+    return;
+  }
   const now = performance.now();
   if (view?.busy) {
     // Two presses stop the task, the same as anywhere else on the screen.
@@ -248,6 +388,7 @@ tlStep.addEventListener('click', () => bungee.snapBack('step'));
 
 bungee.onView(render);
 bungee.onFocus(() => {
+  if (!ptt.busy) hideVoice();
   ask.focus();
   ask.select();
   requestAnimationFrame(() => requestAnimationFrame(() => bungee.painted()));

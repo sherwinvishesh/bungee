@@ -112,3 +112,39 @@ export const key: Check<KeyMsg> = (v) => {
   const clean = cleanKey(o.key);
   return clean ? { kind: k, key: clean, session: o.session === true } : null;
 };
+
+/** Push-to-talk audio: 16 kHz mono samples, at most twenty seconds. */
+export const SPEECH_RATE = 16_000;
+export const SPEECH_MAX_SECONDS = 20;
+
+export interface AudioMsg {
+  samples: Float32Array;
+  sampleRate: number;
+}
+
+export const audio: Check<AudioMsg> = (v) => {
+  if (typeof v !== 'object' || v === null) return null;
+  const o = v as { samples?: unknown; sampleRate?: unknown };
+  if (!(o.samples instanceof Float32Array) || o.sampleRate !== SPEECH_RATE) return null;
+  if (o.samples.length === 0 || o.samples.length > SPEECH_RATE * SPEECH_MAX_SECONDS) return null;
+  return { samples: o.samples, sampleRate: SPEECH_RATE };
+};
+
+export interface VoiceMsg {
+  talk?: boolean;
+  afterSpeaking?: 'run' | 'fill';
+  spokenReplies?: boolean;
+}
+
+/** One or more of the voice settings; anything else in the message is a reason to drop it. */
+export const voice: Check<VoiceMsg> = (v) => {
+  if (typeof v !== 'object' || v === null) return null;
+  const o = v as Record<string, unknown>;
+  const out: VoiceMsg = {};
+  for (const [k, x] of Object.entries(o)) {
+    if ((k === 'talk' || k === 'spokenReplies') && typeof x === 'boolean') out[k] = x;
+    else if (k === 'afterSpeaking' && (x === 'run' || x === 'fill')) out.afterSpeaking = x;
+    else return null;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+};

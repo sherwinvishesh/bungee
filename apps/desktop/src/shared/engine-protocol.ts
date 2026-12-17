@@ -16,6 +16,34 @@ export interface EngineConfig {
   homeDir: string;
   model: EngineModel;
   files: FilesConfig;
+  /** A folder whose node_modules holds the speech library; null when this build has none. */
+  speechModules: string | null;
+  /** Tests only, in a development build: where to download the speech model from instead of its real home. */
+  speechUrlBase?: string;
+}
+
+/** Push-to-talk's speech model and library, for Settings and the bar. */
+export interface SpeechStatus {
+  model: { id: string; label: string; licence: string; credit: string; page: string; bytes: number };
+  installed: boolean;
+  /** Bytes already on disk, for a download that stopped part way. */
+  presentBytes: number;
+  downloading: boolean;
+  loaded: boolean;
+  /** Why push-to-talk cannot work in this build or on this computer, if it cannot. */
+  problem: string | null;
+}
+
+/** What push-to-talk heard and what Bungee makes of it. */
+export interface Transcript {
+  /** The recogniser's words, unchanged. */
+  heard: string;
+  /** The words to use: what was heard, or the nearest command when the words were close to one. */
+  text: string;
+  corrected: boolean;
+  /** False when the words should wait in the bar for the person to press Enter. */
+  run: boolean;
+  ms: number;
 }
 
 /** Bungee's file tools: the folders the person approved, and how much snap back keeps of replaced files. */
@@ -62,7 +90,9 @@ export type ToEngine =
 /** Snap back the last task, its last step ("undo that"), or back to just after a step. */
 export type SnapBackHow = { how: 'task' } | { how: 'step' } | { how: 'to'; step: number };
 
-export type EngineMethod = 'submit' | 'snap-back' | 'timeline' | 'stop' | 'steer' | 'status' | 'permissions' | 'request-permission' | 'open-settings' | 'set-own-pids' | 'look' | 'read-field' | 'set-files' | 'set-model' | 'model-status' | 'probe-model' | 'local-models' | 'pull-model' | 'cancel-pull';
+export type EngineMethod = 'submit' | 'snap-back' | 'timeline' | 'stop' | 'steer' | 'status' | 'permissions' | 'request-permission' | 'open-settings' | 'set-own-pids' | 'look' | 'read-field' | 'set-files' | 'set-model' | 'model-status' | 'probe-model' | 'local-models' | 'pull-model' | 'cancel-pull' | SpeechMethod;
+
+export type SpeechMethod = 'speech-status' | 'speech-download' | 'speech-cancel-download' | 'speech-remove' | 'speech-prepare' | 'speech-transcribe';
 
 export type FromEngine =
   | { t: 'ready'; helper: { version: number; pid: number; permissions: PermissionStatus } | null; problem?: string }
@@ -75,5 +105,7 @@ export type FromEngine =
   | { t: 'approval-closed'; id: string }
   | { t: 'helper-died'; why: string }
   /** A local model download, as Ollama reports it. */
-  | { t: 'pull-progress'; model: string; fraction: number; status: string };
+  | { t: 'pull-progress'; model: string; fraction: number; status: string }
+  /** The speech model download, a few times a second at most. */
+  | { t: 'speech-progress'; doneBytes: number; totalBytes: number; fraction: number };
 

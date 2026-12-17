@@ -51,6 +51,32 @@ export interface BarView {
   /** The model in use, in a few words, and whether it stays on this computer. */
   model: { label: string; local: boolean; problem: string | null };
   timeline: TimelineView | null;
+  voice: VoiceView;
+}
+
+/** Push-to-talk, as the bar needs it. */
+export interface VoiceView {
+  /** Turned on in Settings. */
+  on: boolean;
+  /** The speech model is on this computer, so holding the key can work. */
+  ready: boolean;
+  /** Read the result of a task aloud with the system's own voices. */
+  speakReplies: boolean;
+}
+
+/** What the bar hears back when it asks to start listening. */
+export type VoiceStart = { ok: true } | { ok: false; message: string };
+
+/** What became of a recording. The audio itself is gone by the time this arrives. */
+export interface VoiceResult {
+  /** nothing: no speech in it; ran: the words were started as a task or command; fill: put in the bar to check first; error: see message. */
+  kind: 'nothing' | 'ran' | 'fill' | 'error';
+  /** What the recogniser heard. */
+  heard: string;
+  /** What Bungee takes it to mean: the same words, or the instant command they were closest to. */
+  text: string;
+  corrected: boolean;
+  message: string;
 }
 
 export interface OverlayMark {
@@ -100,6 +126,12 @@ export const BAR = {
   painted: 'bar:painted',
   /** Snap back the last task, its last step, or back to just after a step. */
   snapBack: 'bar:snap-back',
+  /** The person started holding the talk key. Main checks voice can work and lets the bar open the microphone. */
+  voiceBegin: 'bar:voice-begin',
+  /** The recording, 16 kHz mono, when the key is let go. Main turns it into text on this computer. */
+  voiceEnd: 'bar:voice-end',
+  /** Let go too soon, or another key was pressed: nothing is kept. */
+  voiceCancel: 'bar:voice-cancel',
 } as const;
 
 export const OVERLAY = {
@@ -148,6 +180,15 @@ export const SETTINGS = {
   diagnostics: 'settings:diagnostics',
   /** Main to window: the settings changed somewhere else. */
   changed: 'settings:changed',
+  /** Push-to-talk on or off, what happens after speaking, spoken replies. */
+  setVoice: 'settings:set-voice',
+  /** Downloads the speech model; progress arrives on `speechProgress`. */
+  speechDownload: 'settings:speech-download',
+  speechCancel: 'settings:speech-cancel',
+  speechRemove: 'settings:speech-remove',
+  speechProgress: 'settings:speech-progress',
+  /** Opens the system's microphone privacy settings. */
+  openMicrophone: 'settings:open-microphone',
 } as const;
 
 export const LIMITS = {

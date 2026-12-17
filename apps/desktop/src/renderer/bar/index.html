@@ -20,11 +20,18 @@
       <option value="drive">Drive</option>
       <option value="preview">Preview</option>
     </select>
+    <button id="talk" class="icon-btn talk" type="button" hidden aria-pressed="false">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2a2.2 2.2 0 0 1 2.2 2.2v3.2a2.2 2.2 0 0 1-4.4 0V4.4A2.2 2.2 0 0 1 8 2.2z"/><path d="M4.2 7.6a3.8 3.8 0 0 0 7.6 0"/><path d="M8 11.4v2.4"/></svg>
+    </button>
     <button id="stop" class="stop" type="button" hidden>Stop</button>
     <button id="prefs" class="icon-btn" type="button" title="Settings" aria-label="Open Bungee settings">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h7M12 4h2M2 12h2M7 12h7"/><circle cx="10.5" cy="4" r="1.6"/><circle cx="5.5" cy="12" r="1.6"/></svg>
     </button>
   </div>
+  <section id="voice" class="voice" aria-live="polite" hidden>
+    <span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+    <p id="voice-text" class="voice-text"></p>
+  </section>
   <section id="status" class="status" aria-live="polite" hidden>
     <div class="line"><span id="dot" class="led" aria-hidden="true"></span><span id="state" class="state"></span><span id="from" class="from"></span></div>
     <p id="step" class="step"></p>

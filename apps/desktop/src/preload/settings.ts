@@ -23,6 +23,19 @@ contextBridge.exposeInMainWorld('bungee', {
   includeApp: (name: string): Promise<ExcludedAnswer> => ipcRenderer.invoke(SETTINGS.setExcluded, { remove: String(name ?? '') }),
   setCostCap: (usd: number): Promise<SettingsView> => ipcRenderer.invoke(SETTINGS.setCostCap, { usd: Number(usd) }),
   diagnostics: (): Promise<DiagnosticsView> => ipcRenderer.invoke(SETTINGS.diagnostics),
+  setVoice: (v: { talk?: boolean; afterSpeaking?: string; spokenReplies?: boolean }): Promise<SettingsView> =>
+    ipcRenderer.invoke(SETTINGS.setVoice, {
+      ...(typeof v.talk === 'boolean' ? { talk: v.talk } : {}),
+      ...(typeof v.afterSpeaking === 'string' ? { afterSpeaking: v.afterSpeaking } : {}),
+      ...(typeof v.spokenReplies === 'boolean' ? { spokenReplies: v.spokenReplies } : {}),
+    }),
+  speechDownload: (): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke(SETTINGS.speechDownload),
+  speechCancel: () => ipcRenderer.send(SETTINGS.speechCancel),
+  speechRemove: (): Promise<SettingsView> => ipcRenderer.invoke(SETTINGS.speechRemove),
+  openMicrophone: () => ipcRenderer.send(SETTINGS.openMicrophone),
+  onSpeechProgress: (cb: (p: { doneBytes: number; totalBytes: number; fraction: number }) => void) => {
+    ipcRenderer.on(SETTINGS.speechProgress, (_e, p: { doneBytes: number; totalBytes: number; fraction: number }) => cb(p));
+  },
   onChanged: (cb: (v: SettingsView) => void) => {
     ipcRenderer.on(SETTINGS.changed, (_e, v: SettingsView) => cb(v));
   },

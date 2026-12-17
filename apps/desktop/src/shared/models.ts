@@ -188,6 +188,36 @@ export interface SettingsView {
   excludedApps: string[];
   alwaysExcluded: string[];
   maxCostUsd: number;
+  voice: VoiceSettingsView;
+}
+
+/** The speech model on this computer, as Settings shows it. */
+export interface SpeechModelView {
+  id: string;
+  label: string;
+  licence: string;
+  credit: string;
+  page: string;
+  bytes: number;
+  installed: boolean;
+  presentBytes: number;
+  downloading: boolean;
+  /** Why push-to-talk can't work in this build, or null. */
+  problem: string | null;
+}
+
+export interface VoiceSettingsView {
+  talk: boolean;
+  afterSpeaking: 'run' | 'fill';
+  spokenReplies: boolean;
+  /** Null while the engine is starting. */
+  speech: SpeechModelView | null;
+  /** One sentence: who hears the person's voice with the current setup. */
+  whoHears: string;
+  /** The system's microphone permission for Bungee: granted, denied, not asked yet, or not needed on this system. */
+  microphone: 'granted' | 'denied' | 'not-determined' | 'not-needed';
+  /** The key to hold in the bar, in this system's words. */
+  talkKey: string;
 }
 
 /** What onboarding found about the local model server. */

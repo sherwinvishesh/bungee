@@ -30,6 +30,31 @@ body { padding: 10px 14px 18px; }
 .icon-btn { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; }
 .icon-btn:hover { color: var(--ink); border-color: var(--line-strong); }
 .icon-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+/* The microphone: hold it, or hold the talk key, and speak. */
+.talk.on { color: var(--signal); border-color: color-mix(in srgb, var(--signal) 55%, transparent); background: color-mix(in srgb, var(--signal) 12%, transparent); }
+.talk.on svg { animation: blink 1s ease-in-out infinite; }
+
+.voice { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding: 9px 14px 9px 18px; --level: 0; }
+.voice-text { margin: 0; flex: 1; min-width: 0; font-size: 13px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.voice-text q { color: var(--ink); quotes: "“" "”"; }
+.voice-text .took { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--signal); margin-left: 6px; }
+.meter { flex: none; display: flex; align-items: center; gap: 2px; width: 22px; height: 16px; color: var(--faint); }
+.meter i { flex: 1; height: 3px; border-radius: 1px; background: currentColor; transition: height 80ms linear; }
+.voice.listening .meter { color: var(--signal); }
+.voice.listening .meter i:nth-child(1), .voice.listening .meter i:nth-child(5) { height: calc(3px + var(--level) * 6px); }
+.voice.listening .meter i:nth-child(2), .voice.listening .meter i:nth-child(4) { height: calc(3px + var(--level) * 10px); }
+.voice.listening .meter i:nth-child(3) { height: calc(3px + var(--level) * 13px); }
+.voice.hearing .meter i { animation: blink 0.9s ease-in-out infinite; }
+.voice.hearing .meter i:nth-child(2) { animation-delay: 0.15s; }
+.voice.hearing .meter i:nth-child(3) { animation-delay: 0.3s; }
+.voice.hearing .meter i:nth-child(4) { animation-delay: 0.45s; }
+.voice.hearing .meter i:nth-child(5) { animation-delay: 0.6s; }
+.voice.problem { background: color-mix(in srgb, var(--warn) 7%, transparent); box-shadow: inset 2px 0 0 var(--warn); }
+.voice.problem .meter { color: var(--warn); }
+.voice.heard .meter { color: var(--good); }
+@media (prefers-reduced-motion: reduce) {
+  .talk.on svg, .voice.hearing .meter i { animation: none; }
+}
 
 .status { border-top: 1px solid var(--line); padding: 10px 14px 10px 46px; position: relative; }
 .line { display: flex; align-items: center; gap: 8px; }
@@ -110,4 +135,5 @@ body { padding: 10px 14px 18px; }
 .model.cloud .led { color: var(--accent); }
 .model.problem { color: var(--warn); }
 .model.problem .led { color: var(--warn); }
-.hint { margin-left: auto; white-space: nowrap; }
+.model #model-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hint { margin-left: auto; white-space: nowrap; flex-shrink: 0; }

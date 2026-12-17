@@ -57,7 +57,7 @@ await build({
 chmodSync(join(root, 'packages', 'cli', 'dist', 'bungee.cjs'), 0o755);
 
 for (const name of PAGES) {
-  for (const file of ['index.html', 'style.css']) {
+  for (const file of ['index.html', 'style.css', 'capture.js']) {
     const from = join(src, 'renderer', name, file);
     if (existsSync(from)) cpSync(from, join(dist, 'renderer', name, file));
   }

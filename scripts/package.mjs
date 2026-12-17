@@ -41,6 +41,9 @@ if (process.platform === 'darwin' && !existsSync(helper)) {
   console.log('• Building the macOS helper');
   run(node, [join(root, 'scripts', 'build-helper.mjs')]);
 }
+console.log('• Staging the speech library');
+run(node, [join(root, 'scripts', 'stage-speech.mjs')]);
+const speech = join(root, 'build', 'speech');
 
 console.log('• Staging the app');
 rmSync(stage, { recursive: true, force: true });
@@ -86,6 +89,8 @@ const config = {
     { from: licences, to: 'THIRD_PARTY_LICENSES.txt' },
     { from: join(root, 'LICENSE'), to: 'LICENSE' },
     ...(existsSync(helper) ? [{ from: helper, to: join('helper', helperName) }] : []),
+    // Push-to-talk's speech library, for this platform only. The model itself is downloaded in Settings.
+    ...(existsSync(speech) ? [{ from: speech, to: 'speech', filter: ['**/*', '!staged.json'] }] : []),
   ],
   // Locks the packaged app down: no running as plain Node, no NODE_OPTIONS or
   // --inspect, code only from the signed archive, and the archive checked.
@@ -147,6 +152,7 @@ if (bad.length) throw new Error(`Fuses not set as intended: ${JSON.stringify(bad
 const id = run('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleIdentifier', join(appPath, 'Contents', 'Info.plist')]).trim();
 if (id !== config.appId) throw new Error(`Unexpected bundle id ${id}`);
 if (existsSync(helper) && !existsSync(join(appPath, 'Contents', 'Resources', 'helper', helperName))) throw new Error('The helper is missing from the app.');
+if (existsSync(speech) && !existsSync(join(appPath, 'Contents', 'Resources', 'speech', 'node_modules', 'sherpa-onnx-node', 'package.json'))) throw new Error('The speech library is missing from the app.');
 
 const zip = join(out, `Bungee-${version}-mac-${process.arch}.zip`);
 rmSync(zip, { force: true });

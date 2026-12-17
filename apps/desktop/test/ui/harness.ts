@@ -79,7 +79,8 @@ export class Bungee {
     readonly home: string,
   ) {}
 
-  static async launch(home: string): Promise<Bungee> {
+  /** `testEnv` passes Bungee's own test switches, which are otherwise kept from the app; `args` are extra command-line arguments. */
+  static async launch(home: string, o: { testEnv?: Record<string, string>; args?: string[] } = {}): Promise<Bungee> {
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) {
       // No real keys, none of the caller's Bungee switches, and nothing that would make Electron run as plain Node.
@@ -88,9 +89,10 @@ export class Bungee {
     }
     env.BUNGEE_HOME = home;
     env.BUNGEE_TEST_NETWORK_GUARD = '1';
+    for (const [k, v] of Object.entries(o.testEnv ?? {})) if (k.startsWith('BUNGEE_TEST_')) env[k] = v;
     const executablePath = createRequire(__filename)('electron') as string;
     // A locked or covered screen must not stop the pages drawing.
-    const app = await _electron.launch({ executablePath, args: [DESKTOP, '--disable-backgrounding-occluded-windows'], env, timeout: 30_000 });
+    const app = await _electron.launch({ executablePath, args: [DESKTOP, '--disable-backgrounding-occluded-windows', ...(o.args ?? [])], env, timeout: 30_000 });
     return new Bungee(app, home);
   }
 

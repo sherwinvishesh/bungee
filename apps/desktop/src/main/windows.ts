@@ -11,14 +11,26 @@ import { preload } from './paths';
 
 let hardened = false;
 
+/**
+ * Whether a page may use the microphone right now. Main answers yes only for the
+ * bar's own page, and only between the person starting to hold the talk key and
+ * letting go.
+ */
+export type MicrophoneGate = (wc: WebContents | null, url: string) => boolean;
+
 /** Applies to every window and to the default session, once. Call registerScheme() before the app is ready. */
-export function hardenSessions(): void {
+export function hardenSessions(mayListen: MicrophoneGate = () => false): void {
   if (hardened) return;
   hardened = true;
   const s = session.defaultSession;
   servePages(s);
-  s.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
-  s.setPermissionCheckHandler(() => false);
+  // Every permission is refused, except audio (never video) for the page main is letting listen.
+  s.setPermissionRequestHandler((wc, perm, cb, details) => {
+    const types = 'mediaTypes' in details ? details.mediaTypes : undefined;
+    const audioOnly = perm === 'media' && Array.isArray(types) && types.length > 0 && types.every((t) => t === 'audio');
+    cb(audioOnly && mayListen(wc, details.requestingUrl ?? ''));
+  });
+  s.setPermissionCheckHandler((wc, perm, origin, details) => perm === 'media' && details.mediaType === 'audio' && mayListen(wc, details.requestingUrl ?? origin));
   s.webRequest.onHeadersReceived((d, cb) => cb({ responseHeaders: { ...d.responseHeaders, 'Content-Security-Policy': [CSP] } }));
   // Only Bungee's own pages may load: no file://, no network.
   s.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !(d.url.startsWith(`${ORIGIN}/`) || d.url.startsWith('devtools://')) }));

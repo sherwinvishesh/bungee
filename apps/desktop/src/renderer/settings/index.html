@@ -19,10 +19,11 @@
     <a href="#model" class="rail-link" data-for="model"><span class="idx">01</span>Model</a>
     <a href="#privacy" class="rail-link" data-for="privacy"><span class="idx">02</span>What leaves</a>
     <a href="#behaviour" class="rail-link" data-for="behaviour"><span class="idx">03</span>Behaviour</a>
-    <a href="#files" class="rail-link" data-for="files"><span class="idx">04</span>Files</a>
-    <a href="#access" class="rail-link" data-for="access"><span class="idx">05</span>Permissions</a>
-    <a href="#diagnostics" class="rail-link" data-for="diagnostics"><span class="idx">06</span>Diagnostics</a>
-    <a href="#about" class="rail-link" data-for="about"><span class="idx">07</span>About</a>
+    <a href="#voice" class="rail-link" data-for="voice"><span class="idx">04</span>Voice</a>
+    <a href="#files" class="rail-link" data-for="files"><span class="idx">05</span>Files</a>
+    <a href="#access" class="rail-link" data-for="access"><span class="idx">06</span>Permissions</a>
+    <a href="#diagnostics" class="rail-link" data-for="diagnostics"><span class="idx">07</span>Diagnostics</a>
+    <a href="#about" class="rail-link" data-for="about"><span class="idx">08</span>About</a>
   </nav>
 
   <main id="main" class="main">
@@ -124,8 +125,43 @@
       </div>
     </section>
 
+    <section id="voice" class="sec" aria-labelledby="h-voice">
+      <h2 id="h-voice" class="sec-title"><span class="tag">04</span>Voice</h2>
+      <p class="lead">Hold <kbd id="talk-key" class="kbd"></kbd> in the bar, or hold its microphone button, and say what to do. Typing always works too.</p>
+      <div class="who-hears"><span class="tag">Who hears your voice</span><p id="who-hears"></p></div>
+      <fieldset class="seg-group">
+        <legend class="tag">Push-to-talk</legend>
+        <div id="talk-seg" class="seg"></div>
+        <p id="talk-help" class="help"></p>
+      </fieldset>
+      <div id="speech-model" class="speech-model">
+        <div class="sm-head">
+          <div><strong id="sm-label">Speech model</strong><p id="sm-about" class="help"></p></div>
+          <span id="sm-chip" class="chip"></span>
+        </div>
+        <div id="sm-bar" class="meter" role="progressbar" aria-label="Speech model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><span></span></div>
+        <p id="sm-msg" class="msg" role="status" aria-live="polite"></p>
+        <div class="row-actions">
+          <button id="sm-get" class="btn primary" type="button">Download</button>
+          <button id="sm-stop" class="btn" type="button" hidden>Stop</button>
+          <button id="sm-remove" class="btn" type="button" hidden>Remove</button>
+        </div>
+        <p id="sm-credit" class="help credit"></p>
+      </div>
+      <fieldset class="seg-group">
+        <legend class="tag">After you speak</legend>
+        <div id="after-seg" class="seg"></div>
+        <p id="after-help" class="help"></p>
+      </fieldset>
+      <fieldset class="seg-group">
+        <legend class="tag">Spoken replies</legend>
+        <div id="replies-seg" class="seg"></div>
+        <p id="replies-help" class="help"></p>
+      </fieldset>
+    </section>
+
     <section id="files" class="sec" aria-labelledby="h-files">
-      <h2 id="h-files" class="sec-title"><span class="tag">04</span>Files</h2>
+      <h2 id="h-files" class="sec-title"><span class="tag">05</span>Files</h2>
       <p class="lead">Bungee can list, rename, move, copy and move to the bin, but only inside folders you approve here. Everything it does to files can be snapped back.</p>
       <p class="help">There is no delete-for-good and no command line, on purpose: items only ever go to the bin, where you can get them back.</p>
       <p id="files-msg" class="msg" role="status" aria-live="polite"></p>
@@ -142,23 +178,24 @@
     </section>
 
     <section id="access" class="sec" aria-labelledby="h-access">
-      <h2 id="h-access" class="sec-title"><span class="tag">05</span>Permissions</h2>
+      <h2 id="h-access" class="sec-title"><span class="tag">06</span>Permissions</h2>
       <p class="lead">The system decides these. Bungee opens the right page; you turn the switch.</p>
       <div class="perm-list">
         <div class="perm"><div><strong>Accessibility</strong><p class="help">Read and use other apps. Bungee can’t act without it.</p></div><span id="perm-ax" class="chip"></span><button id="open-ax" class="btn" type="button">Open</button></div>
         <div class="perm"><div><strong>Screen Recording</strong><p class="help">See apps that don’t describe their contents. Optional.</p></div><span id="perm-sr" class="chip"></span><button id="open-sr" class="btn" type="button">Open</button></div>
+        <div id="perm-mic-row" class="perm"><div><strong>Microphone</strong><p class="help">For push-to-talk only. The system asks the first time you hold the talk key. Optional.</p></div><span id="perm-mic" class="chip"></span><button id="open-mic" class="btn" type="button">Open</button></div>
       </div>
     </section>
 
     <section id="diagnostics" class="sec" aria-labelledby="h-diagnostics">
-      <h2 id="h-diagnostics" class="sec-title"><span class="tag">06</span>Diagnostics</h2>
+      <h2 id="h-diagnostics" class="sec-title"><span class="tag">07</span>Diagnostics</h2>
       <p class="lead">The same checks as <code>bungee doctor</code> in a terminal. Nothing leaves this computer while they run.</p>
       <div class="row-actions"><button id="run-checks" class="btn primary" type="button">Run checks</button><span id="checks-summary" class="msg" role="status" aria-live="polite"></span></div>
       <ul id="checks" class="checks" aria-label="Check results"></ul>
     </section>
 
     <section id="about" class="sec" aria-labelledby="h-about">
-      <h2 id="h-about" class="sec-title"><span class="tag">07</span>About</h2>
+      <h2 id="h-about" class="sec-title"><span class="tag">08</span>About</h2>
       <div class="kv">
         <span class="tag">Version</span><span id="version" class="mono"></span>
         <span class="tag">Data folder</span><span id="data-dir" class="mono path"></span>

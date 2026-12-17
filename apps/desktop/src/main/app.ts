@@ -5,7 +5,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { app, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerSaveBlocker, safeStorage, Tray, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import { app, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerSaveBlocker, safeStorage, shell, systemPreferences, Tray, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import {
   appReport,
   controlEndpoint,
@@ -32,16 +32,17 @@ import {
   type Timeline,
 } from '@bungee/core';
 import type { PermissionState, PermissionStatus } from '@bungee/driver';
-import type { EngineConfig, EngineModel, FilesConfig, SnapBackHow, SubmitOptions, SubmitOutcome } from '../shared/engine-protocol';
-import { APPROVE, BAR, ONBOARD, SETTINGS, type ApprovalView, type BarView, type PermissionView, type TimelineRow, type TimelineView } from '../shared/ipc';
-import { KINDS, cleanUrl, kindInfo, pullable, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type LocalServerView, type KeyStatus, type ModelKind, type ModelStatus, type ProbeView, type SettingsView } from '../shared/models';
+import type { EngineConfig, EngineModel, FilesConfig, SnapBackHow, SpeechStatus, SubmitOptions, SubmitOutcome, Transcript } from '../shared/engine-protocol';
+import { APPROVE, BAR, ONBOARD, SETTINGS, type ApprovalView, type BarView, type PermissionView, type TimelineRow, type TimelineView, type VoiceResult, type VoiceStart, type VoiceView } from '../shared/ipc';
+import { KINDS, cleanUrl, kindInfo, pullable, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type LocalServerView, type KeyStatus, type ModelKind, type ModelStatus, type ProbeView, type SettingsView, type VoiceSettingsView } from '../shared/models';
 import { KeyStore, NoSecretStore } from './keys';
 import { EngineHost } from './engine-host';
-import { appName, asset, dataDir, helperPath, playgroundDataDir } from './paths';
+import { appName, asset, dataDir, helperPath, isRelease, playgroundDataDir, speechModuleDir } from './paths';
 import { cleanAppName, COST_CAP_RANGE, dataFolderProblem, folderProblem, MAX_EXCLUDED_APPS, MAX_FILE_FOLDERS, prettyShortcut, SettingsStore, type Settings } from './settings';
 import * as check from './validate';
 import { pictureView } from './picture';
 import { registerScheme } from './pages';
+import { ORIGIN } from './page-path';
 import { ApprovalWindow, Bar, hardenSessions, OnboardingWindow, Overlays, SettingsWindow } from './windows';
 
 type From = NonNullable<BarView['from']>;
@@ -81,6 +82,16 @@ function mark(step: string): void {
 }
 let cleaned = false;
 
+/** The speech model and library, as the engine last reported them. */
+let speechState: SpeechStatus | null = null;
+/** Between the bar asking to listen and the recording arriving (or being dropped). */
+let listening = false;
+/** The microphone is allowed to the bar only until then, even if the bar never says it let go. */
+let micUntil = 0;
+/** Tests only, in a development build: Chromium's fake microphone, playing this WAV file. */
+let fakeMic: string | null = null;
+const TALK_KEY = process.platform === 'darwin' ? '⌥ Option' : 'Alt';
+
 const STATE_WORDS: Record<string, string> = {
   idle: 'Ready',
   looking: 'Looking at the screen',
@@ -115,6 +126,13 @@ export function startApp(): void {
     return;
   }
   app.enableSandbox();
+  if (!isRelease && process.env.BUNGEE_TEST_FAKE_MIC) {
+    fakeMic = process.env.BUNGEE_TEST_FAKE_MIC;
+    app.commandLine.appendSwitch('use-fake-device-for-media-stream');
+    app.commandLine.appendSwitch('use-file-for-fake-audio-capture', `${fakeMic}%noloop`);
+    // The sandboxed audio service can't open the test's file; tests only.
+    app.commandLine.appendSwitch('disable-features', 'AudioServiceSandbox');
+  }
   registerScheme();
   app.on('second-instance', () => void showBar(true));
   // Bungee lives in the menu bar, so closing its windows never quits it.
@@ -143,7 +161,9 @@ async function ready(): Promise<void> {
     app.exit(1);
     return;
   }
-  hardenSessions();
+  hardenSessions(
+    (wc, url) => listening && Date.now() < micUntil && Boolean(bar) && wc === bar.win.webContents && url.startsWith(`${ORIGIN}/bar/`),
+  );
   if (process.platform === 'darwin') {
     app.dock?.hide();
     // A small menu, so copy, paste and select all work in Bungee's fields. The default one would add reload and developer tools.
@@ -167,13 +187,16 @@ async function ready(): Promise<void> {
     shortcutProblem: null,
     model: { label: s.model.model || kindInfo(s.model.kind).label, local: s.model.kind === 'ollama', problem: null },
     timeline: null,
+    voice: { on: s.talk, ready: false, speakReplies: s.spokenReplies },
   };
   bar = new Bar();
   overlays = new Overlays();
   registerIpc();
   makeTray();
   registerShortcut(s.shortcut);
-  engine = new EngineHost(engineConfig, { onEvent, onApproval, onApprovalPicture, onApprovalClosed, onProblem, onPullProgress: (m, f, s) => pullListener?.(m, f, s) });
+  engine = new EngineHost(engineConfig, { onEvent, onApproval, onApprovalPicture, onApprovalClosed, onProblem, onPullProgress: (m, f, s) => pullListener?.(m, f, s),
+    onSpeechProgress: (doneBytes, totalBytes, fraction) => settingsWin?.send(SETTINGS.speechProgress, { doneBytes, totalBytes, fraction }),
+  });
   await startControl();
   mark('control');
   try {
@@ -181,6 +204,7 @@ async function ready(): Promise<void> {
     mark('engine');
     if (r.helper) setPermissions(r.helper.permissions);
     void refreshModelStatus();
+    void refreshSpeech();
     // The last task is read back from the journal, so it can still be snapped back after a restart.
     void refreshTimeline();
   } catch (e) {
@@ -205,6 +229,8 @@ function engineConfig(): EngineConfig {
     homeDir: homedir(),
     model: engineModel(),
     files: filesConfig(),
+    speechModules: speechModuleDir(),
+    ...(!isRelease && process.env.BUNGEE_TEST_SPEECH_URL ? { speechUrlBase: process.env.BUNGEE_TEST_SPEECH_URL } : {}),
   };
 }
 
@@ -276,6 +302,114 @@ async function refreshPermissions(): Promise<void> {
   } catch {
     // The engine reports its own problems.
   }
+}
+
+// ---------------------------------------------------------------------------
+// Voice
+
+function voiceView(): VoiceView {
+  const s = settings.get();
+  return { on: s.talk, ready: Boolean(speechState?.installed && !speechState.problem), speakReplies: s.spokenReplies };
+}
+
+async function refreshSpeech(): Promise<SpeechStatus | null> {
+  try {
+    speechState = await engine.call<SpeechStatus>('speech-status', {}, 5000);
+  } catch {
+    // The engine reports its own problems.
+  }
+  setView({ voice: voiceView() });
+  pushSettings();
+  return speechState;
+}
+
+/** The system's microphone permission for Bungee. Reading it never asks. */
+function microphoneAccess(): VoiceSettingsView['microphone'] {
+  if (fakeMic) return 'granted';
+  if (process.platform !== 'darwin' && process.platform !== 'win32') return 'not-needed';
+  const st = systemPreferences.getMediaAccessStatus('microphone');
+  return st === 'granted' ? 'granted' : st === 'not-determined' ? 'not-determined' : st === 'unknown' ? 'not-needed' : 'denied';
+}
+
+function openMicrophoneSettings(): void {
+  const url =
+    process.platform === 'darwin' ? 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone' : process.platform === 'win32' ? 'ms-settings:privacy-microphone' : null;
+  if (url) void shell.openExternal(url).catch(() => undefined);
+}
+
+/** §9.5: one sentence on who hears the person's voice with the current setup. */
+function whoHears(s: Settings): string {
+  if (!s.talk) return 'No one: push-to-talk is off, so Bungee never turns on the microphone.';
+  const local = 'Only this computer: while you hold the key, your voice becomes text here and the recording is never saved or sent';
+  const m = modelStatus;
+  if (!m || m.where === 'none') return `${local}.`;
+  if (m.where === 'this-computer') return `${local}, and the words stay here too.`;
+  const who = m.where === 'local-network' ? `the model server at ${m.endpoint}` : kindInfo(s.model.kind).label;
+  return `${local}; the words then go to ${who}, like anything you type.`;
+}
+
+function voiceSettings(s: Settings): VoiceSettingsView {
+  const sp = speechState;
+  return {
+    talk: s.talk,
+    afterSpeaking: s.afterSpeaking,
+    spokenReplies: s.spokenReplies,
+    speech: sp ? { ...sp.model, installed: sp.installed, presentBytes: sp.presentBytes, downloading: sp.downloading, problem: sp.problem } : null,
+    whoHears: whoHears(s),
+    microphone: microphoneAccess(),
+    talkKey: TALK_KEY,
+  };
+}
+
+const sizeWords = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`);
+
+/** The person started holding the talk key or the microphone button in the bar. */
+async function voiceBegin(): Promise<VoiceStart> {
+  const s = settings.get();
+  if (!s.talk) return { ok: false, message: 'Push-to-talk is off. Turn it on in Settings, under Voice.' };
+  const sp = await refreshSpeech();
+  if (!sp) return { ok: false, message: 'Bungee’s engine is still starting. Try again in a moment.' };
+  if (sp.problem) return { ok: false, message: sp.problem };
+  if (sp.downloading) return { ok: false, message: 'The speech model is still downloading. Settings shows how far it has got.' };
+  if (!sp.installed) return { ok: false, message: `Push-to-talk needs the speech model (${sizeWords(sp.model.bytes)}, once). Download it in Settings, under Voice.` };
+  const mic = microphoneAccess();
+  if (mic === 'denied') return { ok: false, message: 'Bungee isn’t allowed to use the microphone. Allow it in System Settings, under Privacy & Security, then try again.' };
+  if (mic === 'not-determined' && process.platform === 'darwin') {
+    // The system asks once. By the time the person answers they have let go of the key.
+    const yes = await systemPreferences.askForMediaAccess('microphone').catch(() => false);
+    pushSettings();
+    return { ok: false, message: yes ? `Microphone allowed. Hold ${TALK_KEY} again and speak.` : 'Without the microphone, push-to-talk can’t hear you. Typing still works.' };
+  }
+  listening = true;
+  micUntil = Date.now() + 25_000;
+  // Loads the model while the person speaks, so the words come back sooner.
+  void engine.call('speech-prepare', {}, 5000).catch(() => undefined);
+  return { ok: true };
+}
+
+/** The recording, when the key is let go. Turned into text on this computer, then dropped. */
+async function voiceEnd(raw: unknown): Promise<VoiceResult> {
+  const was = listening;
+  listening = false;
+  micUntil = 0;
+  const fail = (message: string): VoiceResult => ({ kind: 'error', heard: '', text: '', corrected: false, message });
+  if (!was) return fail('Hold the key again and speak.');
+  const a = check.audio(raw);
+  if (!a) return fail('Bungee couldn’t use that recording. Try again, or type instead.');
+  let t: Transcript;
+  try {
+    t = await engine.call<Transcript>('speech-transcribe', { samples: a.samples, sampleRate: a.sampleRate }, 60_000);
+  } catch (e) {
+    return fail((e as Error).message);
+  }
+  if (!t.heard) return { kind: 'nothing', heard: '', text: '', corrected: false, message: 'Bungee didn’t catch that. Hold the key while you speak, or type instead.' };
+  const said = { heard: t.heard, text: t.text, corrected: t.corrected };
+  if (t.run && settings.get().afterSpeaking === 'run') {
+    submit(t.text, 'bar').catch((err: unknown) => setView({ message: (err as Error).message, tone: 'bad', busy: false }));
+    return { kind: 'ran', ...said, message: '' };
+  }
+  const message = t.corrected && !t.run ? 'It sounds like this command. Press Enter if that’s right.' : 'Press Enter to start, or change the words first.';
+  return { kind: 'fill', ...said, message };
 }
 
 async function showBar(focus: boolean): Promise<void> {
@@ -509,7 +643,16 @@ function onAnswer(e: IpcMainEvent, raw: unknown): void {
 // Window messages
 
 function registerIpc(): void {
-  const fromBar = (e: IpcMainEvent) => e.sender === bar.win.webContents && e.senderFrame === bar.win.webContents.mainFrame;
+  const fromBar = (e: IpcMainEvent | IpcMainInvokeEvent) => e.sender === bar.win.webContents && e.senderFrame === bar.win.webContents.mainFrame;
+  ipcMain.handle(BAR.voiceBegin, (e): Promise<VoiceStart> => (fromBar(e) ? voiceBegin() : Promise.resolve({ ok: false, message: 'Not allowed.' })));
+  ipcMain.handle(BAR.voiceEnd, (e, raw: unknown): Promise<VoiceResult> | VoiceResult =>
+    fromBar(e) ? voiceEnd(raw) : { kind: 'error', heard: '', text: '', corrected: false, message: 'Not allowed.' },
+  );
+  ipcMain.on(BAR.voiceCancel, (e) => {
+    if (!fromBar(e)) return;
+    listening = false;
+    micUntil = 0;
+  });
   ipcMain.on(BAR.submit, (e, raw: unknown) => {
     const t = check.text(raw);
     if (!fromBar(e) || !t) return;
@@ -605,6 +748,7 @@ function settingsView(): SettingsView {
     excludedApps: s.excludedApps,
     alwaysExcluded: DEFAULT_EXCLUDED_APPS.map((a) => a.name),
     maxCostUsd: s.maxCostUsd,
+    voice: voiceSettings(s),
   };
 }
 
@@ -708,6 +852,39 @@ function registerSettingsIpc(): void {
     return true;
   });
   ipcMain.handle(SETTINGS.get, (e) => (own(e) ? settingsView() : refuse()));
+  ipcMain.handle(SETTINGS.setVoice, async (e, raw: unknown) => {
+    const v = check.voice(raw);
+    if (!own(e) || !v) return refuse();
+    settings.update(v);
+    await refreshSpeech();
+    return settingsView();
+  });
+  ipcMain.handle(SETTINGS.speechDownload, async (e) => {
+    if (!own(e)) return refuse();
+    const call = engine.call('speech-download', {}, 6 * 60 * 60 * 1000);
+    // The engine marks the download as started at once; show it.
+    setTimeout(() => void refreshSpeech(), 100);
+    try {
+      await call;
+      return { ok: true, message: `The speech model is ready. Hold ${TALK_KEY} in the bar, or the microphone button, and speak.` };
+    } catch (err) {
+      return { ok: false, message: (err as Error).message };
+    } finally {
+      await refreshSpeech();
+    }
+  });
+  ipcMain.on(SETTINGS.speechCancel, (e) => {
+    if (own(e)) void engine.call('speech-cancel-download', {}, 3000).catch(() => undefined);
+  });
+  ipcMain.handle(SETTINGS.speechRemove, async (e) => {
+    if (!own(e)) return refuse();
+    await engine.call('speech-remove', {}, 30_000);
+    await refreshSpeech();
+    return settingsView();
+  });
+  ipcMain.on(SETTINGS.openMicrophone, (e) => {
+    if (own(e)) openMicrophoneSettings();
+  });
   ipcMain.handle(SETTINGS.setModel, async (e, raw: unknown) => {
     const c = check.choice(raw);
     if (!own(e) || !c) return refuse();

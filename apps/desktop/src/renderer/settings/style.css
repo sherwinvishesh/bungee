@@ -149,3 +149,14 @@ body { display: flex; flex-direction: column; overflow: hidden; font-size: 13.5p
 .check .help { margin: 2px 0 0; }
 .fix { margin: 8px 0 0; display: flex; gap: 10px; align-items: baseline; }
 .fix code { font-family: var(--mono); font-size: 12px; padding: 2px 6px; border-radius: 4px; background: var(--panel-2); user-select: all; overflow-wrap: anywhere; }
+
+/* Voice */
+.who-hears { margin: 0 0 20px; padding: 11px 14px; border: 1px solid color-mix(in srgb, var(--good) 40%, var(--line-strong)); border-radius: var(--radius); background: color-mix(in srgb, var(--good) 6%, var(--panel)); }
+.who-hears p { margin: 5px 0 0; font-size: 13px; line-height: 1.5; }
+.speech-model { margin: 0 0 20px; padding: 14px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); }
+.sm-head { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: start; margin-bottom: 10px; }
+.sm-head .help { margin-top: 3px; }
+.speech-model .meter { height: 6px; margin: 2px 0 10px; border-radius: 3px; background: var(--panel-3); overflow: hidden; }
+.speech-model .meter span { display: block; width: 0; height: 100%; background: var(--signal); transition: width 240ms var(--ease-out); }
+.speech-model .msg { margin: 0 0 10px; }
+.speech-model .credit { margin-top: 12px; font-size: 11.5px; color: var(--faint); }

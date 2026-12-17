@@ -15,6 +15,7 @@ export interface EngineHostEvents {
   onApprovalClosed(id: string): void;
   onProblem(text: string): void;
   onPullProgress?(model: string, fraction: number, status: string): void;
+  onSpeechProgress?(doneBytes: number, totalBytes: number, fraction: number): void;
 }
 
 export class EngineHost {
@@ -165,6 +166,9 @@ export class EngineHost {
         return;
       case 'pull-progress':
         this.events.onPullProgress?.(m.model, m.fraction, m.status);
+        return;
+      case 'speech-progress':
+        this.events.onSpeechProgress?.(m.doneBytes, m.totalBytes, m.fraction);
         return;
       case 'ready':
         return;
