@@ -186,6 +186,14 @@ function layout(win: FakeWindow): void {
   walk(win.root);
 }
 
+/** Turning a radio button on turns the others in its group off, as real ones do. */
+function setChecked(node: FakeNode, on: boolean | 'mixed'): void {
+  node.checked = on;
+  if (node.role === 'radio' && on === true && node.parent) {
+    for (const sib of node.parent.children) if (sib !== node && sib.role === 'radio') sib.checked = false;
+  }
+}
+
 function* walkNodes(n: FakeNode): Generator<FakeNode> {
   yield n;
   for (const c of n.children) yield* walkNodes(c);
@@ -505,7 +513,7 @@ export class FakeDesktop implements DesktopDriver {
       if (node.readOnlyToAccessibility) return { ok: false, delivered: 'none', reason: 'not-supported', detail: 'value is read-only to accessibility', elapsedMs: 0 };
       node.value = s.value;
     }
-    if (s.checked !== undefined) node.checked = s.checked;
+    if (s.checked !== undefined) setChecked(node, s.checked);
     if (s.selectedOption !== undefined) node.selectedOption = s.selectedOption;
     if (s.selection !== undefined) node.selection = { ...s.selection };
     this.quietEvents += 1;
@@ -591,7 +599,13 @@ export class FakeDesktop implements DesktopDriver {
       minimized: w.minimized,
       isPrivate: w.isPrivate,
       isSystemPrompt: w.isSystemPrompt,
+      documentEdited: w.dirty,
     };
+  }
+
+  /** Forgets every snapshot, as a restarted helper would. The desktop itself is unchanged. */
+  forgetSnapshots(): void {
+    this.snapshots.clear();
   }
 
   private bringToFront(app: FakeApp): void {
@@ -780,7 +794,7 @@ export class FakeDesktop implements DesktopDriver {
         const { app, win, node } = r.found;
         if (!CHECKABLE.has(node.role)) return { ok: false, delivered: 'none', reason: 'not-supported', detail: `${node.role} can't be checked` };
         if (node.checked === a.checked) return { ok: true, delivered: 'none', detail: 'already in that state' };
-        node.checked = a.checked;
+        setChecked(node, a.checked);
         app.log.push(`toggle:${node.name ?? node.id}=${a.checked ? 'on' : 'off'}`);
         this.runBehaviour(app, win, node, node.onChange);
         return { ok: true, delivered: 'accessibility' };
@@ -874,7 +888,7 @@ export class FakeDesktop implements DesktopDriver {
   private pressNode(app: FakeApp, win: FakeWindow, node: FakeNode, delivered: ActionReceipt['delivered']): Omit<ActionReceipt, 'elapsedMs'> {
     if (node.enabled === false) return { ok: false, delivered: 'none', reason: 'not-supported', detail: 'the control is disabled' };
     if (CHECKABLE.has(node.role)) {
-      node.checked = node.role === 'radio' ? true : node.checked === true ? false : true;
+      setChecked(node, node.role === 'radio' ? true : node.checked !== true);
       app.log.push(`toggle:${node.name ?? node.id}=${node.checked ? 'on' : 'off'}`);
       this.runBehaviour(app, win, node, node.onChange);
     } else if (TEXT_ROLES.has(node.role)) {

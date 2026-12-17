@@ -17,10 +17,11 @@ import {
   type TargetPicture,
   type EngineEvent,
   type TaskStatus,
+  type Timeline,
 } from '@bungee/core';
 import type { PermissionState, PermissionStatus } from '@bungee/driver';
-import type { EngineConfig, EngineModel, SubmitOptions, SubmitOutcome } from '../shared/engine-protocol';
-import { APPROVE, BAR, SETTINGS, type ApprovalView, type BarView, type PermissionView } from '../shared/ipc';
+import type { EngineConfig, EngineModel, SnapBackHow, SubmitOptions, SubmitOutcome } from '../shared/engine-protocol';
+import { APPROVE, BAR, SETTINGS, type ApprovalView, type BarView, type PermissionView, type TimelineRow, type TimelineView } from '../shared/ipc';
 import { KINDS, cleanUrl, kindInfo, type KeyStatus, type ModelKind, type ModelStatus, type ProbeView, type SettingsView } from '../shared/models';
 import { KeyStore, NoSecretStore } from './keys';
 import { EngineHost } from './engine-host';
@@ -136,6 +137,7 @@ async function ready(): Promise<void> {
     shortcut: s.shortcut,
     shortcutProblem: null,
     model: { label: s.model.model || kindInfo(s.model.kind).label, local: s.model.kind === 'ollama', problem: null },
+    timeline: null,
   };
   bar = new Bar();
   overlays = new Overlays();
@@ -150,6 +152,8 @@ async function ready(): Promise<void> {
     mark('engine');
     if (r.helper) setPermissions(r.helper.permissions);
     void refreshModelStatus();
+    // The last task is read back from the journal, so it can still be snapped back after a restart.
+    void refreshTimeline();
   } catch (e) {
     onProblem((e as Error).message);
   }
@@ -259,7 +263,16 @@ function onEvent(e: EngineEvent): void {
   control?.broadcast({ ev: 'engine', e });
   switch (e.type) {
     case 'task-start':
-      setView({ busy: true, status: 'Starting', step: e.request, message: '', tone: 'neutral', mode: e.mode, from: pendingFrom ?? 'bar' });
+      setView({
+        busy: true,
+        status: 'Starting',
+        step: e.request,
+        message: '',
+        tone: 'neutral',
+        mode: e.mode,
+        from: pendingFrom ?? 'bar',
+        timeline: { task: e.task, request: e.request, rows: [], canSnapBack: false, snapping: false, snapped: null },
+      });
       keepDisplayAwake(true);
       void bar.show(false);
       return;
@@ -279,6 +292,10 @@ function onEvent(e: EngineEvent): void {
       } else {
         setView({ step: sentence(e.described) });
       }
+      if (e.step !== null && e.status === 'done' && view.timeline?.task === e.task) {
+        const row: TimelineRow = { step: e.step, label: e.label ?? sentence(e.described), mark: e.reversibility ?? 'may-not', why: null, back: null };
+        setView({ timeline: { ...view.timeline, rows: [...view.timeline.rows.filter((r) => r.step !== e.step), row] } });
+      }
       return;
     case 'note':
       setView({ message: e.text });
@@ -289,6 +306,30 @@ function onEvent(e: EngineEvent): void {
       keepDisplayAwake(false);
       pendingFrom = null;
       overlays.clear(view.mode === 'preview' ? 4000 : 900);
+      void refreshTimeline();
+      return;
+    }
+    case 'snap-step': {
+      const t = view.timeline;
+      if (!t || t.task !== e.of) return;
+      const r = e.result;
+      setView({
+        step: `${r.result === 'reversed' || r.result === 'already' || r.result === 'nothing' ? 'Put back' : 'Checked'}: ${r.described}`,
+        timeline: { ...t, rows: t.rows.map((row) => (row.step === r.step ? { ...row, back: { result: r.result, reason: r.reason } } : row)) },
+      });
+      return;
+    }
+    case 'snap-end': {
+      // The summary goes in the timeline when it is showing that task, otherwise under the status line.
+      const inTimeline = Boolean(view.timeline && view.timeline.task === e.result.task);
+      setView({
+        message: inTimeline ? '' : e.result.summary,
+        tone: e.result.ok ? 'good' : 'warn',
+        status: e.result.ok ? 'Snapped back' : 'Snap back stopped',
+        step: '',
+        ...(view.timeline && view.timeline.task === e.result.task ? { timeline: { ...view.timeline, snapping: false, snapped: { ok: e.result.ok, summary: e.result.summary } } } : {}),
+      });
+      void refreshTimeline(true);
       return;
     }
     default:
@@ -320,6 +361,47 @@ async function submit(text: string, from: From, o: { preview?: boolean; app?: st
   if (out.kind === 'refused') setView({ message: out.message, tone: 'warn' });
   else if (out.kind === 'steered') setView({ step: 'Got it. Changing course.' });
   return out;
+}
+
+/** Reads the last task back from the journal, so the timeline is right after a restart and after a snap back. */
+async function refreshTimeline(keepSnapped = false): Promise<void> {
+  const t = await engine.call<Timeline | null>('timeline', {}, 3000).catch(() => undefined);
+  if (t === undefined || view.busy) return;
+  const snapped = keepSnapped && view.timeline && t && view.timeline.task === t.task ? view.timeline.snapped : null;
+  setView({ timeline: t ? toTimelineView(t, snapped) : null });
+  updateTray();
+}
+
+function toTimelineView(t: Timeline, snapped: TimelineView['snapped']): TimelineView {
+  return { task: t.task, request: t.request, rows: t.steps.map((s) => ({ ...s })), canSnapBack: t.canSnapBack, snapping: false, snapped };
+}
+
+/** Snap back from the bar, the tray, the command line or a connected agent. It puts back only what Bungee did. */
+async function snapBackNow(how: SnapBackHow, from: From): Promise<SubmitOutcome> {
+  if (view.busy) return { kind: 'refused', message: 'Bungee is working. Stop it first, then snap back.' };
+  pendingFrom = from;
+  setView({
+    busy: true,
+    status: how.how === 'step' ? 'Undoing the last step' : how.how === 'to' ? `Snapping back to step ${how.step}` : 'Snapping back',
+    step: '',
+    message: '',
+    tone: 'neutral',
+    from,
+    ...(view.timeline ? { timeline: { ...view.timeline, snapping: true, snapped: null } } : {}),
+  });
+  void bar.show(false);
+  try {
+    const out = await engine.call<SubmitOutcome>('snap-back', how, TASK_CALL_MS);
+    if (out.kind === 'refused') setView({ busy: false, message: out.message, tone: 'warn', status: 'Ready', ...(view.timeline ? { timeline: { ...view.timeline, snapping: false } } : {}) });
+    else setView({ busy: false });
+    return out;
+  } catch (err) {
+    setView({ busy: false, message: (err as Error).message, tone: 'bad', ...(view.timeline ? { timeline: { ...view.timeline, snapping: false } } : {}) });
+    throw err;
+  } finally {
+    pendingFrom = null;
+    updateTray();
+  }
 }
 
 async function stopAll(): Promise<void> {
@@ -390,6 +472,11 @@ function registerIpc(): void {
   });
   ipcMain.on(BAR.stop, (e) => {
     if (fromBar(e)) void stopAll();
+  });
+  ipcMain.on(BAR.snapBack, (e, raw: unknown) => {
+    const how = check.snapBack(raw);
+    if (!fromBar(e) || !how) return;
+    snapBackNow(how, 'bar').catch(() => undefined);
   });
   ipcMain.on(BAR.hide, (e) => {
     if (!fromBar(e)) return;
@@ -612,7 +699,8 @@ function updateTray(): void {
       { type: 'separator' },
       { label: 'Show Bungee', accelerator: settings.get().shortcut, registerAccelerator: false, click: () => void showBar(true) },
       { label: 'Stop', enabled: view.busy, click: () => void stopAll() },
-      { label: 'Snap back (coming in a later build)', enabled: false },
+      { label: 'Snap back the last task', enabled: !view.busy && view.timeline?.canSnapBack !== false, click: () => void snapBackNow({ how: 'task' }, 'bar').catch(() => undefined) },
+      { label: 'Undo the last step', enabled: !view.busy && view.timeline?.canSnapBack !== false, click: () => void snapBackNow({ how: 'step' }, 'bar').catch(() => undefined) },
       { type: 'separator' },
       { label: 'Settings…', accelerator: 'CommandOrControl+,', registerAccelerator: false, click: () => openSettingsWindow() },
       { label: 'Open the Playground', click: () => void launchPlayground() },
@@ -700,6 +788,12 @@ const handlers: Record<string, ControlHandler> = {
     await stopAll();
     return true;
   },
+  'snap-back': (p, ctx) => {
+    const how = check.snapBack(p);
+    if (!how) throw new Error('Say how far: the whole task, the last step, or back to a step number.');
+    return snapBackNow(how, ctx.client === 'mcp' ? 'connected agent' : 'command line');
+  },
+  timeline: () => engine.call('timeline', {}, 3000),
   steer: (p) => {
     const t = check.text(p);
     if (!t) throw new Error('Say how to change course.');

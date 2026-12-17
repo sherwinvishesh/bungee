@@ -2,6 +2,7 @@
 // what its own channels allow, and anything malformed is dropped.
 
 import type { ApprovalLevel } from '@bungee/core';
+import type { SnapBackHow } from '../shared/engine-protocol';
 import { LIMITS, type ModeName } from '../shared/ipc';
 import { cleanKey, KINDS, parseChoice, type ModelChoice, type ModelKind, type ScreenshotSetting } from '../shared/models';
 
@@ -25,6 +26,15 @@ export const mode: Check<ModeName> = (v) => {
   if (typeof v !== 'object' || v === null) return null;
   const m = (v as { mode?: unknown }).mode;
   return m === 'preview' || m === 'background' || m === 'drive' ? m : null;
+};
+
+/** Snap back the whole task, the last step, or back to just after step N. */
+export const snapBack: Check<SnapBackHow> = (v) => {
+  if (typeof v !== 'object' || v === null) return null;
+  const o = v as { how?: unknown; step?: unknown };
+  if (o.how === 'task' || o.how === 'step') return { how: o.how };
+  if (o.how === 'to' && typeof o.step === 'number' && Number.isInteger(o.step) && o.step >= 0 && o.step < 100_000) return { how: 'to', step: o.step };
+  return null;
 };
 
 export const pane: Check<'accessibility' | 'screenRecording'> = (v) => {

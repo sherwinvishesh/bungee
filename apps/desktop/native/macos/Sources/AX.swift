@@ -421,6 +421,7 @@ func windowJSON(_ win: AXUIElement, app: NSRunningApplication) -> [String: Any] 
         "bounds": rectJSON(axFrame(win) ?? .zero), "focused": axBoolean(win, "AXFocused") ?? axBoolean(win, "AXMain") ?? false,
         "minimized": axBoolean(win, "AXMinimized") ?? false,
     ]
+    if let e = axBoolean(win, "AXEdited") { d["documentEdited"] = e }
     if let b = app.bundleIdentifier, SYSTEM_PROMPT_APPS.contains(b) { d["isSystemPrompt"] = true }
     return d
 }

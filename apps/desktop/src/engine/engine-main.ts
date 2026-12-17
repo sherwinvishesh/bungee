@@ -23,7 +23,7 @@ import {
 } from '@bungee/core';
 import { DriverError, HelperDriver, type Target } from '@bungee/driver';
 import { createProvider, OllamaProvider, type ProviderConfig } from '@bungee/providers';
-import type { EngineConfig, EngineModel, FromEngine, SubmitOptions, SubmitOutcome, ToEngine } from '../shared/engine-protocol';
+import type { EngineConfig, EngineModel, FromEngine, SnapBackHow, SubmitOptions, SubmitOutcome, ToEngine } from '../shared/engine-protocol';
 import type { ModelStatus, ProbeView } from '../shared/models';
 
 interface ParentPort {
@@ -204,12 +204,14 @@ function taskOptions(o: SubmitOptions): Partial<TaskOptions> & { homeDir: string
 async function submit(text: string, o: SubmitOptions): Promise<SubmitOutcome> {
   const e = engine!;
   const m = matchInstant(text, { os: config!.os });
-  const control = m?.steps.length === 1 && m.steps[0]!.kind === 'control' ? m.steps[0]!.what : null;
-  if (control === 'stop') {
+  const c = m?.steps.length === 1 && m.steps[0]!.kind === 'control' ? m.steps[0]! : null;
+  if (c?.what === 'stop') {
     await e.stop('person');
     return { kind: 'stopped' };
   }
-  if (control) return { kind: 'refused', message: control === 'help' ? 'Type what you want done, or a short command like "scroll down" or "open TextEdit".' : 'Snap back is not built yet.' };
+  if (c?.what === 'help') return { kind: 'refused', message: 'Type what you want done, or a short command like "scroll down" or "open TextEdit".' };
+  if (c) return snapBackNow(c.what === 'undo-step' ? { how: 'step' } : c.what === 'snap-back-to' ? { how: 'to', step: c.step } : { how: 'task' });
+  if (m?.command.id === 'snap-back-to') return { kind: 'refused', message: 'Say which step, for example "snap back to step 3".' };
   if (e.busy) {
     e.steer(text, o.source);
     return { kind: 'steered' };
@@ -217,6 +219,20 @@ async function submit(text: string, o: SubmitOptions): Promise<SubmitOutcome> {
   if (m) return { kind: 'instant', result: await e.runInstant(text, m.steps, taskOptions(o)) };
   if (!model.usable) return { kind: 'refused', message: `${model.status().problem ?? 'No model is set up.'} Until then Bungee can run short commands such as "scroll down" or "open TextEdit".` };
   return { kind: 'model', result: await e.run(text, taskOptions(o)) };
+}
+
+/** Snap back: refused while a task runs, and never while the screen is locked. */
+async function snapBackNow(h: SnapBackHow): Promise<SubmitOutcome> {
+  const e = engine!;
+  if (e.busy) return { kind: 'refused', message: 'Bungee is working. Stop it first, then snap back.' };
+  const front = await driver!.snapshot({ maxElements: 1, timeoutMs: 1500 }).catch(() => null);
+  if (front?.screenLocked) return { kind: 'refused', message: 'The screen is locked. Unlock it, then snap back.' };
+  try {
+    const result = await e.snapBack(h.how === 'step' ? { lastStepOnly: true } : h.how === 'to' ? { toStep: h.step } : {});
+    return { kind: 'snap-back', result };
+  } catch (err) {
+    return { kind: 'refused', message: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 /** A short test of the chosen model: can it see, use tools, follow a schema, and how fast is it. */
@@ -270,6 +286,10 @@ async function call(m: string, p: Record<string, unknown>): Promise<unknown> {
   switch (m) {
     case 'submit':
       return submit(String(p.text ?? ''), p.options as SubmitOptions);
+    case 'snap-back':
+      return snapBackNow(p.how === 'step' ? { how: 'step' } : p.how === 'to' && typeof p.step === 'number' && Number.isInteger(p.step) && p.step >= 0 ? { how: 'to', step: p.step } : { how: 'task' });
+    case 'timeline':
+      return engine.timeline();
     case 'stop':
       await engine.stop((p.reason as 'person') ?? 'person');
       return true;

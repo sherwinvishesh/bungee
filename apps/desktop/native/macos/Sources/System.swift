@@ -71,6 +71,21 @@ func windows() -> [[String: Any]] {
     let front = frontApp()?.processIdentifier
     var out: [[String: Any]] = []
     var firstOfFront = true
+    // Whether each window has unsaved changes (AXEdited), read once per app, so snap back never closes unsaved work.
+    var edited: [pid_t: [String: Bool]] = [:]
+    func editedOf(_ pid: pid_t) -> [String: Bool] {
+        if let e = edited[pid] { return e }
+        var e: [String: Bool] = [:]
+        if AXIsProcessTrusted() {
+            let appEl = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(appEl, 0.25)
+            for win in axEls(appEl, "AXWindows") {
+                if let v = axBoolean(win, "AXEdited") { e[windowIdOf(win, pid: pid)] = v }
+            }
+        }
+        edited[pid] = e
+        return e
+    }
     for w in list {
         guard (w[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
               let pid = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
@@ -84,6 +99,7 @@ func windows() -> [[String: Any]] {
             "title": w[kCGWindowName as String] as? String ?? "", "bounds": rectJSON(r), "focused": focused, "minimized": false,
         ]
         if let bid = app.bundleIdentifier, SYSTEM_PROMPT_APPS.contains(bid) { d["isSystemPrompt"] = true }
+        if pid != getpid(), let v = editedOf(pid)[d["id"] as! String] { d["documentEdited"] = v }
         out.append(d)
     }
     return out

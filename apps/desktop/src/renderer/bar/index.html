@@ -30,6 +30,20 @@
     <p id="step" class="step"></p>
     <p id="message" class="message"></p>
   </section>
+  <section id="timeline" class="timeline" aria-labelledby="tl-title" hidden>
+    <header class="tl-head">
+      <span id="tl-title" class="tag">Steps</span>
+      <span id="tl-request" class="tl-request"></span>
+      <button id="tl-step" class="btn quiet tl-btn" type="button" title="Put back only the last step Bungee took">Undo last step</button>
+      <button id="tl-snap" class="btn primary tl-btn snap" type="button" title="Put back everything this task changed, newest first">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5L2.5 6.5L5.5 9.5"/><path d="M2.8 6.5H9.5a3.5 3.5 0 0 1 0 7H7"/></svg>
+        <span id="tl-snap-text">Snap back</span>
+      </button>
+    </header>
+    <p id="tl-result" class="tl-result" role="status" aria-live="polite" hidden></p>
+    <ol id="tl-rows" class="tl-rows"></ol>
+    <p class="tl-legend" aria-hidden="true"><span class="lg can">can snap back</span><span class="lg cannot">can’t be undone</span><span class="lg may-not">may not snap back</span></p>
+  </section>
   <section id="perm" class="notice" hidden>
     <p id="perm-text"></p>
     <div class="actions">

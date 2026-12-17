@@ -10,6 +10,7 @@ export * from './gate/apps';
 export * from './gate/gate';
 export * from './engine/journal';
 export * from './engine/undo-plan';
+export * from './engine/snapback';
 export * from './engine/prompt';
 export * from './engine/targeting';
 export * from './engine/engine';

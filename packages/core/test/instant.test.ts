@@ -70,6 +70,12 @@ describe('matching', () => {
     expect(id(input)).toBe(expected);
   });
 
+  it('reads the step to snap back to', () => {
+    expect(matchInstant('snap back to step 3', mac)?.steps).toEqual([{ kind: 'control', what: 'snap-back-to', step: 3 }]);
+    expect(matchInstant('rewind to step two', mac)?.steps).toEqual([{ kind: 'control', what: 'snap-back-to', step: 2 }]);
+    expect(matchInstant('Go back to step 12', mac)?.steps).toEqual([{ kind: 'control', what: 'snap-back-to', step: 12 }]);
+  });
+
   it('counts scroll steps from digits and words', () => {
     expect(matchInstant('scroll down 3', mac)?.steps).toEqual([{ kind: 'scroll', direction: 'down', amount: 3 }]);
     expect(matchInstant('scroll down three times', mac)?.steps).toEqual([{ kind: 'scroll', direction: 'down', amount: 3 }]);

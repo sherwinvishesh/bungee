@@ -9,6 +9,8 @@ export type Command =
   | { cmd: 'mode'; mode: 'preview' | 'background' | 'drive' | null }
   | { cmd: 'model'; set: { kind: string; model: string; baseUrl?: string } | null }
   | { cmd: 'model-test' }
+  | { cmd: 'snap-back'; how: 'task' | 'step' | 'to'; step: number | null }
+  | { cmd: 'steps' }
   | { cmd: 'key'; kind: string; remove: boolean; session: boolean };
 
 export interface Parsed {
@@ -37,6 +39,10 @@ Usage:
       --preview                  Only show what it would do
       --app <name>               Work in this app
   bungee stop                  Stop the current task
+  bungee steps                 Show the last task's steps and whether each can be put back
+  bungee snap-back             Put back everything the last task changed
+  bungee snap-back step        Undo only its last step
+  bungee snap-back to <n>      Put back the steps after step n
   bungee status                Show what Bungee is doing
   bungee look [--app <name>]   Describe what Bungee can see in the front app
   bungee permissions           Show which permissions Bungee has
@@ -141,6 +147,16 @@ export function parseArgs(argv: string[]): Parsed {
     case 'hide':
     case 'quit':
       return noArgs(verb);
+    case 'steps':
+      if (rest.length) throw new UsageError('bungee steps takes no words after it.');
+      return { ...base, command: { cmd: 'steps' } };
+    case 'snap-back': {
+      if (rest.length === 0) return { ...base, command: { cmd: 'snap-back', how: 'task', step: null } };
+      if (rest.length === 1 && rest[0] === 'step') return { ...base, command: { cmd: 'snap-back', how: 'step', step: null } };
+      const n = rest.length === 2 && rest[0] === 'to' && /^\d{1,5}$/.test(rest[1]!) ? Number(rest[1]) : NaN;
+      if (!Number.isInteger(n)) throw new UsageError('Use bungee snap-back, bungee snap-back step, or bungee snap-back to <step number>.');
+      return { ...base, command: { cmd: 'snap-back', how: 'to', step: n } };
+    }
     case 'look':
       if (rest.length) throw new UsageError('bungee look takes no words after it. Use --app <name>.');
       return { ...base, command: { cmd: 'look', app, elements: flags.elements } };

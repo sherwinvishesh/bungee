@@ -47,6 +47,54 @@ body { padding: 10px 14px 18px; }
 .tone-bad .message { color: var(--bad); }
 .tone-good .message { color: var(--ink); }
 
+/* The timeline: each step Bungee took, whether it can be put back, and what happened when it was. */
+.timeline { border-top: 1px solid var(--line); padding: 8px 10px 8px 14px; }
+.tl-head { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.tl-request { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-btn { height: 26px; padding: 0 11px; font-size: 12px; }
+.tl-btn.snap svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tl-btn.snap:not(:disabled):hover svg { animation: tug 600ms var(--ease-spring); }
+@keyframes tug { 35% { transform: translateX(-3px); } 100% { transform: none; } }
+.snapping .tl-btn.snap svg { animation: tug 900ms var(--ease-spring) infinite; }
+.tl-result { margin: 6px 0 4px; padding: 7px 10px; border-radius: var(--radius-sm); font-size: 12.5px; line-height: 1.45; border: 1px solid var(--line-strong); background: color-mix(in srgb, var(--ink) 3%, transparent); }
+.tl-result.ok { border-color: color-mix(in srgb, var(--good) 45%, transparent); background: color-mix(in srgb, var(--good) 8%, transparent); }
+.tl-result.part { border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 8%, transparent); }
+.tl-result.pop { animation: snap-in 520ms var(--ease-spring); }
+.tl-rows { list-style: none; margin: 4px 0 0; padding: 0; max-height: 228px; overflow-y: auto; scrollbar-width: thin; }
+.tl-row { display: grid; grid-template-columns: 22px 16px 1fr auto; column-gap: 8px; align-items: center; padding: 5px 4px; border-radius: 5px; position: relative; }
+.tl-row + .tl-row::before { content: ""; position: absolute; left: 41px; top: -5px; height: 10px; border-left: 1px dashed var(--line-strong); }
+.tl-row:hover, .tl-row:focus-within { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.tl-n { font-family: var(--mono); font-size: 10.5px; color: var(--faint); text-align: right; }
+.tl-mark { width: 16px; height: 16px; display: block; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.mark-can .tl-mark { color: var(--good); }
+.mark-cannot .tl-mark { color: var(--bad); }
+.mark-may-not .tl-mark { color: var(--warn); }
+.tl-label { min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-why { grid-column: 3 / 5; font-size: 11.5px; color: var(--muted); line-height: 1.4; margin-top: 1px; overflow-wrap: anywhere; }
+.tl-why:empty { display: none; }
+.tl-end { display: flex; align-items: center; gap: 6px; }
+.tl-chip { font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); white-space: nowrap; }
+.tl-here { height: 20px; padding: 0 7px; border: 1px solid var(--line-strong); border-radius: 4px; background: transparent; font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); cursor: pointer; opacity: 0; }
+.tl-row:hover .tl-here, .tl-here:focus-visible { opacity: 1; }
+.tl-here:hover { color: var(--ink); border-color: var(--ink); }
+.tl-back { width: 16px; height: 16px; display: grid; place-items: center; border-radius: 50%; font-size: 10px; font-weight: 800; line-height: 1; }
+.back-ok .tl-back { background: var(--good); color: var(--on-signal); }
+.back-soft .tl-back { background: var(--warn); color: var(--on-signal); }
+.back-bad .tl-back { background: var(--bad); color: #fff; }
+.back-none .tl-back { border: 1px solid var(--line-strong); color: var(--faint); }
+.back-ok .tl-label { color: var(--muted); }
+.tl-row.pop .tl-back { animation: tick-in 520ms var(--ease-spring); }
+.tl-row.pop { animation: snap-row 620ms var(--ease-spring); }
+/* The signature: each step is pulled back along the line, then settles. */
+@keyframes snap-row { 0% { transform: translateX(10px); opacity: 0.6; } 45% { transform: translateX(-4px); opacity: 1; } 100% { transform: none; } }
+@keyframes tick-in { 0% { transform: scale(0); } 60% { transform: scale(1.25); } 100% { transform: scale(1); } }
+@keyframes snap-in { 0% { transform: translateY(-6px) scaleY(0.9); opacity: 0; } 100% { transform: none; opacity: 1; } }
+.bar.snapped-ok .mark { animation: recoil 700ms var(--ease-spring); }
+@keyframes recoil { 0% { transform: none; } 30% { transform: translateY(-5px) rotate(-14deg); } 100% { transform: none; } }
+.tl-legend { display: flex; gap: 14px; margin: 6px 0 0 4px; font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+.lg::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; background: currentColor; }
+.lg.can::before { color: var(--good); } .lg.cannot::before { color: var(--bad); } .lg.may-not::before { color: var(--warn); }
+
 .notice { border-top: 1px solid var(--line); background: color-mix(in srgb, var(--warn) 7%, transparent); box-shadow: inset 2px 0 0 var(--warn); padding: 10px 14px; font-size: 13px; line-height: 1.45; }
 .notice p { margin: 0; }
 .actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }

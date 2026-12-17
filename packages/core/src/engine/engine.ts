@@ -5,7 +5,7 @@
 // generation counter drops anything that arrives after a stop, a pause or new
 // words from the person.
 
-import { DriverError, modelToDesktop, type ActionReceipt, type AppInfo, type DesktopDriver, type DriverAction, type ElementState, type FrameGeometry, type InputMode, type ModelCoordinateSpace, type Snapshot, type SnapshotElement, type Target, type UserInputEvent } from '@bungee/driver';
+import { DriverError, modelToDesktop, type ActionReceipt, type AppInfo, type DesktopDriver, type DriverAction, type ElementState, type FrameGeometry, type InputMode, type ModelCoordinateSpace, type Rect, type Snapshot, type SnapshotElement, type Target, type UserInputEvent } from '@bungee/driver';
 import { changesSomething, describeAction, endsBatch, type ModelAction } from '../actions/types';
 import { REPLY_SCHEMA } from '../actions/schema';
 import { evaluate, type ApprovalLevel, type Verdict } from '../gate/gate';
@@ -20,6 +20,7 @@ import { recheckApproval } from './recheck';
 import { decideFrame, DEFAULT_SIGHT, frameNote, type SightOptions } from './sight';
 import { resolveTarget } from './targeting';
 import { planUndo } from './undo-plan';
+import { sayAction, snapBack, timeline, type SnapBackOptions, type SnapBackResult, type StepResult, type Timeline } from './snapback';
 
 export type TaskStatus = 'done' | 'done-unconfirmed' | 'failed' | 'stopped' | 'paused' | 'needs-person' | 'limit' | 'previewed';
 export type StopReason = 'person' | 'escape' | 'time' | 'driver-died' | 'shutdown';
@@ -93,6 +94,8 @@ export type EngineEvent =
       described: string;
       status: StepEventStatus;
       reversibility?: Reversibility;
+      /** The step in plain words with the name of what it touched, for the timeline. */
+      label?: string;
       reason?: string;
       target?: { name: string; role: string; bounds?: SnapshotElement['bounds'] } | null;
       point?: { x: number; y: number };
@@ -102,7 +105,10 @@ export type EngineEvent =
   | { type: 'note'; task: string; text: string }
   | { type: 'model-text'; task: string; delta: string }
   | { type: 'usage'; task: string; usage: Usage; total: Usage }
-  | { type: 'task-end'; task: string; result: TaskResult };
+  | { type: 'task-end'; task: string; result: TaskResult }
+  /** Snap back: one step tried (newest first), then the whole result. `of` is the task being snapped back. */
+  | { type: 'snap-step'; of: string; result: StepResult }
+  | { type: 'snap-end'; result: SnapBackResult };
 
 export interface EngineDeps {
   driver: DesktopDriver;
@@ -228,6 +234,7 @@ export class Engine {
   private readonly newId: () => string;
   private generation = 0;
   private run_: Running | null = null;
+  private snapping: AbortController | null = null;
   private lastEsc = -Infinity;
   private state: EngineState = 'idle';
 
@@ -237,11 +244,34 @@ export class Engine {
   }
 
   get busy(): boolean {
-    return this.run_ !== null;
+    return this.run_ !== null || this.snapping !== null;
   }
 
   get currentGeneration(): number {
     return this.generation;
+  }
+
+  /**
+   * Snap back (brief 14.4): the last task, the last step ("undo that"), or back to a
+   * step. Only when no task is running; the stop controls stop it between steps.
+   */
+  /** The last task's steps and marks, from the journal. */
+  timeline(task?: string): Timeline | null {
+    return timeline(this.d.journal, task);
+  }
+
+  async snapBack(o: Pick<SnapBackOptions, 'task' | 'toStep' | 'lastStepOnly' | 'waitMs'> = {}): Promise<SnapBackResult> {
+    if (this.run_ || this.snapping) throw new Error('Bungee is busy. Stop it first, then snap back.');
+    const ac = new AbortController();
+    this.snapping = ac;
+    this.generation += 1;
+    try {
+      const result = await snapBack(this.d.driver, this.d.journal, { ...o, os: this.d.os, signal: ac.signal, onStep: (of, s) => this.emit({ type: 'snap-step', of, result: s }) });
+      this.emit({ type: 'snap-end', result });
+      return result;
+    } finally {
+      this.snapping = null;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -251,6 +281,7 @@ export class Engine {
   async stop(reason: StopReason = 'person'): Promise<void> {
     const r = this.run_;
     this.generation += 1;
+    this.snapping?.abort();
     if (r) {
       r.stopReason ??= reason;
       r.turnAc?.abort();
@@ -352,6 +383,7 @@ export class Engine {
 
   private async withTask(request: string, options: Partial<TaskOptions>, provider: string, body: (r: Running) => Promise<TaskResult>): Promise<TaskResult> {
     if (this.run_) throw new Error('A task is already running.');
+    if (this.snapping) throw new Error('Bungee is snapping back. Wait for it, or stop it first.');
     const o: TaskOptions = { ...DEFAULT_TASK, ...options };
     const task = this.newId();
     const r: Running = {
@@ -609,9 +641,10 @@ export class Engine {
       screenLocked: snap.screenLocked === true,
     });
     const targetInfo = el ? { name: el.name, role: el.role, ...(el.bounds ? { bounds: el.bounds } : {}) } : null;
+    const label = sayAction(a, el?.name || null) ?? undefined;
 
     if (verdict.decision === 'never') {
-      this.emit({ type: 'step', task: r.task, step: null, described, status: 'refused', reason: verdict.why, target: targetInfo });
+      this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'refused', reason: verdict.why, target: targetInfo });
       if (verdict.rule === 'screen-locked') {
         return { kind: 'stop', result: this.result(r, 'needs-person', 'The screen is locked. Unlock it, then ask again.') };
       }
@@ -620,7 +653,7 @@ export class Engine {
     }
 
     if (r.o.mode === 'preview') {
-      this.emit({ type: 'step', task: r.task, step: null, described, status: 'previewed', reason: verdict.decision === 'ask' ? verdict.why : undefined, target: targetInfo, ...(res.point ? { point: res.point } : {}) });
+      this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'previewed', reason: verdict.decision === 'ask' ? verdict.why : undefined, target: targetInfo, ...(res.point ? { point: res.point } : {}) });
       return { kind: 'acted', endBatch: verdict.decision === 'ask' };
     }
 
@@ -636,7 +669,7 @@ export class Engine {
       if (gen !== this.generation) return { kind: 'stale' };
       if (answer !== 'yes') {
         const why = answer === 'timeout' ? 'No answer came in time, so I did not do it.' : 'You said no.';
-        this.emit({ type: 'step', task: r.task, step: null, described, status: 'declined', reason: why, target: targetInfo });
+        this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'declined', reason: why, target: targetInfo });
         return { kind: 'not-acted', note: `The person did not approve: ${described}. ${why} Do not try it again unless they ask.` };
       }
       approved = true;
@@ -650,7 +683,7 @@ export class Engine {
       else if (!re.changed && frontThen && frontNow && !frontNow.isOwn && frontNow.appId !== frontThen.appId) re = { changed: true, why: 'A different app is in front now.' };
       if (re.changed) {
         const why = `The screen changed after you said yes. ${re.why ?? ''}`.trim();
-        this.emit({ type: 'step', task: r.task, step: null, described, status: 'skipped', reason: why, target: targetInfo });
+        this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'skipped', reason: why, target: targetInfo });
         this.emit({ type: 'note', task: r.task, text: `I did not go ahead with ${el?.name ? `"${el.name.slice(0, 60)}"` : described}. ${why}` });
         return { kind: 'not-acted', note: `Cancelled after the person said yes: ${described}. The screen changed while they were deciding. ${re.why ?? ''} Look at the new screen, and ask again only if it is still what they want.` };
       }
@@ -661,12 +694,12 @@ export class Engine {
     const before = res.target && el && !el.secure ? await this.d.driver.readState(res.target).catch(() => null) : null;
     const frontmost = await this.frontmostApp();
     const clipboard = a.do === 'key' ? await this.d.driver.readClipboard().catch(() => null) : null;
-    const plan = planUndo({ action: a, target: el, targetRef: res.target, before, verdict, os: this.d.os, appId: app?.appId ?? null, frontmostAppId: frontmost?.appId ?? null, clipboard });
+    const plan = planUndo({ action: a, target: el, targetRef: res.target, before, verdict, os: this.d.os, appId: app?.appId ?? null, frontmostAppId: frontmost?.appId ?? null, clipboard, radioWasOn: el?.role === 'radio' ? radioWasOn(snap, el) : null });
     const step = this.d.journal.intent(r.task, {
       action: a,
       described,
       app: app ? { appId: app.appId, name: app.name } : null,
-      target: el ? { ref: el.ref, role: el.role, name: el.name } : null,
+      target: el ? { ref: el.ref, role: el.role, name: el.name, ...findAgain(snap, el) } : null,
       before,
       undo: plan.undo,
       reversibility: plan.reversibility,
@@ -693,7 +726,7 @@ export class Engine {
     if (!receipt.ok) {
       this.d.journal.outcome(r.task, step, { ok: false, reason: receipt.reason ?? 'driver-error' });
       const note = failureNote(described, receipt);
-      this.emit({ type: 'step', task: r.task, step, described, status: 'failed', reason: note, target: targetInfo });
+      this.emit({ type: 'step', task: r.task, step, described, label, status: 'failed', reason: note, target: targetInfo });
       if (receipt.reason === 'screen-locked') {
         return { kind: 'stop', result: this.result(r, 'needs-person', 'The screen is locked. Unlock it, then ask again.') };
       }
@@ -706,14 +739,17 @@ export class Engine {
     const quiet = await this.d.driver.waitForQuiet(r.o.quiet);
     const check = await this.check(a, res.target, quiet.events);
     const undoAfter = await this.completeUndo(a, receipt, plan.undo, frontmost);
+    const wroteClipboard = (undoAfter ?? plan.undo).some((u) => u.kind === 'restore-clipboard');
+    const clipAfter = wroteClipboard ? await this.d.driver.readClipboard().catch(() => null) : null;
     this.d.journal.outcome(r.task, step, {
       ok: true,
       after: check.after,
       confirmed: check.confirmed,
       ...(undoAfter ? { undo: undoAfter } : {}),
+      ...(clipAfter ? { clipboardStamp: clipAfter.stamp } : {}),
     });
     r.done.push(described);
-    this.emit({ type: 'step', task: r.task, step, described, status: 'done', reversibility: plan.reversibility, target: targetInfo, ...(res.point ? { point: res.point } : {}) });
+    this.emit({ type: 'step', task: r.task, step, described, label, status: 'done', reversibility: plan.reversibility, target: targetInfo, ...(res.point ? { point: res.point } : {}) });
     return { kind: 'acted', ...(check.note ? { note: check.note } : {}), endBatch: approved || verdict.decision === 'ask' };
   }
 
@@ -747,7 +783,7 @@ export class Engine {
     if (frontmost) undo.push({ kind: 'activate-app', appId: frontmost.appId });
     this.d.journal.outcome(r.task, step, { ok: true, confirmed: true, undo });
     r.done.push(described);
-    this.emit({ type: 'step', task: r.task, step, described, status: 'done', reversibility: 'can' });
+    this.emit({ type: 'step', task: r.task, step, described, label: `Opened the folder ${path}`, status: 'done', reversibility: 'can' });
     return null;
   }
 
@@ -842,7 +878,13 @@ export class Engine {
 
   /** Adds what only the result can tell: windows or apps the action created. */
   private async completeUndo(a: ModelAction, receipt: ActionReceipt, planned: Undo[], frontBefore: AppInfo | null): Promise<Undo[] | null> {
-    if (a.do !== 'open' || !receipt.created) return null;
+    if (!receipt.created) return null;
+    // A key press or click that opened a window (a new document, say): close only that window.
+    if (a.do !== 'open') {
+      const front = receipt.created.windows?.length ? await this.frontmostApp() : null;
+      const extra: Undo[] = front ? (receipt.created.windows ?? []).map((w) => ({ kind: 'close-window' as const, appId: front.appId, window: w })) : [];
+      return extra.length ? [...planned, ...extra] : null;
+    }
     const out: Undo[] = [];
     for (const appId of receipt.created.apps ?? []) out.push({ kind: 'quit-app', appId });
     if (!receipt.created.apps?.length) {
@@ -1190,4 +1232,17 @@ export function countInRequest(request: string): number | null {
   if (!m) return null;
   const n = m[1]!.toLowerCase();
   return /^\d+$/.test(n) ? Number(n) : (NUMBER_WORDS[n] ?? null);
+}
+
+/** What snap back needs to find an element again once its snapshot is gone: its window, its place among elements with the same role and name, and where it was. */
+/** The radio button in the same group that is on now, as a target snap back can use. */
+function radioWasOn(snap: Snapshot, el: SnapshotElement): Target | null {
+  if (el.parent === undefined) return null;
+  const on = snap.elements.find((e) => e !== el && e.role === 'radio' && e.parent === el.parent && e.checked === true);
+  return on ? { snapshotId: snap.id, ref: on.ref, expect: { role: on.role, name: on.name } } : null;
+}
+
+function findAgain(snap: Snapshot, el: SnapshotElement): { window?: string; nth: number; bounds?: Rect } {
+  const same = snap.elements.filter((e) => e.role === el.role && e.name === el.name);
+  return { ...(snap.window ? { window: snap.window.id } : {}), nth: Math.max(0, same.indexOf(el)), ...(el.bounds ? { bounds: el.bounds } : {}) };
 }

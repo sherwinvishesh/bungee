@@ -20,6 +20,8 @@ export interface UndoContext {
   appId: string | null;
   frontmostAppId: string | null;
   clipboard: ClipboardContents | null;
+  /** For a radio button: the one in its group that was on before. Turning that back on is the undo. */
+  radioWasOn?: Target | null;
 }
 
 export interface UndoPlan {
@@ -47,6 +49,12 @@ export function planUndo(c: UndoContext): UndoPlan {
   const el = c.target;
   const value = c.before?.value;
   const savedText = typeof value === 'string' && value.length <= MAX_SAVED_TEXT;
+  // A radio button cannot be turned off on its own; its group goes back by turning the old one on.
+  const radioBack = (): UndoPlan => {
+    if (c.before?.checked === true) return { undo: [], reversibility: 'can' };
+    if (c.radioWasOn) return { undo: [{ kind: 'set-checked', target: c.radioWasOn, checked: true }], reversibility: 'can' };
+    return { undo: [], reversibility: 'may-not', why: "Bungee couldn't tell which choice was picked before." };
+  };
   const setBack = (): Undo[] => (t && savedText ? [{ kind: 'set-value', target: t, value: value as string, ...(c.before?.selection ? { selection: c.before.selection } : {}) }] : []);
 
   switch (c.action.do) {
@@ -59,6 +67,7 @@ export function planUndo(c: UndoContext): UndoPlan {
       return { undo: [], reversibility: 'may-not', why: "Bungee couldn't read the field first." };
     }
     case 'check': {
+      if (el?.role === 'radio' && c.action.on) return radioBack();
       if (t && c.before?.checked !== undefined) return { undo: [{ kind: 'set-checked', target: t, checked: c.before.checked }], reversibility: 'can' };
       return { undo: [], reversibility: 'may-not', why: "Bungee couldn't read the setting first." };
     }
@@ -67,6 +76,7 @@ export function planUndo(c: UndoContext): UndoPlan {
       return { undo: [], reversibility: 'may-not', why: "Bungee couldn't read the choice first." };
     }
     case 'click': {
+      if (el?.role === 'radio' && !('right' in c.action && c.action.right)) return radioBack();
       if (el && TOGGLES.has(el.role) && t && c.before?.checked !== undefined && !('right' in c.action && c.action.right)) {
         return { undo: [{ kind: 'set-checked', target: t, checked: c.before.checked }], reversibility: 'can' };
       }

@@ -2,7 +2,7 @@
 // The main process never calls the OS layer or a model itself; it asks the
 // engine, which owns the driver helper and the model.
 
-import type { ApprovalLevel, ApprovalRequest, EngineEvent, TargetPicture, TaskResult } from '@bungee/core';
+import type { ApprovalLevel, ApprovalRequest, EngineEvent, SnapBackResult, TargetPicture, TaskResult } from '@bungee/core';
 import type { InputMode, PermissionStatus } from '@bungee/driver';
 import type { ModelChoice } from './models';
 
@@ -36,6 +36,7 @@ export interface SubmitOptions {
 
 export type SubmitOutcome =
   | { kind: 'instant' | 'model'; result: TaskResult }
+  | { kind: 'snap-back'; result: SnapBackResult }
   | { kind: 'steered' }
   | { kind: 'stopped' }
   | { kind: 'refused'; message: string };
@@ -46,7 +47,10 @@ export type ToEngine =
   | { t: 'approval-answer'; id: string; answer: 'yes' | 'no' | 'timeout' }
   | { t: 'shutdown' };
 
-export type EngineMethod = 'submit' | 'stop' | 'steer' | 'status' | 'permissions' | 'request-permission' | 'open-settings' | 'set-own-pids' | 'look' | 'read-field' | 'helper-call' | 'set-model' | 'model-status' | 'probe-model' | 'local-models';
+/** Snap back the last task, its last step ("undo that"), or back to just after a step. */
+export type SnapBackHow = { how: 'task' } | { how: 'step' } | { how: 'to'; step: number };
+
+export type EngineMethod = 'submit' | 'snap-back' | 'timeline' | 'stop' | 'steer' | 'status' | 'permissions' | 'request-permission' | 'open-settings' | 'set-own-pids' | 'look' | 'read-field' | 'helper-call' | 'set-model' | 'model-status' | 'probe-model' | 'local-models';
 
 export type FromEngine =
   | { t: 'ready'; helper: { version: number; pid: number; permissions: PermissionStatus } | null; problem?: string }

@@ -8,7 +8,7 @@
 
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, writeSync, existsSync, chmodSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { ElementState, Target, TextSelection, WindowId } from '@bungee/driver';
+import type { ElementState, Rect, Target, TextSelection, WindowId } from '@bungee/driver';
 import type { ModelAction } from '../actions/types';
 
 export const JOURNAL_VERSION = 1;
@@ -35,6 +35,8 @@ export interface TaskStartRecord {
   provider: string;
   level: string;
   mode: string;
+  /** Set when this "task" is a snap back of another one. */
+  snapBackOf?: string;
 }
 
 export interface IntentRecord {
@@ -46,7 +48,8 @@ export interface IntentRecord {
   action: ModelAction;
   described: string;
   app: { appId: string; name: string } | null;
-  target: { ref: string; role: string; name: string } | null;
+  /** `window`, `nth` (its place among same-named elements) and `bounds` let snap back find it again after a restart. */
+  target: { ref: string; role: string; name: string; window?: WindowId; nth?: number; bounds?: Rect } | null;
   /** State of the target beforehand. Never recorded for secure fields. */
   before: ElementState | null;
   undo: Undo[];
@@ -71,6 +74,36 @@ export interface OutcomeRecord {
   reversibility?: Reversibility;
   /** The check after acting saw the expected change. */
   confirmed?: boolean;
+  /** The clipboard's change stamp right after a step that wrote it, so snap back can tell if the person copied something since. */
+  clipboardStamp?: string;
+}
+
+/** What snap back did with one step. */
+export type ReversalResult =
+  | 'reversed'
+  /** Already as it was before: nothing needed doing. */
+  | 'already'
+  /** The step changed nothing that needs putting back (a scroll, a step that failed). */
+  | 'nothing'
+  | 'cannot'
+  | 'may-not'
+  /** The person changed it after Bungee did, so it was left alone. */
+  | 'conflict'
+  /** Left for the person on purpose, like a window with unsaved changes. */
+  | 'left'
+  | 'failed';
+
+export interface ReversalRecord {
+  v: number;
+  type: 'reversal';
+  /** The snap back's own id. */
+  task: string;
+  of: { task: string; step: number };
+  at: number;
+  /** Written before trying and after. A start with no end was interrupted. */
+  phase: 'start' | 'end';
+  result?: ReversalResult;
+  reason?: string;
 }
 
 export interface TaskEndRecord {
@@ -82,7 +115,10 @@ export interface TaskEndRecord {
   summary: string;
 }
 
-export type JournalRecord = TaskStartRecord | IntentRecord | OutcomeRecord | TaskEndRecord;
+export type JournalRecord = TaskStartRecord | IntentRecord | OutcomeRecord | TaskEndRecord | ReversalRecord;
+
+/** Results after which a step is not reversed again. */
+export const SETTLED: ReadonlySet<ReversalResult> = new Set(['reversed', 'already', 'nothing', 'cannot']);
 
 /** Where records go. `append` must be durable when it returns. */
 export interface JournalStore {
@@ -158,6 +194,9 @@ export interface StepView {
   reason?: string;
   confirmed: boolean;
   approved: boolean;
+  clipboardStamp?: string;
+  /** The latest snap back of this step, if any. */
+  reversal?: { result: ReversalResult; reason?: string; at: number };
 }
 
 export interface TaskView {
@@ -168,6 +207,7 @@ export interface TaskView {
   status: string | null;
   summary: string | null;
   steps: StepView[];
+  snapBackOf: string | null;
 }
 
 export class Journal {
@@ -196,6 +236,11 @@ export class Journal {
     this.store.append({ v: JOURNAL_VERSION, type: 'outcome', task, step, at: this.now(), ...o });
   }
 
+  /** Snap back is journaled too: before it tries a step, and with the result. */
+  reversal(snapTask: string, of: { task: string; step: number }, phase: 'start' | 'end', result?: ReversalResult, reason?: string): void {
+    this.store.append({ v: JOURNAL_VERSION, type: 'reversal', task: snapTask, of, at: this.now(), phase, ...(result ? { result } : {}), ...(reason ? { reason } : {}) });
+  }
+
   endTask(task: string, status: string, summary: string): void {
     this.store.append({ v: JOURNAL_VERSION, type: 'task-end', task, at: this.now(), status, summary });
   }
@@ -204,9 +249,13 @@ export class Journal {
     const tasks = new Map<string, TaskView>();
     const intents = new Map<string, IntentRecord>();
     const outcomes = new Map<string, OutcomeRecord>();
+    const reversals = new Map<string, ReversalRecord>();
     for (const r of this.store.read()) {
       if (r.v !== JOURNAL_VERSION) continue;
-      if (r.type === 'task-start') tasks.set(r.task, { task: r.task, at: r.at, request: r.request, provider: r.provider, status: null, summary: null, steps: [] });
+      if (r.type === 'task-start') tasks.set(r.task, { task: r.task, at: r.at, request: r.request, provider: r.provider, status: null, summary: null, steps: [], snapBackOf: r.snapBackOf ?? null });
+      else if (r.type === 'reversal') {
+        if (r.phase === 'end' && r.result) reversals.set(`${r.of.task}#${r.of.step}`, r);
+      }
       else if (r.type === 'intent') intents.set(`${r.task}#${r.step}`, r);
       else if (r.type === 'outcome') outcomes.set(`${r.task}#${r.step}`, r);
       else if (r.type === 'task-end') {
@@ -221,6 +270,7 @@ export class Journal {
       const t = tasks.get(i.task);
       if (!t) continue;
       const o = outcomes.get(key);
+      const rev = reversals.get(key);
       t.steps.push({
         task: i.task,
         step: i.step,
@@ -238,6 +288,8 @@ export class Journal {
         ...(o?.reason !== undefined ? { reason: o.reason } : {}),
         confirmed: o?.confirmed ?? false,
         approved: i.approved ?? false,
+        ...(o?.clipboardStamp !== undefined ? { clipboardStamp: o.clipboardStamp } : {}),
+        ...(rev?.result ? { reversal: { result: rev.result, at: rev.at, ...(rev.reason ? { reason: rev.reason } : {}) } } : {}),
       });
     }
     for (const t of tasks.values()) t.steps.sort((a, b) => a.step - b.step);
@@ -250,6 +302,11 @@ export class Journal {
 
   lastTask(): TaskView | undefined {
     return this.tasks().at(-1);
+  }
+
+  /** The newest task that was work, not a snap back. */
+  lastWorkTask(): TaskView | undefined {
+    return this.tasks().filter((t) => !t.snapBackOf).at(-1);
   }
 }
 

@@ -16,7 +16,27 @@ export interface Io {
   readSecret?(prompt: string): Promise<string>;
 }
 
-type Outcome = { kind: 'instant' | 'model'; result: { status: string; summary: string; question?: string; steps: number; elapsedMs: number } } | { kind: 'steered' } | { kind: 'stopped' } | { kind: 'refused'; message: string };
+type Outcome =
+  | { kind: 'instant' | 'model'; result: { status: string; summary: string; question?: string; steps: number; elapsedMs: number } }
+  | { kind: 'snap-back'; result: SnapBackAnswer }
+  | { kind: 'steered' }
+  | { kind: 'stopped' }
+  | { kind: 'refused'; message: string };
+
+interface SnapBackAnswer {
+  ok: boolean;
+  summary: string;
+  steps: { step: number; described: string; result: string; reason: string }[];
+}
+
+interface StepsAnswer {
+  request: string;
+  canSnapBack: boolean;
+  steps: { step: number; label: string; mark: string; why: string | null; back: { result: string; reason: string | null } | null }[];
+}
+
+const MARK_WORDS: Record<string, string> = { can: 'can snap back', cannot: 'can’t be undone', 'may-not': 'may not snap back' };
+const BACK_OK = new Set(['reversed', 'already', 'nothing']);
 
 async function connect(p: Parsed, io: Io): Promise<ControlClient> {
   const names: AppName[] = p.dev || io.env.BUNGEE_DEV === '1' ? ['Bungee Dev'] : ['Bungee', 'Bungee Dev'];
@@ -48,6 +68,13 @@ function describeEvent(e: Record<string, unknown>): string | null {
   return null;
 }
 
+/** One line per step, newest first: ✓ put back, – could not be undone or may not have been, ✗ failed or left. */
+function printSnapBack(p: Parsed, io: Io, r: SnapBackAnswer, raw: unknown): number {
+  const lines = r.steps.map((s) => `${BACK_OK.has(s.result) ? '✓' : s.result === 'cannot' || s.result === 'may-not' ? '–' : '✗'} ${s.described}: ${s.reason}`);
+  print(p, io, raw, [...lines, r.summary].join('\n'));
+  return r.ok ? EXIT.ok : EXIT.needsPerson;
+}
+
 async function runCommand(c: Command, p: Parsed, io: Io, client: ControlClient): Promise<number> {
   switch (c.cmd) {
     case 'run': {
@@ -72,9 +99,35 @@ async function runCommand(c: Command, p: Parsed, io: Io, client: ControlClient):
         print(p, io, o, 'Stopped.');
         return EXIT.ok;
       }
+      if (o.kind === 'snap-back') return printSnapBack(p, io, o.result, o);
       const r = o.result;
       print(p, io, o, [r.summary, r.question ? `Bungee asks: ${r.question}` : ''].filter(Boolean).join('\n'));
       return exitForStatus(r.status);
+    }
+    case 'steps': {
+      const t = await client.call<StepsAnswer | null>('timeline');
+      if (!t) {
+        print(p, io, null, 'Bungee has not done anything yet.');
+        return EXIT.ok;
+      }
+      const lines = t.steps.map((s) => {
+        const back = s.back ? `  → ${BACK_OK.has(s.back.result) ? 'put back' : s.back.result}${s.back.reason ? `: ${s.back.reason}` : ''}` : '';
+        return `${String(s.step).padStart(3)}  ${s.label}  [${MARK_WORDS[s.mark] ?? s.mark}]${back}`;
+      });
+      print(p, io, t, [`Last task: ${t.request}`, ...(lines.length ? lines : ['  (it changed nothing)']), t.canSnapBack ? 'bungee snap-back puts it back.' : 'Nothing left to put back.'].join('\n'));
+      return EXIT.ok;
+    }
+    case 'snap-back': {
+      const o = await client.call<Outcome>('snap-back', c.how === 'to' ? { how: 'to', step: c.step } : { how: c.how }, p.timeoutMs ?? 5 * 60_000);
+      if (o.kind === 'refused') {
+        print(p, io, o, o.message);
+        return EXIT.stopped;
+      }
+      if (o.kind !== 'snap-back') {
+        print(p, io, o, 'Unexpected answer from Bungee.');
+        return EXIT.failed;
+      }
+      return printSnapBack(p, io, o.result, o);
     }
     case 'stop':
       await client.call('stop');

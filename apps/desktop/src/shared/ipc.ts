@@ -10,6 +10,29 @@ export interface PermissionView {
 }
 
 /** What the bar shows. Plain words only; the main process turns engine events into these. */
+/** Can be put back, can't be undone, or may not snap back. */
+export type StepMark = 'can' | 'cannot' | 'may-not';
+export type BackResult = 'reversed' | 'already' | 'nothing' | 'cannot' | 'may-not' | 'conflict' | 'left' | 'failed' | 'not-reached';
+
+export interface TimelineRow {
+  step: number;
+  label: string;
+  mark: StepMark;
+  why: string | null;
+  back: { result: BackResult; reason: string | null } | null;
+}
+
+/** The last task, step by step, with a Snap back button. */
+export interface TimelineView {
+  task: string;
+  request: string;
+  rows: TimelineRow[];
+  canSnapBack: boolean;
+  snapping: boolean;
+  /** The last snap back's outcome, shown above the rows. */
+  snapped: { ok: boolean; summary: string } | null;
+}
+
 export interface BarView {
   busy: boolean;
   /** A few words: "Looking at the screen", "Waiting for your answer". */
@@ -27,6 +50,7 @@ export interface BarView {
   shortcutProblem: string | null;
   /** The model in use, in a few words, and whether it stays on this computer. */
   model: { label: string; local: boolean; problem: string | null };
+  timeline: TimelineView | null;
 }
 
 export interface OverlayMark {
@@ -74,6 +98,8 @@ export const BAR = {
   focus: 'bar:focus',
   /** The bar has drawn its first frame after being shown, for the timing budget. */
   painted: 'bar:painted',
+  /** Snap back the last task, its last step, or back to just after a step. */
+  snapBack: 'bar:snap-back',
 } as const;
 
 export const OVERLAY = {

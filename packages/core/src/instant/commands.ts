@@ -21,7 +21,9 @@ export type InstantStep =
   | { kind: 'openFolder'; folder: string }
   | { kind: 'clickByName'; name: string }
   | { kind: 'typeText'; text: string }
-  | { kind: 'control'; what: 'stop' | 'snap-back' | 'undo-step' | 'help' };
+  | { kind: 'control'; what: 'stop' | 'snap-back' | 'undo-step' | 'help' }
+  /** Snap back the last task to just after this step. */
+  | { kind: 'control'; what: 'snap-back-to'; step: number };
 
 export type PlatformKeys = { mac: KeyCombo; other: KeyCombo } | { mac: KeyCombo; win: KeyCombo; linux: KeyCombo };
 
@@ -260,6 +262,16 @@ export const INSTANT_COMMANDS: InstantCommandDef[] = [
     summary: 'Snap back the last task',
     phrases: { en: ['snap back', 'snap [it] back', 'snap back [the] [last] task', 'rewind [the] [last] task', 'put [it|everything] back [the way it was]'] },
     steps: () => [{ kind: 'control', what: 'snap-back' }],
+    changes: false,
+  },
+  {
+    id: 'snap-back-to',
+    summary: 'Snap back to a step of the last task',
+    phrases: { en: ['snap back to step {n}', 'rewind to step {n}', 'go back to step {n}', 'snap back to after step {n}'] },
+    steps: (s) => {
+      const n = s.n ? parseCount(s.n) : null;
+      return n === null ? [] : [{ kind: 'control', what: 'snap-back-to', step: Math.max(0, Math.floor(n)) }];
+    },
     changes: false,
   },
   {

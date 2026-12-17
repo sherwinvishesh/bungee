@@ -46,6 +46,10 @@ describe('settings', () => {
 
 describe('window message checks', () => {
   it('accepts only sensible text', () => {
+    expect(check.snapBack({ how: 'task' })).toEqual({ how: 'task' });
+    expect(check.snapBack({ how: 'step', step: 4 })).toEqual({ how: 'step' });
+    expect(check.snapBack({ how: 'to', step: 3 })).toEqual({ how: 'to', step: 3 });
+    for (const bad of [null, 'task', { how: 'redo' }, { how: 'to' }, { how: 'to', step: -1 }, { how: 'to', step: 2.5 }, { how: 'to', step: '3' }]) expect(check.snapBack(bad)).toBeNull();
     expect(check.text({ text: '  open Calculator ' })).toBe('open Calculator');
     expect(check.text({ text: '   ' })).toBeNull();
     expect(check.text({ text: 'x'.repeat(4001) })).toBeNull();

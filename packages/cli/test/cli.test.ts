@@ -44,6 +44,16 @@ describe('parseArgs', () => {
     expect(() => parseArgs(['--approve'])).toThrow(/Unknown option/);
   });
 
+  it('reads the snap back commands', () => {
+    expect(parseArgs(['snap-back']).command).toEqual({ cmd: 'snap-back', how: 'task', step: null });
+    expect(parseArgs(['snap-back', 'step']).command).toEqual({ cmd: 'snap-back', how: 'step', step: null });
+    expect(parseArgs(['snap-back', 'to', '3']).command).toEqual({ cmd: 'snap-back', how: 'to', step: 3 });
+    expect(parseArgs(['steps']).command).toEqual({ cmd: 'steps' });
+    expect(() => parseArgs(['snap-back', 'to'])).toThrow(UsageError);
+    expect(() => parseArgs(['snap-back', 'to', 'three'])).toThrow(UsageError);
+    expect(() => parseArgs(['snap-back', 'redo'])).toThrow(UsageError);
+  });
+
   it('reads the Playground and mode commands', () => {
     expect(parseArgs(['playground', '--scene', 'form']).command).toEqual({ cmd: 'playground', scene: 'form' });
     expect(parseArgs(['playground', 'close']).command).toEqual({ cmd: 'playground-close' });
@@ -123,6 +133,44 @@ describe('main, against a real control channel', () => {
     const { out, run } = await start({ run: () => ({ kind: 'refused', message: 'No model is set up yet.' }) });
     expect(await run(['run', 'write a poem', '--json'])).toBe(EXIT.stopped);
     expect(JSON.parse(out.join(''))).toEqual({ kind: 'refused', message: 'No model is set up yet.' });
+  });
+
+  it('snaps back and lists each step with a tick or a cross', async () => {
+    const seen: unknown[] = [];
+    const { out, run } = await start({
+      'snap-back': (p) => {
+        seen.push(p);
+        return {
+          kind: 'snap-back',
+          result: {
+            ok: false,
+            summary: 'Snapped back 1 step. Clicked "Send": this can’t be undone.',
+            steps: [
+              { step: 2, described: 'Clicked "Send"', result: 'cannot', reason: 'This can’t be undone.' },
+              { step: 1, described: 'Filled in "Title"', result: 'reversed', reason: 'Put back, and it reads as before.' },
+            ],
+          },
+        };
+      },
+    });
+    expect(await run(['snap-back', 'to', '0'])).toBe(EXIT.needsPerson);
+    expect(seen).toEqual([{ how: 'to', step: 0 }]);
+    expect(out.join('')).toBe('– Clicked "Send": This can’t be undone.\n✓ Filled in "Title": Put back, and it reads as before.\nSnapped back 1 step. Clicked "Send": this can’t be undone.\n');
+  });
+
+  it('shows the last task with a mark on each step', async () => {
+    const { out, run } = await start({
+      timeline: () => ({
+        request: 'Fill the form',
+        canSnapBack: true,
+        steps: [
+          { step: 1, label: 'Filled in "Email"', mark: 'can', why: null, back: null },
+          { step: 2, label: 'Clicked "Send"', mark: 'cannot', why: 'It sends.', back: null },
+        ],
+      }),
+    });
+    expect(await run(['steps'])).toBe(EXIT.ok);
+    expect(out.join('')).toBe('Last task: Fill the form\n  1  Filled in "Email"  [can snap back]\n  2  Clicked "Send"  [can’t be undone]\nbungee snap-back puts it back.\n');
   });
 
   it('says plainly when Bungee is not running', async () => {
