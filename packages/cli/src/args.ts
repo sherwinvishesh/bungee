@@ -2,7 +2,7 @@
 
 export type Command =
   | { cmd: 'run'; task: string; preview: boolean; app: string | null }
-  | { cmd: 'stop' | 'status' | 'permissions' | 'show' | 'hide' | 'quit' | 'help' | 'version' | 'playground-close' }
+  | { cmd: 'stop' | 'status' | 'permissions' | 'show' | 'hide' | 'quit' | 'help' | 'version' | 'playground-close' | 'doctor' }
   | { cmd: 'permissions-open'; pane: 'accessibility' | 'screenRecording' }
   | { cmd: 'look'; app: string | null; elements: boolean }
   | { cmd: 'playground'; scene: string | null }
@@ -44,6 +44,8 @@ Usage:
   bungee snap-back step        Undo only its last step
   bungee snap-back to <n>      Put back the steps after step n
   bungee status                Show what Bungee is doing
+  bungee doctor                Check this computer, permissions and models, and say how
+                               to fix what is missing. Works when Bungee is not running
   bungee look [--app <name>]   Describe what Bungee can see in the front app
   bungee permissions           Show which permissions Bungee has
   bungee permissions open accessibility|screen-recording
@@ -122,7 +124,7 @@ export function parseArgs(argv: string[]): Parsed {
   if (help || verb === undefined || verb === 'help') return { ...base, command: { cmd: 'help' } };
 
   const PANES: Record<string, 'accessibility' | 'screenRecording'> = { accessibility: 'accessibility', 'screen-recording': 'screenRecording' };
-  const noArgs = (cmd: 'stop' | 'status' | 'permissions' | 'show' | 'hide' | 'quit'): Parsed => {
+  const noArgs = (cmd: 'stop' | 'status' | 'permissions' | 'show' | 'hide' | 'quit' | 'doctor'): Parsed => {
     if (rest.length) throw new UsageError(`bungee ${verb} takes no words after it.`);
     return { ...base, command: { cmd } };
   };
@@ -143,6 +145,7 @@ export function parseArgs(argv: string[]): Parsed {
     }
     case 'stop':
     case 'status':
+    case 'doctor':
     case 'show':
     case 'hide':
     case 'quit':

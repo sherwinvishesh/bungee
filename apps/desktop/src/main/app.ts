@@ -845,6 +845,7 @@ const handlers: Record<string, ControlHandler> = {
     mode: settings.get().mode,
     level: settings.get().level,
     model: modelStatus,
+    secureStorage: secretStoreLikely(),
     networkGuard: await engineNetworkGuard(),
   }),
   run: async (p, ctx) => {

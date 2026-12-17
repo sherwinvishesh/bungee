@@ -1,0 +1,182 @@
+// `bungee doctor` and the Settings diagnostics page: what is missing, and how to fix it.
+// The checks are pure over a set of probes, so the command line, the app and the tests
+// share them. Nothing here reaches past this computer: the only network call a probe
+// may make is to a model server on the loopback address.
+
+export type CheckState = 'ok' | 'warn' | 'bad' | 'skip';
+
+export interface DoctorCheck {
+  id: string;
+  title: string;
+  state: CheckState;
+  detail: string;
+  /** What to do about it, as an exact command or click. */
+  fix?: string;
+}
+
+/** What a running Bungee reports about itself over the control channel. */
+export interface AppReport {
+  name: string;
+  version: string;
+  helper: { version?: string } | null;
+  problem: string | null;
+  permissions: { accessibility?: string; screenRecording?: string } | null;
+  model: { label: string; where: string; endpoint: string; problem: string | null } | null;
+  shortcut: { keys: string; problem: string | null } | null;
+  secureStorage: boolean | null;
+  networkGuard: { blocked?: number } | null;
+}
+
+export interface LocalServer {
+  version: string;
+  models: string[];
+  /** The models the server itself says can take pictures. */
+  seeing: string[];
+}
+
+export interface DoctorProbes {
+  os: 'mac' | 'win' | 'linux';
+  osVersion: string;
+  arch: string;
+  dataDir: string;
+  /** The data folder's permission bits, or null if it does not exist yet. */
+  dataDirMode(): number | null;
+  /** Whether a control token exists, which means Bungee has run here before. */
+  hasToken(): boolean;
+  freeBytes(): number | null;
+  /** The running app, null when it is not running, or 'refused' when it would not let us in. */
+  app(): Promise<AppReport | null | 'refused'>;
+  /** A model server on this computer (Ollama), or null if none answers on loopback. */
+  localServer(): Promise<LocalServer | null>;
+  /** The model the person chose, from settings, for when the app is not running. */
+  defaultLocalModel: string;
+}
+
+/** The local model Bungee suggests first; the desktop app's default (a test keeps them equal). */
+export const DEFAULT_LOCAL_MODEL = 'qwen3-vl:2b-instruct';
+
+const GB = 1024 ** 3;
+const gb = (n: number) => `${(n / GB).toFixed(n < 10 * GB ? 1 : 0)} GB`;
+
+export async function doctor(p: DoctorProbes): Promise<DoctorCheck[]> {
+  const out: DoctorCheck[] = [];
+  const add = (c: DoctorCheck) => out.push(c);
+  const sys = p.os === 'mac' ? 'macOS' : p.os === 'win' ? 'Windows' : 'Linux';
+
+  add(
+    p.os === 'mac'
+      ? { id: 'system', title: 'System', state: 'ok', detail: `${sys} ${p.osVersion} (${p.arch})` }
+      : { id: 'system', title: 'System', state: 'warn', detail: `${sys} ${p.osVersion} (${p.arch}). Bungee’s desktop driver for ${sys} is not built yet, so it cannot see or act here.` },
+  );
+
+  const mode = p.dataDirMode();
+  if (mode === null) add({ id: 'data-folder', title: 'Data folder', state: 'ok', detail: `Not made yet. Bungee makes it, private to you, when it first starts (${p.dataDir}).` });
+  else if (p.os !== 'win' && (mode & 0o077) !== 0)
+    add({ id: 'data-folder', title: 'Data folder', state: 'bad', detail: `Other users can read ${p.dataDir} (mode ${(mode & 0o777).toString(8)}).`, fix: `chmod 700 "${p.dataDir}"` });
+  else add({ id: 'data-folder', title: 'Data folder', state: 'ok', detail: `Private to you (${p.dataDir})` });
+
+  const free = p.freeBytes();
+  if (free === null) add({ id: 'disk', title: 'Disk space', state: 'skip', detail: 'Could not read the free space.' });
+  else if (free < 0.5 * GB) add({ id: 'disk', title: 'Disk space', state: 'bad', detail: `${gb(free)} free. Snap back needs room to keep copies of files Bungee replaces.`, fix: 'Free some space, or lower Settings › Files › Snap back storage.' });
+  else if (free < 3 * GB) add({ id: 'disk', title: 'Disk space', state: 'warn', detail: `${gb(free)} free. A local model needs about 2 to 4 GB.` });
+  else add({ id: 'disk', title: 'Disk space', state: 'ok', detail: `${gb(free)} free` });
+
+  const app = await p.app().catch(() => null);
+  if (app === 'refused') {
+    add({ id: 'app', title: 'Bungee', state: 'bad', detail: 'Bungee is running but refused the connection: its token changed.', fix: 'Quit Bungee and open it again.' });
+  } else if (!app) {
+    add({ id: 'app', title: 'Bungee', state: 'warn', detail: p.hasToken() ? 'Not running.' : 'Not running, and it has not run on this computer yet.', fix: 'Open Bungee, then run bungee doctor again to check permissions and the model.' });
+  } else {
+    add({ id: 'app', title: 'Bungee', state: 'ok', detail: `${app.name} ${app.version} is running` });
+    add(
+      app.helper
+        ? { id: 'helper', title: 'Desktop helper', state: 'ok', detail: `Running${app.helper.version ? ` (${app.helper.version})` : ''}` }
+        : { id: 'helper', title: 'Desktop helper', state: 'bad', detail: `Not running${app.problem ? `: ${app.problem}` : ''}.`, fix: 'Quit Bungee and open it again. If it keeps happening, reinstall it.' },
+    );
+    const ax = app.permissions?.accessibility;
+    const sr = app.permissions?.screenRecording;
+    if (p.os === 'mac') {
+      add(
+        ax === 'granted'
+          ? { id: 'accessibility', title: 'Accessibility', state: 'ok', detail: 'On: Bungee can read controls and act.' }
+          : { id: 'accessibility', title: 'Accessibility', state: 'bad', detail: 'Off: Bungee can neither read the screen’s controls nor act.', fix: 'bungee permissions open accessibility, then turn on Bungee in the pane that opens.' },
+      );
+      add(
+        sr === 'granted'
+          ? { id: 'screen-recording', title: 'Screen Recording', state: 'ok', detail: 'On: a picture can go to a model that can see, when the control list is too thin.' }
+          : { id: 'screen-recording', title: 'Screen Recording', state: 'warn', detail: 'Off: Bungee works from the list of controls only, which is enough for most apps.', fix: 'bungee permissions open screen-recording' },
+      );
+    }
+    const m = app.model;
+    if (!m) add({ id: 'model', title: 'Model', state: 'warn', detail: 'The engine has not reported its model yet.' });
+    else if (m.problem) add({ id: 'model', title: 'Model', state: 'bad', detail: `${m.label}: ${m.problem}`, fix: 'Open Settings › Model, or run bungee model to see the choice.' });
+    else add({ id: 'model', title: 'Model', state: 'ok', detail: `${m.label}, ${m.where === 'this-computer' ? 'on this computer' : `sends to ${m.endpoint}`}` });
+    if (app.secureStorage === false)
+      add({ id: 'keys', title: 'Key storage', state: 'warn', detail: 'No system keychain is available, so a key can only be kept until Bungee quits.', fix: p.os === 'linux' ? 'Install and unlock a keyring (GNOME Keyring or KWallet), then restart Bungee.' : undefined });
+    if (app.shortcut?.problem) add({ id: 'shortcut', title: 'Shortcut', state: 'warn', detail: app.shortcut.problem, fix: 'Pick another shortcut in Settings › Behaviour.' });
+  }
+
+  const local = await p.localServer().catch(() => null);
+  if (!local) {
+    add({
+      id: 'local-model',
+      title: 'Local model',
+      state: 'warn',
+      detail: 'No model server answered on this computer (Ollama, 127.0.0.1:11434). Cloud models still work with a key.',
+      fix: `Install Ollama from ollama.com, then: ollama pull ${p.defaultLocalModel}`,
+    });
+  } else {
+    const seeing = local.seeing;
+    if (!local.models.length) add({ id: 'local-model', title: 'Local model', state: 'warn', detail: `Ollama ${local.version} is running, with no models.`, fix: `ollama pull ${p.defaultLocalModel}` });
+    else
+      add({
+        id: 'local-model',
+        title: 'Local model',
+        state: 'ok',
+        detail: `Ollama ${local.version}, ${local.models.length} model${local.models.length === 1 ? '' : 's'}${seeing.length ? `; can see pictures: ${seeing.slice(0, 4).join(', ')}` : '; none can see pictures, so screenshots stay here'}`,
+      });
+  }
+
+  add({ id: 'speech', title: 'Push-to-talk', state: 'skip', detail: 'Not in this version. Typing always works.' });
+  return out;
+}
+
+const SIGN: Record<CheckState, string> = { ok: '✓', warn: '!', bad: '✗', skip: '–' };
+
+export function doctorText(checks: DoctorCheck[]): string {
+  const lines: string[] = [];
+  for (const c of checks) {
+    lines.push(`${SIGN[c.state]} ${c.title}: ${c.detail}`);
+    if (c.fix && c.state !== 'ok') lines.push(`    Fix: ${c.fix}`);
+  }
+  const bad = checks.filter((c) => c.state === 'bad').length;
+  const warn = checks.filter((c) => c.state === 'warn').length;
+  lines.push('', bad ? `${bad} problem${bad === 1 ? '' : 's'} to fix${warn ? `, ${warn} to look at` : ''}.` : warn ? `Nothing broken; ${warn} thing${warn === 1 ? '' : 's'} to look at.` : 'Everything looks right.');
+  return lines.join('\n');
+}
+
+/** Asks a model server on this computer what it has. Only ever the loopback address. */
+export async function probeOllama(fetchImpl: typeof fetch = fetch, timeoutMs = 1500): Promise<LocalServer | null> {
+  const base = 'http://127.0.0.1:11434';
+  const get = async (path: string, body?: unknown): Promise<unknown> => {
+    const r = await fetchImpl(`${base}${path}`, {
+      signal: AbortSignal.timeout(timeoutMs),
+      ...(body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
+    });
+    if (!r.ok) throw new Error(String(r.status));
+    return r.json();
+  };
+  try {
+    const v = (await get('/api/version')) as { version?: unknown };
+    const t = (await get('/api/tags')) as { models?: { name?: unknown }[] };
+    const models = (t.models ?? []).map((m) => m.name).filter((n): n is string => typeof n === 'string');
+    const seeing: string[] = [];
+    for (const m of models.slice(0, 30)) {
+      const d = (await get('/api/show', { model: m }).catch(() => null)) as { capabilities?: unknown } | null;
+      if (Array.isArray(d?.capabilities) && d.capabilities.includes('vision')) seeing.push(m);
+    }
+    return { version: typeof v.version === 'string' ? v.version : '?', models, seeing };
+  } catch {
+    return null;
+  }
+}

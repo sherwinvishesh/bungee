@@ -6,6 +6,8 @@ import { pageUrl, resolvePagePath } from '../src/main/page-path';
 import { cleanAppName, DEFAULTS, folderProblem, parseSettings, prettyShortcut, SettingsStore } from '../src/main/settings';
 import * as check from '../src/main/validate';
 import { checkLog, GRID_NAMES, SCENES } from '../src/shared/playground';
+import { kindInfo } from '../src/shared/models';
+import { DEFAULT_LOCAL_MODEL } from '@bungee/core';
 
 describe('settings', () => {
   let dir = '';
@@ -170,5 +172,11 @@ describe('bungee://app pages', () => {
       expect(resolvePagePath(url, root), url).toBeNull();
     }
     expect(() => pageUrl('../main')).toThrow();
+  });
+});
+
+describe('doctor and the app agree', () => {
+  it('suggest the same local model', () => {
+    expect(kindInfo('ollama').defaultModel).toBe(DEFAULT_LOCAL_MODEL);
   });
 });

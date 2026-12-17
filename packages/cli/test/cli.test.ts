@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ControlServer, controlEndpoint, ensurePrivateDir, tokenPath, writeToken, type ControlHandler } from '@bungee/core';
+import { ControlServer, controlEndpoint, ensurePrivateDir, tokenPath, writeToken, type ControlHandler, type DoctorProbes } from '@bungee/core';
 import { EXIT, exitForStatus, main, parseArgs, UsageError } from '../src/index';
 
 describe('parseArgs', () => {
@@ -215,6 +215,31 @@ describe('main, against a real control channel', () => {
     expect(await run(['key', 'anthropic', 'remove'])).toBe(EXIT.ok);
     expect(seen).toEqual([{ kind: 'anthropic', remove: true }]);
     expect(out.join('')).toBe('Key removed.\n');
+  });
+
+  it('runs doctor without the app, with --json for scripts, and fails on a real problem', async () => {
+    const out: string[] = [];
+    const probes = (mode: number): DoctorProbes => ({
+      os: 'mac',
+      osVersion: '26.3',
+      arch: 'arm64',
+      dataDir: '/x/Bungee',
+      dataDirMode: () => mode,
+      hasToken: () => false,
+      freeBytes: () => 50 * 1024 ** 3,
+      app: () => Promise.resolve(null),
+      localServer: () => Promise.resolve(null),
+      defaultLocalModel: 'm',
+    });
+    const io = (mode: number) => ({ out: (s: string) => out.push(s), err: () => undefined, env: { BUNGEE_HOME: '/nonexistent/bungee' }, version: '1.2.3', probes: probes(mode) });
+    expect(await main(['doctor'], io(0o40700))).toBe(EXIT.ok);
+    expect(out.join('')).toMatch(/^bungee 1\.2\.3\n[\s\S]*! Bungee: Not running[\s\S]*Nothing broken; 2 things to look at\.\n$/);
+    out.length = 0;
+    expect(await main(['doctor', '--json'], io(0o40777))).toBe(EXIT.failed);
+    const j = JSON.parse(out.join('')) as { version: string; checks: { id: string; state: string; fix?: string }[] };
+    expect(j.version).toBe('1.2.3');
+    expect(j.checks.find((c) => c.id === 'data-folder')).toMatchObject({ state: 'bad', fix: 'chmod 700 "/x/Bungee"' });
+    expect(() => parseArgs(['doctor', 'now'])).toThrow(UsageError);
   });
 
   it('prints help and the version without connecting', async () => {

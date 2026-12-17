@@ -23,3 +23,4 @@ export * from './control/channel';
 export * from './files/vault';
 export * from './files/bin';
 export * from './files/tools';
+export * from './doctor/doctor';

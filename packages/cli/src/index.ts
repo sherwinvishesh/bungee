@@ -2,8 +2,9 @@
 // channel (a user-only socket with a token) and never approves anything.
 
 import { existsSync } from 'node:fs';
-import { appDataDir, ControlClient, ControlError, controlEndpoint, readToken, tokenPath, type AppName } from '@bungee/core';
+import { appDataDir, ControlClient, ControlError, controlEndpoint, doctor, doctorText, readToken, tokenPath, type AppName, type DoctorProbes } from '@bungee/core';
 import { EXIT, exitForStatus, HELP, parseArgs, UsageError, type Command, type Parsed } from './args';
+import { nodeProbes } from './doctor';
 
 export * from './args';
 
@@ -14,6 +15,8 @@ export interface Io {
   version: string;
   /** Reads a secret from the keyboard without showing it, or from a pipe. */
   readSecret?(prompt: string): Promise<string>;
+  /** Stand-ins for the doctor's look at this computer, for tests. */
+  probes?: DoctorProbes;
 }
 
 type Outcome =
@@ -228,6 +231,11 @@ export async function main(argv: string[], io: Io): Promise<number> {
   if (p.command.cmd === 'version') {
     io.out(`${io.version}\n`);
     return EXIT.ok;
+  }
+  if (p.command.cmd === 'doctor') {
+    const checks = await doctor(io.probes ?? nodeProbes({ dev: p.dev, env: io.env, ...(p.timeoutMs ? { timeoutMs: p.timeoutMs } : {}) }));
+    print(p, io, { version: io.version, checks }, `bungee ${io.version}\n${doctorText(checks)}`);
+    return checks.some((c) => c.state === 'bad') ? EXIT.failed : EXIT.ok;
   }
   let client: ControlClient;
   try {
