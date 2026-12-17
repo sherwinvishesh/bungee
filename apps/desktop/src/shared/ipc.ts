@@ -130,6 +130,8 @@ export const SETTINGS = {
   /** Adds an app to, or removes one from, the person's excluded list. */
   setExcluded: 'settings:set-excluded',
   setCostCap: 'settings:set-cost-cap',
+  /** Runs the same checks as `bungee doctor`. */
+  diagnostics: 'settings:diagnostics',
   /** Main to window: the settings changed somewhere else. */
   changed: 'settings:changed',
 } as const;

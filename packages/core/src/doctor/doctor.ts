@@ -58,6 +58,21 @@ export const DEFAULT_LOCAL_MODEL = 'qwen3-vl:2b-instruct';
 const GB = 1024 ** 3;
 const gb = (n: number) => `${(n / GB).toFixed(n < 10 * GB ? 1 : 0)} GB`;
 
+/** Shapes the app's `status` answer into what the checks read. */
+export function appReport(s: Record<string, unknown>, permissions: AppReport['permissions']): AppReport {
+  return {
+    name: String(s.app ?? 'Bungee'),
+    version: String(s.version ?? '?'),
+    helper: (s.helper as AppReport['helper']) ?? null,
+    problem: typeof s.problem === 'string' ? s.problem : null,
+    permissions,
+    model: (s.model as AppReport['model']) ?? null,
+    shortcut: (s.shortcut as AppReport['shortcut']) ?? null,
+    secureStorage: typeof s.secureStorage === 'boolean' ? s.secureStorage : null,
+    networkGuard: (s.networkGuard as AppReport['networkGuard']) ?? null,
+  };
+}
+
 export async function doctor(p: DoctorProbes): Promise<DoctorCheck[]> {
   const out: DoctorCheck[] = [];
   const add = (c: DoctorCheck) => out.push(c);

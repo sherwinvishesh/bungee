@@ -3,7 +3,7 @@
 
 import { contextBridge, ipcRenderer } from 'electron';
 import { SETTINGS } from '../shared/ipc';
-import type { ExcludedAnswer, FolderAnswer, ModelChoice, ProbeView, SettingsView } from '../shared/models';
+import type { DiagnosticsView, ExcludedAnswer, FolderAnswer, ModelChoice, ProbeView, SettingsView } from '../shared/models';
 
 contextBridge.exposeInMainWorld('bungee', {
   get: (): Promise<SettingsView> => ipcRenderer.invoke(SETTINGS.get),
@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('bungee', {
   excludeApp: (name: string): Promise<ExcludedAnswer> => ipcRenderer.invoke(SETTINGS.setExcluded, { add: String(name ?? '') }),
   includeApp: (name: string): Promise<ExcludedAnswer> => ipcRenderer.invoke(SETTINGS.setExcluded, { remove: String(name ?? '') }),
   setCostCap: (usd: number): Promise<SettingsView> => ipcRenderer.invoke(SETTINGS.setCostCap, { usd: Number(usd) }),
+  diagnostics: (): Promise<DiagnosticsView> => ipcRenderer.invoke(SETTINGS.diagnostics),
   onChanged: (cb: (v: SettingsView) => void) => {
     ipcRenderer.on(SETTINGS.changed, (_e, v: SettingsView) => cb(v));
   },

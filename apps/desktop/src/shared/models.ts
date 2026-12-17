@@ -1,6 +1,8 @@
 // The model choice, as the settings file stores it and the Settings window shows
 // it. Plain data only, so the window can use it without loading any provider code.
 
+import type { DoctorCheck } from '@bungee/core';
+
 export type ModelKind = 'ollama' | 'openai' | 'openai-compatible' | 'anthropic' | 'gemini';
 
 export interface ModelChoice {
@@ -181,6 +183,12 @@ export interface SettingsView {
   excludedApps: string[];
   alwaysExcluded: string[];
   maxCostUsd: number;
+}
+
+/** The diagnostics page: the same checks as `bungee doctor`. */
+export interface DiagnosticsView {
+  version: string;
+  checks: DoctorCheck[];
 }
 
 export interface ExcludedAnswer {

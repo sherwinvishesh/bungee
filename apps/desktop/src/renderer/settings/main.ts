@@ -1,7 +1,7 @@
 // Settings: choose the model, keep its key, see what leaves this computer, and set how Bungee acts.
 // A key typed here goes to the main process once and is never shown again, only its state.
 
-import { kindInfo, type ExcludedAnswer, type FolderAnswer, type KindInfo, type ModelChoice, type ModelKind, type ProbeView, type SettingsView } from '../../shared/models';
+import { kindInfo, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type KindInfo, type ModelChoice, type ModelKind, type ProbeView, type SettingsView } from '../../shared/models';
 
 interface Bridge {
   get(): Promise<SettingsView>;
@@ -19,6 +19,7 @@ interface Bridge {
   excludeApp(name: string): Promise<ExcludedAnswer>;
   includeApp(name: string): Promise<ExcludedAnswer>;
   setCostCap(usd: number): Promise<SettingsView>;
+  diagnostics(): Promise<DiagnosticsView>;
   onChanged(cb: (v: SettingsView) => void): void;
 }
 
@@ -411,6 +412,57 @@ function permChip(id: string, state: string | undefined): void {
 $('open-ax').addEventListener('click', () => bungee.openPermission('accessibility'));
 $('open-sr').addEventListener('click', () => bungee.openPermission('screenRecording'));
 $('playground').addEventListener('click', () => bungee.openPlayground());
+
+// ---------------------------------------------------------------------------
+// Diagnostics: the same checks as `bungee doctor`, each with its fix.
+
+const SIGN: Record<string, string> = { ok: '✓', warn: '!', bad: '✗', skip: '–' };
+const STATE_WORD: Record<string, string> = { ok: 'Fine', warn: 'Look at this', bad: 'Problem', skip: 'Not checked' };
+const runChecks = $<HTMLButtonElement>('run-checks');
+const checksSummary = $('checks-summary');
+const checksEl = $('checks');
+
+function renderChecks(d: DiagnosticsView): void {
+  checksEl.replaceChildren(
+    ...d.checks.map((c) => {
+      const li = el('li', `check ${c.state}`);
+      const sign = el('span', 'sign', SIGN[c.state] ?? '?');
+      sign.setAttribute('aria-hidden', 'true');
+      const body = el('div', 'check-body');
+      const head = el('p', 'check-head');
+      head.append(el('strong', undefined, c.title), el('span', 'sr-only', ` (${STATE_WORD[c.state] ?? c.state})`));
+      body.append(head, el('p', 'help', c.detail));
+      if (c.fix) {
+        const fix = el('p', 'fix');
+        fix.append(el('span', 'tag', 'Fix'), el('code', undefined, c.fix));
+        body.append(fix);
+      }
+      li.append(sign, body);
+      return li;
+    }),
+  );
+  const bad = d.checks.filter((c) => c.state === 'bad').length;
+  const warn = d.checks.filter((c) => c.state === 'warn').length;
+  checksSummary.className = `msg ${bad ? 'bad' : warn ? 'warn' : ''}`;
+  checksSummary.textContent =
+    bad || warn
+      ? [bad ? `${bad} problem${bad === 1 ? '' : 's'} to fix` : '', warn ? `${warn} to look at` : ''].filter(Boolean).join(', ') + '.'
+      : 'Everything looks right.';
+}
+
+runChecks.addEventListener('click', async () => {
+  runChecks.disabled = true;
+  checksSummary.className = 'msg';
+  checksSummary.textContent = 'Checking…';
+  try {
+    renderChecks(await bungee.diagnostics());
+  } catch {
+    checksSummary.className = 'msg bad';
+    checksSummary.textContent = 'The checks could not run. Try bungee doctor in a terminal.';
+  } finally {
+    runChecks.disabled = false;
+  }
+});
 
 // ---------------------------------------------------------------------------
 // Files: the folders the file tools may touch, and how much snap back keeps.

@@ -7,12 +7,21 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { app, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerSaveBlocker, safeStorage, Tray, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import {
+  appReport,
   controlEndpoint,
   ControlServer,
   DEFAULT_EXCLUDED_APPS,
+  DEFAULT_LOCAL_MODEL,
+  doctor,
   ensurePrivateDir,
+  folderMode,
+  freeBytesAt,
+  osKind,
+  probeOllama,
+  systemVersion,
   tokenPath,
   writeToken,
+  type AppReport,
   type ApprovalRequest,
   type ControlHandler,
   type TargetPicture,
@@ -23,7 +32,7 @@ import {
 import type { PermissionState, PermissionStatus } from '@bungee/driver';
 import type { EngineConfig, EngineModel, FilesConfig, SnapBackHow, SubmitOptions, SubmitOutcome } from '../shared/engine-protocol';
 import { APPROVE, BAR, SETTINGS, type ApprovalView, type BarView, type PermissionView, type TimelineRow, type TimelineView } from '../shared/ipc';
-import { KINDS, cleanUrl, kindInfo, type ExcludedAnswer, type FolderAnswer, type KeyStatus, type ModelKind, type ModelStatus, type ProbeView, type SettingsView } from '../shared/models';
+import { KINDS, cleanUrl, kindInfo, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type KeyStatus, type ModelKind, type ModelStatus, type ProbeView, type SettingsView } from '../shared/models';
 import { KeyStore, NoSecretStore } from './keys';
 import { EngineHost } from './engine-host';
 import { appName, asset, dataDir, helperPath, playgroundDataDir } from './paths';
@@ -718,6 +727,7 @@ function registerSettingsIpc(): void {
     if (typeof usd === 'number' && Number.isFinite(usd)) settings.update({ maxCostUsd: Math.min(COST_CAP_RANGE.max, Math.max(COST_CAP_RANGE.min, usd)) });
     return settingsView();
   });
+  ipcMain.handle(SETTINGS.diagnostics, (e) => (own(e) ? diagnostics() : refuse()));
   ipcMain.handle(SETTINGS.setStorage, async (e, raw: unknown) => {
     const o = (raw ?? {}) as { days?: unknown; gb?: unknown };
     if (!own(e)) return refuse();
@@ -827,27 +837,50 @@ async function engineNetworkGuard(): Promise<{ refused: string[] } | null> {
   return s?.networkGuard ?? null;
 }
 
+/** What `bungee status` shows, and what the diagnostics page reads. */
+async function statusReport(): Promise<Record<string, unknown>> {
+  return {
+  app: appName,
+  version: app.getVersion(),
+  pid: process.pid,
+  engine: engine.pid,
+  busy: view.busy,
+  state: view.status,
+  helper: engine.ready?.helper ?? null,
+  problem: engine.ready?.problem ?? null,
+  bar: { visible: bar.visible, lastShowMs: lastBarMs },
+  startupMs,
+  startup,
+  shortcut: { keys: view.shortcut, problem: view.shortcutProblem },
+  playground: playground?.pid ?? null,
+  mode: settings.get().mode,
+  level: settings.get().level,
+  model: modelStatus,
+  secureStorage: secretStoreLikely(),
+  networkGuard: await engineNetworkGuard(),
+  };
+}
+
+/** The same checks as `bungee doctor`, read from inside the app. */
+async function diagnostics(): Promise<DiagnosticsView> {
+  const dir = dataDir();
+  const checks = await doctor({
+    os: osKind(),
+    osVersion: systemVersion(),
+    arch: process.arch,
+    dataDir: dir,
+    defaultLocalModel: DEFAULT_LOCAL_MODEL,
+    dataDirMode: () => folderMode(dir),
+    hasToken: () => true,
+    freeBytes: () => freeBytesAt(dir),
+    app: async () => appReport(await statusReport(), await engine.call<AppReport['permissions']>('permissions', {}, 5000).catch(() => null)),
+    localServer: () => probeOllama(),
+  });
+  return { version: app.getVersion(), checks };
+}
+
 const handlers: Record<string, ControlHandler> = {
-  status: async () => ({
-    app: appName,
-    version: app.getVersion(),
-    pid: process.pid,
-    engine: engine.pid,
-    busy: view.busy,
-    state: view.status,
-    helper: engine.ready?.helper ?? null,
-    problem: engine.ready?.problem ?? null,
-    bar: { visible: bar.visible, lastShowMs: lastBarMs },
-    startupMs,
-    startup,
-    shortcut: { keys: view.shortcut, problem: view.shortcutProblem },
-    playground: playground?.pid ?? null,
-    mode: settings.get().mode,
-    level: settings.get().level,
-    model: modelStatus,
-    secureStorage: secretStoreLikely(),
-    networkGuard: await engineNetworkGuard(),
-  }),
+  status: () => statusReport(),
   run: async (p, ctx) => {
     const t = check.text(p);
     if (!t) throw new Error('Say what Bungee should do.');

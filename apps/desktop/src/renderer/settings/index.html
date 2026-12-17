@@ -21,7 +21,8 @@
     <a href="#behaviour" class="rail-link" data-for="behaviour"><span class="idx">03</span>Behaviour</a>
     <a href="#files" class="rail-link" data-for="files"><span class="idx">04</span>Files</a>
     <a href="#access" class="rail-link" data-for="access"><span class="idx">05</span>Permissions</a>
-    <a href="#about" class="rail-link" data-for="about"><span class="idx">06</span>About</a>
+    <a href="#diagnostics" class="rail-link" data-for="diagnostics"><span class="idx">06</span>Diagnostics</a>
+    <a href="#about" class="rail-link" data-for="about"><span class="idx">07</span>About</a>
   </nav>
 
   <main id="main" class="main">
@@ -149,8 +150,15 @@
       </div>
     </section>
 
+    <section id="diagnostics" class="sec" aria-labelledby="h-diagnostics">
+      <h2 id="h-diagnostics" class="sec-title"><span class="tag">06</span>Diagnostics</h2>
+      <p class="lead">The same checks as <code>bungee doctor</code> in a terminal. Nothing leaves this computer while they run.</p>
+      <div class="row-actions"><button id="run-checks" class="btn primary" type="button">Run checks</button><span id="checks-summary" class="msg" role="status" aria-live="polite"></span></div>
+      <ul id="checks" class="checks" aria-label="Check results"></ul>
+    </section>
+
     <section id="about" class="sec" aria-labelledby="h-about">
-      <h2 id="h-about" class="sec-title"><span class="tag">06</span>About</h2>
+      <h2 id="h-about" class="sec-title"><span class="tag">07</span>About</h2>
       <div class="kv">
         <span class="tag">Version</span><span id="version" class="mono"></span>
         <span class="tag">Data folder</span><span id="data-dir" class="mono path"></span>

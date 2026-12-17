@@ -24,3 +24,4 @@ export * from './files/vault';
 export * from './files/bin';
 export * from './files/tools';
 export * from './doctor/doctor';
+export * from './doctor/system';
