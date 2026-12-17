@@ -37,6 +37,29 @@ func isOwnAt(_ p: CGPoint) -> Bool {
     return ownPids.contains(pid)
 }
 
+/// The app whose window is on top at a point: by accessibility, then by the window list.
+func ownerAt(_ p: CGPoint) -> pid_t? {
+    var hit: AXUIElement?
+    if AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &hit) == .success,
+       let el = hit, let pid = axPid(el) { return pid }
+    guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
+    for w in list {
+        guard (w[kCGWindowLayer as String] as? NSNumber)?.intValue ?? -1 >= 0,
+              ((w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1) > 0,
+              let b = w[kCGWindowBounds as String] as? NSDictionary,
+              let r = CGRect(dictionaryRepresentation: b), r.contains(p) else { continue }
+        return (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value
+    }
+    return nil
+}
+
+/// A click at a point is for one app. Nothing is sent if another app's window is on top there.
+func pointBelongs(_ p: CGPoint, to pid: pid_t?) -> Receipt? {
+    guard let pid else { return nil }
+    guard let owner = ownerAt(p) else { return .bad("target-changed", "Bungee could not tell which app is at that point.") }
+    return owner == pid ? nil : .bad("target-changed", "Another app's window is over that point.")
+}
+
 func perform(_ el: AXUIElement, _ action: String) -> AXError { AXUIElementPerformAction(el, action as CFString) }
 
 /// Brings an app to the front: through accessibility first, then by asking the workspace.
@@ -94,7 +117,8 @@ func withTarget(_ a: Params, _ body: (AXUIElement, pid_t, String) -> Receipt) ->
 
 /// The app an action without a target is meant for: the one Bungee looked at last.
 func implicitPid(_ appId: String?) -> pid_t? {
-    if let id = appId, let app = runningApp(id) { return app.processIdentifier }
+    // A named app that is gone gets nothing: the keys are not sent to some other app instead.
+    if let id = appId { return runningApp(id)?.processIdentifier }
     if let pid = snapshots.lastPid, pid > 0 { return pid }
     return frontApp()?.processIdentifier
 }
@@ -131,6 +155,13 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
         guard let pt = a.obj("point"), let x = pt.num("x"), let y = pt.num("y") else { return .bad("not-supported", "A click needs a target or a point.") }
         let point = CGPoint(x: x, y: y)
         if isOwnAt(point) { return .bad("own-window", "A Bungee window is at that point.") }
+        var wantPid: pid_t? = nil
+        if let id = a.str("appId") {
+            guard let app = runningApp(id) else { return .bad("target-gone", "That app is not running any more.") }
+            wantPid = app.processIdentifier
+        }
+        if drive, let pid = wantPid { _ = activate(pid: pid) }
+        if let refused = pointBelongs(point, to: wantPid) { return refused }
         if !drive {
             var hit: AXUIElement?
             if count == 1, !right,

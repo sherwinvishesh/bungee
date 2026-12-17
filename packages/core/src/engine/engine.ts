@@ -680,7 +680,7 @@ export class Engine {
       return { kind: 'stale' };
     }
 
-    const driverAction = await this.toDriverAction(a, res, el);
+    const driverAction = await this.toDriverAction(a, res, el, app && !app.isOwn ? app.appId : null);
     let receipt: ActionReceipt;
     if ('problem' in driverAction) {
       receipt = { ok: false, delivered: 'none', reason: 'target-gone', detail: driverAction.problem, elapsedMs: 0 };
@@ -770,7 +770,8 @@ export class Engine {
     }
   }
 
-  private async toDriverAction(a: ModelAction, res: Extract<ReturnType<typeof resolveTarget>, { ok: true }>, el: SnapshotElement | null): Promise<DriverAction | { problem: string }> {
+  /** `appId` is the app the step was decided for. Clicks at a point and key presses carry it, so they cannot land in another app. */
+  private async toDriverAction(a: ModelAction, res: Extract<ReturnType<typeof resolveTarget>, { ok: true }>, el: SnapshotElement | null, appId: string | null): Promise<DriverAction | { problem: string }> {
     const t = res.target;
     switch (a.do) {
       case 'click': {
@@ -781,6 +782,7 @@ export class Engine {
           kind: 'click',
           ...(t ? { target: t } : {}),
           ...(res.point ? { point: res.point } : {}),
+          ...(res.point && !t && appId ? { appId } : {}),
           ...(right ? { button: 'right' as const } : {}),
           ...(double ? { count: 2 as const } : {}),
         };
@@ -794,7 +796,7 @@ export class Engine {
       case 'select':
         return t ? { kind: 'select', target: t, option: a.option } : { problem: 'no list to choose from' };
       case 'key':
-        return { kind: 'key', combo: a.keys };
+        return { kind: 'key', combo: a.keys, ...(appId ? { appId } : {}) };
       case 'scroll':
         return { kind: 'scroll', ...(t ? { target: t } : {}), direction: a.direction, amount: a.amount ?? 5 };
       case 'open':

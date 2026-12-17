@@ -230,7 +230,8 @@ export interface Target {
 
 export type DriverAction =
   | { kind: 'press'; target: Target }
-  | { kind: 'click'; target?: Target; point?: Point; button?: 'left' | 'right'; count?: 1 | 2 }
+  /** A click at a point names the app it is for: the driver refuses it if another app's window is on top there. */
+  | { kind: 'click'; target?: Target; point?: Point; appId?: string; button?: 'left' | 'right'; count?: 1 | 2 }
   | { kind: 'setValue'; target: Target; value: string }
   | { kind: 'type'; target?: Target; text: string }
   | { kind: 'key'; combo: string; appId?: string }

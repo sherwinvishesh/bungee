@@ -43,6 +43,9 @@ A model can be wrong, confused, hijacked, or simply produce malformed replies.
 - Replies are parsed strictly (`packages/core/src/actions/schema.ts`). Anything unclear is refused, not guessed.
 - Every action goes through the gate. A target that is not on the current screen, or has changed since it was read, is not acted on.
 - **A yes is for what you saw.** Bungee looks at the screen when it asks and again after you answer. If the target, the fields or selections in the window, or the dialog's wording changed in between, or another app came to the front, the action is cancelled and you are told why (`packages/core/src/engine/recheck.ts`).
+- If Bungee cannot tell which app is in front after you answer, it does not act.
+- A click at a point, or a key press, names the app it was decided for. The helper sends nothing if that app has quit or another app's window is on top at that point.
+- The prompt shows a small picture of the target, ringed, so you can see what you are approving. The picture is taken the same way as any other (password fields painted over, Bungee's windows left out) and is shown only to you; it is never sent to a model.
 - One yes covers one action. No answer in time means no. There is no auto-approve.
 - Limits on steps, time and cost stop a task that runs away. The same action three times on an unchanged screen stops and asks.
 - "Done" is accepted only after Bungee has looked at the result.

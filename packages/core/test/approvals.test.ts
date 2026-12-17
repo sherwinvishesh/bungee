@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { FakeDesktop, scenes, type FakeAppSpec, type Snapshot, type SnapshotElement } from '@bungee/driver';
 import { ScriptedModel, type ScriptedTurn } from '../../providers/src/scripted';
-import { Engine, type ApprovalAnswer, type ApprovalRequest, type EngineEvent } from '../src/engine/engine';
+import { Engine, type ApprovalAnswer, type ApprovalRequest, type EngineEvent, type TargetPicture } from '../src/engine/engine';
 import { Journal, MemoryJournalStore } from '../src/engine/journal';
 import { recheckApproval } from '../src/engine/recheck';
 import type { ApprovalLevel } from '../src/gate/gate';
@@ -205,5 +205,76 @@ describe('recheckApproval', () => {
     expect(recheckApproval(snap(base), snap([...base, el('e3', 'textfield', 'Bcc', { value: 'x@example.net' })]), base[1]!).why).toContain('"Bcc" appeared');
     const pw = [el('e1', 'securefield', 'Password', { value: '' }), el('e2', 'button', 'Sign in')];
     expect(recheckApproval(snap(pw), snap(pw), pw[1]!).changed).toBe(false);
+  });
+});
+
+describe('13.3: the prompt shows a small picture of the target', () => {
+  const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+  async function pressSend(takePicture: boolean) {
+    const app = scenes.dangerApp(['en']);
+    const ref = (await refs(app)).get('Send')!;
+    const desk = new FakeDesktop({ apps: [app] });
+    const model = new ScriptedModel({ turns: [{ actions: [{ do: 'click', ref }] }, { actions: [{ do: 'fail', reason: 'declined' }] }], capabilities: { vision: true } });
+    let picture: TargetPicture | null | undefined;
+    const engine = new Engine({
+      driver: desk,
+      model,
+      journal: new Journal(new MemoryJournalStore()),
+      approver: {
+        request: async (r) => {
+          if (takePicture) picture = await r.picture?.();
+          return 'no';
+        },
+      },
+      os: 'mac',
+    });
+    await engine.run('Press Send.', FAST);
+    const images = model.requests.flatMap((q) => q.messages.flatMap((m) => m.content)).filter((c) => c.type === 'image').length;
+    return { picture, images, desk };
+  }
+
+  it('is a PNG of the area around the button, with the button marked inside it', async () => {
+    const { picture } = await pressSend(true);
+    expect(picture).toBeTruthy();
+    const p = picture!;
+    expect([...p.png.slice(0, 8)]).toEqual(PNG);
+    expect(p.width).toBeGreaterThan(0);
+    expect(p.mark).not.toBeNull();
+    const m = p.mark!;
+    expect(m.width).toBeGreaterThan(0);
+    expect(m.x).toBeGreaterThanOrEqual(0);
+    expect(m.y).toBeGreaterThanOrEqual(0);
+    expect(m.x + m.width).toBeLessThanOrEqual(p.width + 1);
+    expect(m.y + m.height).toBeLessThanOrEqual(p.height + 1);
+  });
+
+  it('goes only to the person: the model is sent the same pictures either way', async () => {
+    const withPicture = await pressSend(true);
+    const without = await pressSend(false);
+    expect(withPicture.images).toBe(without.images);
+    expect(withPicture.desk.app('app.bungee.playground.danger').log).toEqual([]);
+  });
+});
+
+describe('a click at a point or a key press lands only in the app it was decided for', () => {
+  it('the driver refuses a point click when another app is on top there', async () => {
+    const desk = new FakeDesktop({ apps: [scenes.signUpApp(), scenes.notesApp()] });
+    const snap = await desk.snapshot({ maxElements: 500, timeoutMs: 1000 });
+    const el = snap.elements.find((e) => e.bounds && e.bounds.width > 4)!;
+    const point = { x: el.bounds!.x + 2, y: el.bounds!.y + 2 };
+    const other = snap.app!.appId === 'app.bungee.playground.notes' ? 'app.bungee.playground' : 'app.bungee.playground.notes';
+    const refused = await desk.act({ kind: 'click', point, appId: other }, { mode: 'background', timeoutMs: 1000 });
+    expect(refused).toMatchObject({ ok: false, reason: 'target-changed' });
+    const allowed = await desk.act({ kind: 'click', point, appId: snap.app!.appId }, { mode: 'background', timeoutMs: 1000 });
+    expect(allowed.reason).not.toBe('target-changed');
+  });
+
+  it('the engine names the app on every point click and key press', async () => {
+    const r = rig([scenes.notesApp()], [{ actions: [{ do: 'click', x: 40, y: 40, name: 'the page' }] }, { actions: [{ do: 'key', keys: 'cmd+a' }] }, { actions: [{ do: 'done', summary: 'ok' }] }], () => 'yes');
+    await r.engine.run('Click the page, then select all.', { ...FAST, level: 'free-run' });
+    const sentActions = r.desk.recorded.map((x) => x.action).filter((a) => (a.kind === 'click' && a.point) || a.kind === 'key');
+    expect(sentActions.length).toBe(2);
+    for (const a of sentActions) expect(a).toMatchObject({ appId: 'app.bungee.playground.notes' });
   });
 });

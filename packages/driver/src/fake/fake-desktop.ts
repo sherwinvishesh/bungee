@@ -689,6 +689,7 @@ export class FakeDesktop implements DesktopDriver {
             return { ok: true, delivered: o.mode === 'drive' ? 'event-global' : 'event-to-app', detail: 'nothing there' };
           }
           if (hit.app.isOwn) return { ok: false, delivered: 'none', reason: 'own-window' };
+          if (a.appId && hit.app.appId !== a.appId) return { ok: false, delivered: 'none', reason: 'target-changed', detail: "another app's window is over that point" };
           const fp = this.needsFocus(o, hit.app);
           if (fp) return fp;
           if (o.mode === 'drive') this.pointerAt = { ...a.point };
