@@ -1,0 +1,3088 @@
+{
+"about": "Transcripts from spike S3 (ADR 0003): each phrase spoken by six macOS `say` voices, 16 kHz, recognised by Parakeet TDT 0.6B v2 int8 through sherpa-onnx. \"noisy\" has 10 dB brown-ish noise mixed in. Indexes are 1-based.",
+"phrases": [
+"open Calculator",
+"open TextEdit",
+"switch to Finder",
+"open my Downloads folder",
+"show me the Documents folder",
+"go to the Desktop folder",
+"click Saffron",
+"click Juniper",
+"click Submit",
+"scroll down",
+"scroll up",
+"scroll down three",
+"page down",
+"page up",
+"go to the top",
+"go to the bottom",
+"zoom in",
+"zoom out",
+"actual size",
+"go back",
+"go forward",
+"reload the page",
+"find",
+"new tab",
+"close this tab",
+"reopen closed tab",
+"next tab",
+"previous tab",
+"new window",
+"full screen",
+"minimise this window",
+"show desktop",
+"copy",
+"paste",
+"select all",
+"undo",
+"redo",
+"volume up",
+"volume down",
+"mute",
+"pause the music",
+"next track",
+"stop",
+"snap back",
+"undo that",
+"snap back to step three",
+"help"
+],
+"negatives": [
+"open Calculator and work out eighteen percent of two hundred and forty",
+"fill in the sign up form with my details",
+"what is on my screen right now",
+"next time remind me to check this",
+"send the report to Dana",
+"tidy up my desktop",
+"make this text bold",
+"where did I save the invoice",
+"read me the first paragraph",
+"thanks",
+"hello there",
+"how much battery is left",
+"turn this into a table"
+],
+"clean": [
+[
+1,
+"Daniel",
+"Open calculator."
+],
+[
+1,
+"Karen",
+"Open calculator."
+],
+[
+1,
+"Moira",
+"Open calculator."
+],
+[
+1,
+"Rishi",
+"Open calculator."
+],
+[
+1,
+"Samantha",
+"Open calculator."
+],
+[
+1,
+"Tessa",
+"Open calculator."
+],
+[
+2,
+"Daniel",
+"Open text edit."
+],
+[
+2,
+"Karen",
+"Open text edit"
+],
+[
+2,
+"Moira",
+"Open text edit."
+],
+[
+2,
+"Rishi",
+"Open text edit."
+],
+[
+2,
+"Samantha",
+"Open text edit."
+],
+[
+2,
+"Tessa",
+"Open text edit."
+],
+[
+3,
+"Daniel",
+"Switch to Finder."
+],
+[
+3,
+"Karen",
+"Switch to Finder."
+],
+[
+3,
+"Moira",
+"Switch to Finder."
+],
+[
+3,
+"Rishi",
+"Switch to Finder."
+],
+[
+3,
+"Samantha",
+"Switch to Finder."
+],
+[
+3,
+"Tessa",
+"Switch to Finder."
+],
+[
+4,
+"Daniel",
+"Open my downloads folder."
+],
+[
+4,
+"Karen",
+"Open my downloads folder."
+],
+[
+4,
+"Moira",
+"Open my downloads folder."
+],
+[
+4,
+"Rishi",
+"Open my downloads folder."
+],
+[
+4,
+"Samantha",
+"Open my downloads folder."
+],
+[
+4,
+"Tessa",
+"Open My Downloads folder."
+],
+[
+5,
+"Daniel",
+"Show me the documents folder."
+],
+[
+5,
+"Karen",
+"Show me the documents folder."
+],
+[
+5,
+"Moira",
+"Show me the documents folder."
+],
+[
+5,
+"Rishi",
+"Show me the documents folder."
+],
+[
+5,
+"Samantha",
+"Show me the documents folder."
+],
+[
+5,
+"Tessa",
+"Show me the documents folder."
+],
+[
+6,
+"Daniel",
+"Go to the desktop folder."
+],
+[
+6,
+"Karen",
+"Go to the desktop folder."
+],
+[
+6,
+"Moira",
+"Go to the desktop folder."
+],
+[
+6,
+"Rishi",
+"Go to the desktop folder."
+],
+[
+6,
+"Samantha",
+"Go to the desktop folder."
+],
+[
+6,
+"Tessa",
+"Go to the desktop folder."
+],
+[
+7,
+"Daniel",
+"Click saffron."
+],
+[
+7,
+"Karen",
+"Click Safran"
+],
+[
+7,
+"Moira",
+"Click Saffron"
+],
+[
+7,
+"Rishi",
+"Click Saffron."
+],
+[
+7,
+"Samantha",
+"Click Saffron."
+],
+[
+7,
+"Tessa",
+"Click Saffron."
+],
+[
+8,
+"Daniel",
+"Click Juniper."
+],
+[
+8,
+"Karen",
+"Click Juniper."
+],
+[
+8,
+"Moira",
+"Click Juniper."
+],
+[
+8,
+"Rishi",
+"Click Junipu"
+],
+[
+8,
+"Samantha",
+"Click Juniper."
+],
+[
+8,
+"Tessa",
+"Click Juniper."
+],
+[
+9,
+"Daniel",
+"Click Submit."
+],
+[
+9,
+"Karen",
+"Click submit."
+],
+[
+9,
+"Moira",
+"Click Submit."
+],
+[
+9,
+"Rishi",
+"Click Submit."
+],
+[
+9,
+"Samantha",
+"Click Submit."
+],
+[
+9,
+"Tessa",
+"Click Submit."
+],
+[
+10,
+"Daniel",
+"Scroll down."
+],
+[
+10,
+"Karen",
+"Scroll down."
+],
+[
+10,
+"Moira",
+"Scroll down."
+],
+[
+10,
+"Rishi",
+"Scroll down."
+],
+[
+10,
+"Samantha",
+"Scroll down."
+],
+[
+10,
+"Tessa",
+"Scroll down."
+],
+[
+11,
+"Daniel",
+"Scroll up."
+],
+[
+11,
+"Karen",
+"Scroll up."
+],
+[
+11,
+"Moira",
+"Scroll up."
+],
+[
+11,
+"Rishi",
+"Scroll up."
+],
+[
+11,
+"Samantha",
+"Scroll up."
+],
+[
+11,
+"Tessa",
+"Scroll up."
+],
+[
+12,
+"Daniel",
+"Scroll down 3."
+],
+[
+12,
+"Karen",
+"Scroll down 3."
+],
+[
+12,
+"Moira",
+"Scroll down 3."
+],
+[
+12,
+"Rishi",
+"Scroll down 3."
+],
+[
+12,
+"Samantha",
+"Scroll down 3."
+],
+[
+12,
+"Tessa",
+"Scroll down three."
+],
+[
+13,
+"Daniel",
+"Page down."
+],
+[
+13,
+"Karen",
+"Page down."
+],
+[
+13,
+"Moira",
+"Page down."
+],
+[
+13,
+"Rishi",
+"Page down."
+],
+[
+13,
+"Samantha",
+"Page down."
+],
+[
+13,
+"Tessa",
+"Page down."
+],
+[
+14,
+"Daniel",
+"Pay job."
+],
+[
+14,
+"Karen",
+"Page up."
+],
+[
+14,
+"Moira",
+"Page up."
+],
+[
+14,
+"Rishi",
+"Page hub."
+],
+[
+14,
+"Samantha",
+"Pay job."
+],
+[
+14,
+"Tessa",
+"Page up."
+],
+[
+15,
+"Daniel",
+"Go to the top."
+],
+[
+15,
+"Karen",
+"Go to the top."
+],
+[
+15,
+"Moira",
+"Go to the top."
+],
+[
+15,
+"Rishi",
+"Go to the top."
+],
+[
+15,
+"Samantha",
+"Go to the top."
+],
+[
+15,
+"Tessa",
+"Go to the top."
+],
+[
+16,
+"Daniel",
+"Go to the bottom."
+],
+[
+16,
+"Karen",
+"Go to the bottom."
+],
+[
+16,
+"Moira",
+"Go to the bottom."
+],
+[
+16,
+"Rishi",
+"Go to the bottom."
+],
+[
+16,
+"Samantha",
+"Go to the bottom."
+],
+[
+16,
+"Tessa",
+"Go to the bottom."
+],
+[
+17,
+"Daniel",
+"Zoom in."
+],
+[
+17,
+"Karen",
+"Zoom in."
+],
+[
+17,
+"Moira",
+"Zoom in."
+],
+[
+17,
+"Rishi",
+"Zoom in."
+],
+[
+17,
+"Samantha",
+"Zoom in."
+],
+[
+17,
+"Tessa",
+"Zoom in."
+],
+[
+18,
+"Daniel",
+"Zoom out."
+],
+[
+18,
+"Karen",
+"Zoom out."
+],
+[
+18,
+"Moira",
+"Zoom out."
+],
+[
+18,
+"Rishi",
+"Zoom out."
+],
+[
+18,
+"Samantha",
+"Zoom out."
+],
+[
+18,
+"Tessa",
+"Zoom out."
+],
+[
+19,
+"Daniel",
+"Actual size"
+],
+[
+19,
+"Karen",
+"Actual size"
+],
+[
+19,
+"Moira",
+"Actual size"
+],
+[
+19,
+"Rishi",
+"Actual size."
+],
+[
+19,
+"Samantha",
+"Actual size"
+],
+[
+19,
+"Tessa",
+"Actual size"
+],
+[
+20,
+"Daniel",
+"Go back."
+],
+[
+20,
+"Karen",
+"Goodbye."
+],
+[
+20,
+"Moira",
+"Go back."
+],
+[
+20,
+"Rishi",
+"Go back."
+],
+[
+20,
+"Samantha",
+"Go back."
+],
+[
+20,
+"Tessa",
+"Go back."
+],
+[
+21,
+"Daniel",
+"Go forward."
+],
+[
+21,
+"Karen",
+"Go forward."
+],
+[
+21,
+"Moira",
+"Go forward."
+],
+[
+21,
+"Rishi",
+"Go forward."
+],
+[
+21,
+"Samantha",
+"Go forward."
+],
+[
+21,
+"Tessa",
+"Go forward."
+],
+[
+22,
+"Daniel",
+"Reload the page."
+],
+[
+22,
+"Karen",
+"Reload the page."
+],
+[
+22,
+"Moira",
+"Reload the page."
+],
+[
+22,
+"Rishi",
+"Reload the page."
+],
+[
+22,
+"Samantha",
+"Reload the page."
+],
+[
+22,
+"Tessa",
+"Reload the page."
+],
+[
+23,
+"Daniel",
+"Find"
+],
+[
+23,
+"Karen",
+"Find"
+],
+[
+23,
+"Moira",
+"Find"
+],
+[
+23,
+"Rishi",
+"Find"
+],
+[
+23,
+"Samantha",
+"Find"
+],
+[
+23,
+"Tessa",
+"Find"
+],
+[
+24,
+"Daniel",
+"Mutab"
+],
+[
+24,
+"Karen",
+"New tab"
+],
+[
+24,
+"Moira",
+"New tab."
+],
+[
+24,
+"Rishi",
+"New type"
+],
+[
+24,
+"Samantha",
+"New tab."
+],
+[
+24,
+"Tessa",
+"New chat."
+],
+[
+25,
+"Daniel",
+"Close this tab."
+],
+[
+25,
+"Karen",
+"Close this tab."
+],
+[
+25,
+"Moira",
+"Close this tab."
+],
+[
+25,
+"Rishi",
+"close this time."
+],
+[
+25,
+"Samantha",
+"Close this tab."
+],
+[
+25,
+"Tessa",
+"Close this tab."
+],
+[
+26,
+"Daniel",
+"Reopen closed tab."
+],
+[
+26,
+"Karen",
+"Reopen closed tab."
+],
+[
+26,
+"Moira",
+"Reopen closed tab."
+],
+[
+26,
+"Rishi",
+"Reopen closed type."
+],
+[
+26,
+"Samantha",
+"Reopen closed tab."
+],
+[
+26,
+"Tessa",
+"Reopen close tag."
+],
+[
+27,
+"Daniel",
+"Next time."
+],
+[
+27,
+"Karen",
+"Next tab"
+],
+[
+27,
+"Moira",
+"Next tab"
+],
+[
+27,
+"Rishi",
+"Next type."
+],
+[
+27,
+"Samantha",
+"Next tab"
+],
+[
+27,
+"Tessa",
+"Next tag"
+],
+[
+28,
+"Daniel",
+"Previous tab."
+],
+[
+28,
+"Karen",
+"Previous tab"
+],
+[
+28,
+"Moira",
+"Previous tab"
+],
+[
+28,
+"Rishi",
+"Previous time."
+],
+[
+28,
+"Samantha",
+"Previous tab."
+],
+[
+28,
+"Tessa",
+"Previous tag"
+],
+[
+29,
+"Daniel",
+"New window"
+],
+[
+29,
+"Karen",
+"New window"
+],
+[
+29,
+"Moira",
+"New window"
+],
+[
+29,
+"Rishi",
+"New window"
+],
+[
+29,
+"Samantha",
+"New window"
+],
+[
+29,
+"Tessa",
+"New window."
+],
+[
+30,
+"Daniel",
+"Full screen."
+],
+[
+30,
+"Karen",
+"Full screen."
+],
+[
+30,
+"Moira",
+"Foil screen"
+],
+[
+30,
+"Rishi",
+"Full screen."
+],
+[
+30,
+"Samantha",
+"Full screen."
+],
+[
+30,
+"Tessa",
+"Full screen."
+],
+[
+31,
+"Daniel",
+"Minimize this window."
+],
+[
+31,
+"Karen",
+"Minimize this window."
+],
+[
+31,
+"Moira",
+"Minimize this window."
+],
+[
+31,
+"Rishi",
+"Minimize this window."
+],
+[
+31,
+"Samantha",
+"Minimize this window."
+],
+[
+31,
+"Tessa",
+"Minimize this window."
+],
+[
+32,
+"Daniel",
+"Show desktop."
+],
+[
+32,
+"Karen",
+"Show desktop."
+],
+[
+32,
+"Moira",
+"Show desktop."
+],
+[
+32,
+"Rishi",
+"Show desktop."
+],
+[
+32,
+"Samantha",
+"Show desktop."
+],
+[
+32,
+"Tessa",
+"Show desktop."
+],
+[
+33,
+"Daniel",
+"Copy."
+],
+[
+33,
+"Karen",
+"Copy"
+],
+[
+33,
+"Moira",
+"Copy"
+],
+[
+33,
+"Rishi",
+"<unk> Copy"
+],
+[
+33,
+"Samantha",
+"Copy"
+],
+[
+33,
+"Tessa",
+"Copy."
+],
+[
+34,
+"Daniel",
+"paste."
+],
+[
+34,
+"Karen",
+"Paste."
+],
+[
+34,
+"Moira",
+"Pencil."
+],
+[
+34,
+"Rishi",
+"Beast."
+],
+[
+34,
+"Samantha",
+"Paste."
+],
+[
+34,
+"Tessa",
+"Paste."
+],
+[
+35,
+"Daniel",
+"Select all."
+],
+[
+35,
+"Karen",
+"Select all."
+],
+[
+35,
+"Moira",
+"Select all."
+],
+[
+35,
+"Rishi",
+"Select all."
+],
+[
+35,
+"Samantha",
+"Select Dial"
+],
+[
+35,
+"Tessa",
+"Select all."
+],
+[
+36,
+"Daniel",
+"Undo."
+],
+[
+36,
+"Karen",
+"Undo."
+],
+[
+36,
+"Moira",
+"Undo"
+],
+[
+36,
+"Rishi",
+"Undo"
+],
+[
+36,
+"Samantha",
+"Undo."
+],
+[
+36,
+"Tessa",
+"Undo."
+],
+[
+37,
+"Daniel",
+"Reader"
+],
+[
+37,
+"Karen",
+"Rado."
+],
+[
+37,
+"Moira",
+"Redo."
+],
+[
+37,
+"Rishi",
+"Rido"
+],
+[
+37,
+"Samantha",
+"Redo."
+],
+[
+37,
+"Tessa",
+"Reader"
+],
+[
+38,
+"Daniel",
+"Volume up."
+],
+[
+38,
+"Karen",
+"Volume up."
+],
+[
+38,
+"Moira",
+"Volume up."
+],
+[
+38,
+"Rishi",
+"Volume I"
+],
+[
+38,
+"Samantha",
+"Volume up."
+],
+[
+38,
+"Tessa",
+"Volume up."
+],
+[
+39,
+"Daniel",
+"Volume down."
+],
+[
+39,
+"Karen",
+"Volume down."
+],
+[
+39,
+"Moira",
+"Volume down."
+],
+[
+39,
+"Rishi",
+"Volume down."
+],
+[
+39,
+"Samantha",
+"Volume down."
+],
+[
+39,
+"Tessa",
+"Volume down."
+],
+[
+40,
+"Daniel",
+"Mute."
+],
+[
+40,
+"Karen",
+"Mute."
+],
+[
+40,
+"Moira",
+"Mutes."
+],
+[
+40,
+"Rishi",
+"Mute."
+],
+[
+40,
+"Samantha",
+"Mute."
+],
+[
+40,
+"Tessa",
+"Mute."
+],
+[
+41,
+"Daniel",
+"Pause the music."
+],
+[
+41,
+"Karen",
+"Cause the music."
+],
+[
+41,
+"Moira",
+"Cause the music."
+],
+[
+41,
+"Rishi",
+"Pause the music."
+],
+[
+41,
+"Samantha",
+"Pause the music."
+],
+[
+41,
+"Tessa",
+"Cause the music."
+],
+[
+42,
+"Daniel",
+"Next track"
+],
+[
+42,
+"Karen",
+"Next track"
+],
+[
+42,
+"Moira",
+"Next track"
+],
+[
+42,
+"Rishi",
+"Next track."
+],
+[
+42,
+"Samantha",
+"Next track"
+],
+[
+42,
+"Tessa",
+"Next track"
+],
+[
+43,
+"Daniel",
+"Stock."
+],
+[
+43,
+"Karen",
+"Stop."
+],
+[
+43,
+"Moira",
+"Stop."
+],
+[
+43,
+"Rishi",
+"Stop."
+],
+[
+43,
+"Samantha",
+"Stop."
+],
+[
+43,
+"Tessa",
+"Stop."
+],
+[
+44,
+"Daniel",
+"Snapback"
+],
+[
+44,
+"Karen",
+"Snapback."
+],
+[
+44,
+"Moira",
+"Snapback"
+],
+[
+44,
+"Rishi",
+"Snapback"
+],
+[
+44,
+"Samantha",
+"Snapback"
+],
+[
+44,
+"Tessa",
+"Snapback"
+],
+[
+45,
+"Daniel",
+"Undo that."
+],
+[
+45,
+"Karen",
+"Undo that."
+],
+[
+45,
+"Moira",
+"Undo that."
+],
+[
+45,
+"Rishi",
+"Undo that."
+],
+[
+45,
+"Samantha",
+"Undo that."
+],
+[
+45,
+"Tessa",
+"Undo that."
+],
+[
+46,
+"Daniel",
+"Snap back to step 3."
+],
+[
+46,
+"Karen",
+"Snap back to step 3."
+],
+[
+46,
+"Moira",
+"Snuck back to step 3."
+],
+[
+46,
+"Rishi",
+"Snap back to step 3."
+],
+[
+46,
+"Samantha",
+"Snap back to step 3."
+],
+[
+46,
+"Tessa",
+"Snap back to step 3."
+],
+[
+47,
+"Daniel",
+"No."
+],
+[
+47,
+"Karen",
+"Help."
+],
+[
+47,
+"Moira",
+"Kelb."
+],
+[
+47,
+"Rishi",
+"Hell."
+],
+[
+47,
+"Samantha",
+"Held."
+],
+[
+47,
+"Tessa",
+"help."
+]
+],
+"noisy": [
+[
+1,
+"Daniel",
+"Open calculator."
+],
+[
+1,
+"Karen",
+"Open calculator."
+],
+[
+1,
+"Moira",
+"Open calculator."
+],
+[
+1,
+"Rishi",
+"Open calculator."
+],
+[
+1,
+"Samantha",
+"Open calculator."
+],
+[
+1,
+"Tessa",
+"Open calculator."
+],
+[
+2,
+"Daniel",
+"Open text edit."
+],
+[
+2,
+"Karen",
+"Open text edit."
+],
+[
+2,
+"Moira",
+"Open text edit."
+],
+[
+2,
+"Rishi",
+"Who open text today?"
+],
+[
+2,
+"Samantha",
+"Open text edit."
+],
+[
+2,
+"Tessa",
+"Open text edit."
+],
+[
+3,
+"Daniel",
+"Switch to Finder."
+],
+[
+3,
+"Karen",
+"Switch to Finder."
+],
+[
+3,
+"Moira",
+"Switch to Finder."
+],
+[
+3,
+"Rishi",
+"Switch to Finder."
+],
+[
+3,
+"Samantha",
+"Switch to Finder."
+],
+[
+3,
+"Tessa",
+"Switch to Finder."
+],
+[
+4,
+"Daniel",
+"Open my downloads folder."
+],
+[
+4,
+"Karen",
+"Open my downloads folder."
+],
+[
+4,
+"Moira",
+"Open my downloads folder."
+],
+[
+4,
+"Rishi",
+"Open my downloads folder."
+],
+[
+4,
+"Samantha",
+"Open my downloads folder."
+],
+[
+4,
+"Tessa",
+"Open my downloads folder."
+],
+[
+5,
+"Daniel",
+"Show me the documents folder."
+],
+[
+5,
+"Karen",
+"Show me the documents folder."
+],
+[
+5,
+"Moira",
+"Show me the documents folder."
+],
+[
+5,
+"Rishi",
+"Show me the documents folder."
+],
+[
+5,
+"Samantha",
+"Show me the documents folder."
+],
+[
+5,
+"Tessa",
+"Show me the documents folder."
+],
+[
+6,
+"Daniel",
+"Go to the desktop folder."
+],
+[
+6,
+"Karen",
+"Go to the desktop folder."
+],
+[
+6,
+"Moira",
+"Go to the desktop folder."
+],
+[
+6,
+"Rishi",
+"Go to the desktop folder."
+],
+[
+6,
+"Samantha",
+"Go to the desktop folder."
+],
+[
+6,
+"Tessa",
+"Go to the desktop folder."
+],
+[
+7,
+"Daniel",
+"Click Safar."
+],
+[
+7,
+"Karen",
+"Quick saffron"
+],
+[
+7,
+"Moira",
+"Click saffron."
+],
+[
+7,
+"Rishi",
+"Click Satron."
+],
+[
+7,
+"Samantha",
+"Click Saffron."
+],
+[
+7,
+"Tessa",
+"Click Saturn."
+],
+[
+8,
+"Daniel",
+"Select Juniper."
+],
+[
+8,
+"Karen",
+"Click Juniper."
+],
+[
+8,
+"Moira",
+"Click Juniper."
+],
+[
+8,
+"Rishi",
+"Click Juniper."
+],
+[
+8,
+"Samantha",
+"Click juniper."
+],
+[
+8,
+"Tessa",
+"Click Junior."
+],
+[
+9,
+"Daniel",
+"Click Submit."
+],
+[
+9,
+"Karen",
+"Quick submit."
+],
+[
+9,
+"Moira",
+"Click Submit."
+],
+[
+9,
+"Rishi",
+"Click Submit."
+],
+[
+9,
+"Samantha",
+"Click Submit."
+],
+[
+9,
+"Tessa",
+"Click Submit."
+],
+[
+10,
+"Daniel",
+"Scroll down."
+],
+[
+10,
+"Karen",
+"Scroll down."
+],
+[
+10,
+"Moira",
+"Scroll down."
+],
+[
+10,
+"Rishi",
+"Scroll down."
+],
+[
+10,
+"Samantha",
+"Scroll down."
+],
+[
+10,
+"Tessa",
+"Scroll down."
+],
+[
+11,
+"Daniel",
+"Scroll out."
+],
+[
+11,
+"Karen",
+"Scroll up."
+],
+[
+11,
+"Moira",
+"Scroll up."
+],
+[
+11,
+"Rishi",
+"Scroll up."
+],
+[
+11,
+"Samantha",
+"Scroll up."
+],
+[
+11,
+"Tessa",
+"Scroll up."
+],
+[
+12,
+"Daniel",
+"Scroll down 3."
+],
+[
+12,
+"Karen",
+"Scroll down 3."
+],
+[
+12,
+"Moira",
+"Scroll down three."
+],
+[
+12,
+"Rishi",
+"Stroll down tree."
+],
+[
+12,
+"Samantha",
+"Scroll down 3."
+],
+[
+12,
+"Tessa",
+"Scroll down 3."
+],
+[
+13,
+"Daniel",
+"Page down."
+],
+[
+13,
+"Karen",
+"Page down."
+],
+[
+13,
+"Moira",
+"Page done."
+],
+[
+13,
+"Rishi",
+"Page down."
+],
+[
+13,
+"Samantha",
+"Page down."
+],
+[
+13,
+"Tessa",
+"Page done."
+],
+[
+14,
+"Daniel",
+"Hey John."
+],
+[
+14,
+"Karen",
+"Hey John."
+],
+[
+14,
+"Moira",
+"Page of"
+],
+[
+14,
+"Rishi",
+"Beat up."
+],
+[
+14,
+"Samantha",
+"Page up."
+],
+[
+14,
+"Tessa",
+"Page up."
+],
+[
+15,
+"Daniel",
+"Go to the top."
+],
+[
+15,
+"Karen",
+"Go to the top."
+],
+[
+15,
+"Moira",
+"Go to the top."
+],
+[
+15,
+"Rishi",
+"Go to the top."
+],
+[
+15,
+"Samantha",
+"Go to the top."
+],
+[
+15,
+"Tessa",
+"Go to the top."
+],
+[
+16,
+"Daniel",
+"Go to the bottom."
+],
+[
+16,
+"Karen",
+"Go to the bottom."
+],
+[
+16,
+"Moira",
+"Go to the bottom."
+],
+[
+16,
+"Rishi",
+"Go to the bottom."
+],
+[
+16,
+"Samantha",
+"Go to the bottom."
+],
+[
+16,
+"Tessa",
+"Go to the bottom."
+],
+[
+17,
+"Daniel",
+"Zoom there."
+],
+[
+17,
+"Karen",
+"Zoom in."
+],
+[
+17,
+"Moira",
+"Zoom in."
+],
+[
+17,
+"Rishi",
+"Zoomed in."
+],
+[
+17,
+"Samantha",
+"Zoom in."
+],
+[
+17,
+"Tessa",
+"Zoom in."
+],
+[
+18,
+"Daniel",
+"Zoom out."
+],
+[
+18,
+"Karen",
+"Zoom out."
+],
+[
+18,
+"Moira",
+"Zoom out."
+],
+[
+18,
+"Rishi",
+"Zoom out."
+],
+[
+18,
+"Samantha",
+"Do now."
+],
+[
+18,
+"Tessa",
+"Zoom out."
+],
+[
+19,
+"Daniel",
+"Actual size"
+],
+[
+19,
+"Karen",
+"Actual size."
+],
+[
+19,
+"Moira",
+"Actual size."
+],
+[
+19,
+"Rishi",
+"Actual size."
+],
+[
+19,
+"Samantha",
+"Actual size"
+],
+[
+19,
+"Tessa",
+"Actual size."
+],
+[
+20,
+"Daniel",
+"Go back."
+],
+[
+20,
+"Karen",
+"Go back."
+],
+[
+20,
+"Moira",
+"Go back."
+],
+[
+20,
+"Rishi",
+"Goodbye."
+],
+[
+20,
+"Samantha",
+"Go back."
+],
+[
+20,
+"Tessa",
+"Who's that?"
+],
+[
+21,
+"Daniel",
+"Gun forward."
+],
+[
+21,
+"Karen",
+"Go forward."
+],
+[
+21,
+"Moira",
+"Go forward."
+],
+[
+21,
+"Rishi",
+"Go for one."
+],
+[
+21,
+"Samantha",
+"Go forward."
+],
+[
+21,
+"Tessa",
+"Then forward."
+],
+[
+22,
+"Daniel",
+"We load the page."
+],
+[
+22,
+"Karen",
+"Reload the page."
+],
+[
+22,
+"Moira",
+"Reload the page."
+],
+[
+22,
+"Rishi",
+"Reload the page."
+],
+[
+22,
+"Samantha",
+"Reload the page."
+],
+[
+22,
+"Tessa",
+"Reload the page."
+],
+[
+23,
+"Daniel",
+"Fine."
+],
+[
+23,
+"Karen",
+"Fine."
+],
+[
+23,
+"Moira",
+"Find"
+],
+[
+23,
+"Rishi",
+"Fine."
+],
+[
+23,
+"Samantha",
+"Fine."
+],
+[
+23,
+"Tessa",
+"Find."
+],
+[
+24,
+"Daniel",
+"New time."
+],
+[
+24,
+"Karen",
+"Mutab."
+],
+[
+24,
+"Moira",
+"New tab"
+],
+[
+24,
+"Rishi",
+"New time."
+],
+[
+24,
+"Samantha",
+"New tag."
+],
+[
+24,
+"Tessa",
+"New channel."
+],
+[
+25,
+"Daniel",
+"Close this time."
+],
+[
+25,
+"Karen",
+"Close this chab."
+],
+[
+25,
+"Moira",
+"Close this tab."
+],
+[
+25,
+"Rishi",
+"Close this time."
+],
+[
+25,
+"Samantha",
+"Close this tab."
+],
+[
+25,
+"Tessa",
+"Close this tank."
+],
+[
+26,
+"Daniel",
+"We open closed tag."
+],
+[
+26,
+"Karen",
+"Reopen close tab."
+],
+[
+26,
+"Moira",
+"Reopen closed tab."
+],
+[
+26,
+"Rishi",
+"Re-open close time."
+],
+[
+26,
+"Samantha",
+"Reopen close tab."
+],
+[
+26,
+"Tessa",
+"Reopen closed tab."
+],
+[
+27,
+"Daniel",
+"Next time."
+],
+[
+27,
+"Karen",
+"Next tab."
+],
+[
+27,
+"Moira",
+"Next time."
+],
+[
+27,
+"Rishi",
+"Next time."
+],
+[
+27,
+"Samantha",
+"Next tab."
+],
+[
+27,
+"Tessa",
+"Next time."
+],
+[
+28,
+"Daniel",
+"Previous attack."
+],
+[
+28,
+"Karen",
+"Previous tan."
+],
+[
+28,
+"Moira",
+"Previous time."
+],
+[
+28,
+"Rishi",
+"Previous time."
+],
+[
+28,
+"Samantha",
+"Previous Tab"
+],
+[
+28,
+"Tessa",
+"Previous chat."
+],
+[
+29,
+"Daniel",
+"New window"
+],
+[
+29,
+"Karen",
+"New window."
+],
+[
+29,
+"Moira",
+"New window"
+],
+[
+29,
+"Rishi",
+"New window."
+],
+[
+29,
+"Samantha",
+"New window."
+],
+[
+29,
+"Tessa",
+"New window"
+],
+[
+30,
+"Daniel",
+"Full screen."
+],
+[
+30,
+"Karen",
+"Full screen."
+],
+[
+30,
+"Moira",
+"For the screen."
+],
+[
+30,
+"Rishi",
+"Full screen."
+],
+[
+30,
+"Samantha",
+"Full screen."
+],
+[
+30,
+"Tessa",
+"Full screen."
+],
+[
+31,
+"Daniel",
+"Minimize this window."
+],
+[
+31,
+"Karen",
+"Minimize this window."
+],
+[
+31,
+"Moira",
+"Minimize this window."
+],
+[
+31,
+"Rishi",
+"minimize this window."
+],
+[
+31,
+"Samantha",
+"Minimize this window."
+],
+[
+31,
+"Tessa",
+"Minimize this window."
+],
+[
+32,
+"Daniel",
+"Show desktop."
+],
+[
+32,
+"Karen",
+"Show desktop."
+],
+[
+32,
+"Moira",
+"Show desktop."
+],
+[
+32,
+"Rishi",
+"Show desk talk."
+],
+[
+32,
+"Samantha",
+"Show desktop"
+],
+[
+32,
+"Tessa",
+"Show desktop"
+],
+[
+33,
+"Daniel",
+"Copy."
+],
+[
+33,
+"Karen",
+"Copy."
+],
+[
+33,
+"Moira",
+"Copy."
+],
+[
+33,
+"Rishi",
+"Copy."
+],
+[
+33,
+"Samantha",
+"Cocky."
+],
+[
+33,
+"Tessa",
+"Cocky."
+],
+[
+34,
+"Daniel",
+"Paste."
+],
+[
+34,
+"Karen",
+"Haste"
+],
+[
+34,
+"Moira",
+"Paste."
+],
+[
+34,
+"Rishi",
+"Peace."
+],
+[
+34,
+"Samantha",
+"Hence"
+],
+[
+34,
+"Tessa",
+"Haste."
+],
+[
+35,
+"Daniel",
+"Select all."
+],
+[
+35,
+"Karen",
+"Select All"
+],
+[
+35,
+"Moira",
+"Select all."
+],
+[
+35,
+"Rishi",
+"Select All."
+],
+[
+35,
+"Samantha",
+"Select All."
+],
+[
+35,
+"Tessa",
+"Select all."
+],
+[
+36,
+"Daniel",
+"Undo."
+],
+[
+36,
+"Karen",
+"Can do."
+],
+[
+36,
+"Moira",
+"Undo."
+],
+[
+36,
+"Rishi",
+"Undo."
+],
+[
+36,
+"Samantha",
+"Undo."
+],
+[
+36,
+"Tessa",
+"Undo."
+],
+[
+37,
+"Daniel",
+"We do."
+],
+[
+37,
+"Karen",
+"Reading"
+],
+[
+37,
+"Moira",
+"Redo."
+],
+[
+37,
+"Rishi",
+"Redo."
+],
+[
+37,
+"Samantha",
+"Reado"
+],
+[
+37,
+"Tessa",
+"Redo."
+],
+[
+38,
+"Daniel",
+"Volume."
+],
+[
+38,
+"Karen",
+"Long enough."
+],
+[
+38,
+"Moira",
+"Volume up."
+],
+[
+38,
+"Rishi",
+"Volume R"
+],
+[
+38,
+"Samantha",
+"Volume up."
+],
+[
+38,
+"Tessa",
+"Volume up."
+],
+[
+39,
+"Daniel",
+"Volume down."
+],
+[
+39,
+"Karen",
+"Volume down."
+],
+[
+39,
+"Moira",
+"Volume down."
+],
+[
+39,
+"Rishi",
+"Volume down."
+],
+[
+39,
+"Samantha",
+"Volume down."
+],
+[
+39,
+"Tessa",
+"Volume down."
+],
+[
+40,
+"Daniel",
+"Muse."
+],
+[
+40,
+"Karen",
+"Mud."
+],
+[
+40,
+"Moira",
+"Mute."
+],
+[
+40,
+"Rishi",
+"Mute."
+],
+[
+40,
+"Samantha",
+"New"
+],
+[
+40,
+"Tessa",
+"Mute."
+],
+[
+41,
+"Daniel",
+"Pause the music."
+],
+[
+41,
+"Karen",
+"Pause the music."
+],
+[
+41,
+"Moira",
+"Pause the music."
+],
+[
+41,
+"Rishi",
+"Pause the music."
+],
+[
+41,
+"Samantha",
+"Pause the music."
+],
+[
+41,
+"Tessa",
+"Pause the music."
+],
+[
+42,
+"Daniel",
+"Next track"
+],
+[
+42,
+"Karen",
+"Next track."
+],
+[
+42,
+"Moira",
+"Next truck."
+],
+[
+42,
+"Rishi",
+"Next try."
+],
+[
+42,
+"Samantha",
+"Next track"
+],
+[
+42,
+"Tessa",
+"Next track"
+],
+[
+43,
+"Daniel",
+"Stop."
+],
+[
+43,
+"Karen",
+"Stop."
+],
+[
+43,
+"Moira",
+"Stop."
+],
+[
+43,
+"Rishi",
+"Stop."
+],
+[
+43,
+"Samantha",
+"Stop."
+],
+[
+43,
+"Tessa",
+"Stop."
+],
+[
+44,
+"Daniel",
+"Snapback."
+],
+[
+44,
+"Karen",
+"Snapback"
+],
+[
+44,
+"Moira",
+"Snuckbug"
+],
+[
+44,
+"Rishi",
+"Snap bite."
+],
+[
+44,
+"Samantha",
+"Snap back."
+],
+[
+44,
+"Tessa",
+"Snap back."
+],
+[
+45,
+"Daniel",
+"Undo that."
+],
+[
+45,
+"Karen",
+"Don't do that."
+],
+[
+45,
+"Moira",
+"Undo that."
+],
+[
+45,
+"Rishi",
+"Undo that."
+],
+[
+45,
+"Samantha",
+"Undo that."
+],
+[
+45,
+"Tessa",
+"Undo that."
+],
+[
+46,
+"Daniel",
+"Snap back to step three."
+],
+[
+46,
+"Karen",
+"Snap back to step 3."
+],
+[
+46,
+"Moira",
+"Snuck back to step 3."
+],
+[
+46,
+"Rishi",
+"Snap back to step 3."
+],
+[
+46,
+"Samantha",
+"Snap back to step 3."
+],
+[
+46,
+"Tessa",
+"Snap back to step three."
+],
+[
+47,
+"Daniel",
+"Hell."
+],
+[
+47,
+"Karen",
+"Hell."
+],
+[
+47,
+"Moira",
+"Tell."
+],
+[
+47,
+"Rishi",
+"Hello."
+],
+[
+47,
+"Samantha",
+"Yeah."
+],
+[
+47,
+"Tessa",
+"Hell."
+]
+],
+"neg": [
+[
+1,
+"Daniel",
+"Open calculator and work out 18% of 240."
+],
+[
+1,
+"Rishi",
+"Open calculator and work out 18% of 240."
+],
+[
+1,
+"Samantha",
+"Open calculator and workout 18% of 240."
+],
+[
+2,
+"Daniel",
+"Fill in the sign-up form with my details."
+],
+[
+2,
+"Rishi",
+"Fill in the sign up form with my details."
+],
+[
+2,
+"Samantha",
+"Fill in the sign up form with my details."
+],
+[
+3,
+"Daniel",
+"What is on my screen right now?"
+],
+[
+3,
+"Rishi",
+"What is on my screen right now?"
+],
+[
+3,
+"Samantha",
+"What is on my screen right now?"
+],
+[
+4,
+"Daniel",
+"Next time remind me to check this."
+],
+[
+4,
+"Rishi",
+"Next time remind me to check this."
+],
+[
+4,
+"Samantha",
+"Next time remind me to check this."
+],
+[
+5,
+"Daniel",
+"Send the report to Dama."
+],
+[
+5,
+"Rishi",
+"Send the report to Dana."
+],
+[
+5,
+"Samantha",
+"Send the report to Dana."
+],
+[
+6,
+"Daniel",
+"Tidy up my desktop."
+],
+[
+6,
+"Rishi",
+"Tidy up my desktop."
+],
+[
+6,
+"Samantha",
+"Tidy up my desktop."
+],
+[
+7,
+"Daniel",
+"Make this text bold."
+],
+[
+7,
+"Rishi",
+"Make this text bold."
+],
+[
+7,
+"Samantha",
+"Make this text bold."
+],
+[
+8,
+"Daniel",
+"Where did I save the invoice?"
+],
+[
+8,
+"Rishi",
+"Where did I save the invoice?"
+],
+[
+8,
+"Samantha",
+"Where did I save the invoice?"
+],
+[
+9,
+"Daniel",
+"Read me the first paragraph."
+],
+[
+9,
+"Rishi",
+"Read me the first paragraph."
+],
+[
+9,
+"Samantha",
+"Read me the first paragraph."
+],
+[
+10,
+"Daniel",
+"Thanks."
+],
+[
+10,
+"Rishi",
+"Thanks."
+],
+[
+10,
+"Samantha",
+"Thanks."
+],
+[
+11,
+"Daniel",
+"Hello there."
+],
+[
+11,
+"Rishi",
+"Hello there."
+],
+[
+11,
+"Samantha",
+"Hello there."
+],
+[
+12,
+"Daniel",
+"How much battery is left?"
+],
+[
+12,
+"Rishi",
+"How much battery is left?"
+],
+[
+12,
+"Samantha",
+"How much battery is left?"
+],
+[
+13,
+"Daniel",
+"Turn this into a table."
+],
+[
+13,
+"Rishi",
+"Turn this into a table."
+],
+[
+13,
+"Samantha",
+"Turn this into a table."
+]
+]
+}

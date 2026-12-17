@@ -260,14 +260,14 @@ export const INSTANT_COMMANDS: InstantCommandDef[] = [
   {
     id: 'snap-back',
     summary: 'Snap back the last task',
-    phrases: { en: ['snap back', 'snap [it] back', 'snap back [the] [last] task', 'rewind [the] [last] task', 'put [it|everything] back [the way it was]'] },
+    phrases: { en: ['snap back', 'snap [it] back', 'snapback', 'snap back [the] [last] task', 'rewind [the] [last] task', 'put [it|everything] back [the way it was]'] },
     steps: () => [{ kind: 'control', what: 'snap-back' }],
     changes: false,
   },
   {
     id: 'snap-back-to',
     summary: 'Snap back to a step of the last task',
-    phrases: { en: ['snap back to step {n}', 'rewind to step {n}', 'go back to step {n}', 'snap back to after step {n}'] },
+    phrases: { en: ['(snap back|snapback) to step {n}', 'rewind to step {n}', 'go back to step {n}', '(snap back|snapback) to after step {n}'] },
     steps: (s) => {
       const n = s.n ? parseCount(s.n) : null;
       return n === null ? [] : [{ kind: 'control', what: 'snap-back-to', step: Math.max(0, Math.floor(n)) }];

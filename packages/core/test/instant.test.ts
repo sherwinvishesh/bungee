@@ -65,6 +65,8 @@ describe('matching', () => {
     ['never mind', 'stop'],
     ['snap back', 'snap-back'],
     ['Hey Bungee, snap back', 'snap-back'],
+    // Speech recognisers often write it as one word.
+    ['Snapback.', 'snap-back'],
     ['what can I say?', 'help'],
   ])('"%s" runs %s', (input, expected) => {
     expect(id(input)).toBe(expected);
@@ -74,6 +76,7 @@ describe('matching', () => {
     expect(matchInstant('snap back to step 3', mac)?.steps).toEqual([{ kind: 'control', what: 'snap-back-to', step: 3 }]);
     expect(matchInstant('rewind to step two', mac)?.steps).toEqual([{ kind: 'control', what: 'snap-back-to', step: 2 }]);
     expect(matchInstant('Go back to step 12', mac)?.steps).toEqual([{ kind: 'control', what: 'snap-back-to', step: 12 }]);
+    expect(matchInstant('Snapback to step four.', mac)?.steps).toEqual([{ kind: 'control', what: 'snap-back-to', step: 4 }]);
   });
 
   it('counts scroll steps from digits and words', () => {
