@@ -14,6 +14,7 @@ interface Bridge {
   cancelPull(): void;
   permissions(): Promise<PermissionView | null>;
   openPermission(pane: 'accessibility' | 'screenRecording'): void;
+  resetPermissions(): Promise<{ ok: boolean; message: string }>;
   openPlayground(): void;
   finish(show: boolean): Promise<boolean>;
   onProgress(cb: (p: PullProgress) => void): void;
@@ -433,6 +434,7 @@ function renderPermissions(p: PermissionView | null): void {
     chip.textContent = word;
     chip.className = `chip ${id === 'perm-sr' && tone === 'bad' ? 'warn' : tone}`.trim();
   }
+  $('perm-stuck').hidden = !openedPane || (p.accessibility === 'granted' && p.screenRecording === 'granted');
   if (had && had.accessibility !== 'granted' && p.accessibility === 'granted') {
     say($('perm-msg'), 'Accessibility is on. Bungee can act now.', 'good');
     if (warnedAx) say(navMsg, '');
@@ -464,8 +466,23 @@ function permissionsOk(): boolean {
   return false;
 }
 
-$('open-ax').addEventListener('click', () => bungee.openPermission('accessibility'));
-$('open-sr').addEventListener('click', () => bungee.openPermission('screenRecording'));
+/** Set once the person has opened a pane, so the stale-entry help shows only when it can apply. */
+let openedPane = false;
+function openPane(pane: 'accessibility' | 'screenRecording'): void {
+  openedPane = true;
+  bungee.openPermission(pane);
+}
+$('open-ax').addEventListener('click', () => openPane('accessibility'));
+$('open-sr').addEventListener('click', () => openPane('screenRecording'));
+$('reset-perms').addEventListener('click', () => {
+  const btn = $('reset-perms') as HTMLButtonElement;
+  btn.disabled = true;
+  void bungee
+    .resetPermissions()
+    .then((r) => say($('perm-msg'), r.message, r.ok ? '' : 'warn'))
+    .catch(() => say($('perm-msg'), 'Could not reset. Remove Bungee from the list with the minus button instead.', 'warn'))
+    .finally(() => (btn.disabled = false));
+});
 
 // ---- Steps four and five ----
 

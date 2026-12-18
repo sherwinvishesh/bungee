@@ -196,6 +196,8 @@
         <div class="perm"><div><strong>Screen Recording</strong><p class="help">See apps that don’t describe their contents. Optional.</p></div><span id="perm-sr" class="chip"></span><button id="open-sr" class="btn" type="button">Open</button></div>
         <div id="perm-mic-row" class="perm"><div><strong>Microphone</strong><p class="help">For push-to-talk only. The system asks the first time you hold the talk key. Optional.</p></div><span id="perm-mic" class="chip"></span><button id="open-mic" class="btn" type="button">Open</button></div>
       </div>
+      <div id="perm-stuck" class="perm-stuck" hidden><p class="help">Turned Bungee on, but it still says Off here? macOS is remembering an older copy of Bungee. Reset removes that old entry; then turn Bungee on again.</p><button id="reset-perms" class="btn" type="button">Reset</button></div>
+      <p id="perm-msg" class="msg" role="status" aria-live="polite"></p>
     </section>
 
     <section id="diagnostics" class="sec" aria-labelledby="h-diagnostics">

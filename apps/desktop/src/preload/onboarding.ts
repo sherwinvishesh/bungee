@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('bungee', {
   cancelPull: () => ipcRenderer.send(ONBOARD.cancelPull),
   permissions: (): Promise<PermissionView | null> => ipcRenderer.invoke(ONBOARD.permissions),
   openPermission: (pane: string) => ipcRenderer.send(SETTINGS.openPermission, { pane: String(pane) }),
+  resetPermissions: (): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke(SETTINGS.resetPermissions),
   openPlayground: () => ipcRenderer.send(SETTINGS.openPlayground),
   finish: (show: boolean): Promise<boolean> => ipcRenderer.invoke(ONBOARD.finish, { show: show === true }),
   onProgress: (cb: (p: PullProgress) => void) => {

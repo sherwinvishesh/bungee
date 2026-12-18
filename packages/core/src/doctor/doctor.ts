@@ -123,7 +123,7 @@ export async function doctor(p: DoctorProbes): Promise<DoctorCheck[]> {
       add(
         ax === 'granted'
           ? { id: 'accessibility', title: 'Accessibility', state: 'ok', detail: 'On: Bungee can read controls and act.' }
-          : { id: 'accessibility', title: 'Accessibility', state: 'bad', detail: 'Off: Bungee can neither read the screen’s controls nor act.', fix: 'bungee permissions open accessibility, then turn on Bungee in the pane that opens.' },
+          : { id: 'accessibility', title: 'Accessibility', state: 'bad', detail: 'Off: Bungee can neither read the screen’s controls nor act.', fix: 'bungee permissions open accessibility, then turn on Bungee. Already on there? That switch belongs to an older copy of Bungee: press Reset under Permissions in Bungee’s Settings, or remove Bungee from the list with the minus button, then turn it on again.' },
       );
       add(
         sr === 'granted'

@@ -13,6 +13,7 @@ interface Bridge {
   localModels(baseUrl: string): Promise<{ name: string; bytes: number }[]>;
   setBehaviour(b: { mode?: string; level?: string; screenshots?: string }): Promise<SettingsView>;
   openPermission(pane: 'accessibility' | 'screenRecording'): void;
+  resetPermissions(): Promise<{ ok: boolean; message: string }>;
   openPlayground(): void;
   addFolder(): Promise<FolderAnswer>;
   removeFolder(path: string): Promise<SettingsView>;
@@ -552,6 +553,22 @@ function permChip(id: string, state: string | undefined): void {
 
 $('open-ax').addEventListener('click', () => bungee.openPermission('accessibility'));
 $('open-sr').addEventListener('click', () => bungee.openPermission('screenRecording'));
+$('reset-perms').addEventListener('click', () => {
+  const btn = $('reset-perms') as HTMLButtonElement;
+  const msg = $('perm-msg');
+  btn.disabled = true;
+  void bungee
+    .resetPermissions()
+    .then((r) => {
+      msg.textContent = r.message;
+      msg.className = `msg ${r.ok ? '' : 'warn'}`.trim();
+    })
+    .catch(() => {
+      msg.textContent = 'Could not reset. Remove Bungee from the list with the minus button instead.';
+      msg.className = 'msg warn';
+    })
+    .finally(() => (btn.disabled = false));
+});
 $('playground').addEventListener('click', () => bungee.openPlayground());
 
 // ---------------------------------------------------------------------------
@@ -850,6 +867,8 @@ function render(v: SettingsView): void {
   renderShortcut(v);
   permChip('perm-ax', v.permissions?.accessibility);
   permChip('perm-sr', v.permissions?.screenRecording);
+  // Settings is where people come back to when a switch seems stuck, so the help shows whenever one is off.
+  $('perm-stuck').hidden = !v.permissions || (v.permissions.accessibility === 'granted' && v.permissions.screenRecording === 'granted');
   const mic = v.voice.microphone;
   if (mic === 'not-determined') {
     $('perm-mic').className = 'chip';

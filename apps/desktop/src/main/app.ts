@@ -2,7 +2,7 @@
 // control channel and the lifecycle. It never calls the OS automation layer or a
 // model itself; the engine's utility process does that.
 
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { app, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerSaveBlocker, safeStorage, shell, systemPreferences, Tray, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
@@ -42,6 +42,7 @@ import { cleanAppName, COST_CAP_RANGE, dataFolderProblem, DEFAULT_SHORTCUT, fold
 import { canonicalShortcut, shortcutProblem } from '../shared/shortcut';
 import * as check from './validate';
 import { pictureView } from './picture';
+import { AskLog, buildId, ownBundleId, TCC_SERVICE, type Pane } from './permission-asks';
 import { registerScheme } from './pages';
 import { ORIGIN } from './page-path';
 import { ApprovalWindow, Bar, hardenSessions, OnboardingWindow, Overlays, SettingsWindow } from './windows';
@@ -291,10 +292,50 @@ function setPermissions(p: PermissionStatus): void {
   pushSettings();
 }
 
-/** Asking once is what puts Bungee in the system's list. The person flips the switch. */
-async function openPermission(pane: 'accessibility' | 'screenRecording'): Promise<void> {
-  await engine.call('request-permission', { kind: pane }, 5000).catch(() => undefined);
+let askLog: AskLog | null = null;
+function asks(): AskLog {
+  askLog ??= new AskLog(join(dataDir(), 'permission-asks.json'), buildId(process.execPath) ?? app.getVersion());
+  return askLog;
+}
+
+/**
+ * Asking once is what puts Bungee in the system's list; the system's request
+ * has its own button to the pane. So the first press for this build shows the
+ * request and nothing else, and later presses open the pane. The person flips
+ * the switch.
+ */
+async function openPermission(pane: Pane): Promise<void> {
+  if (process.platform === 'darwin' && asks().mark(pane)) {
+    const asked = await engine.call('request-permission', { kind: pane }, 5000).then(
+      () => true,
+      () => false,
+    );
+    if (asked) return;
+  }
   await engine.call('open-settings', { pane }, 5000);
+}
+
+/**
+ * For a switch that is on in the list but means nothing, because it was turned
+ * on for an older build. Removes only Bungee's own entry for each pane that is
+ * still off, then shows the system's request again. It never turns anything on.
+ */
+async function resetPermissions(): Promise<{ ok: boolean; message: string }> {
+  const id = process.platform === 'darwin' ? ownBundleId(process.execPath) : null;
+  if (!id) return { ok: false, message: 'Only a Bungee app on a Mac has entries to reset.' };
+  const now = await engine.call<PermissionStatus>('permissions', {}, 5000).catch(() => null);
+  const off = (['accessibility', 'screenRecording'] as const).filter((p) => !now || permissionWord(now[p]) !== 'granted');
+  if (off.length === 0) return { ok: true, message: 'Both are on already. Nothing to reset.' };
+  for (const pane of off) {
+    const done = await new Promise<boolean>((resolve) => {
+      execFile('/usr/bin/tccutil', ['reset', TCC_SERVICE[pane], id], { timeout: 10_000 }, (err) => resolve(!err));
+    });
+    if (!done) return { ok: false, message: 'The system did not remove the old entry. Remove Bungee from the list with the minus button instead.' };
+    asks().forget(pane);
+  }
+  await openPermission(off[0] ?? 'accessibility');
+  await refreshPermissions();
+  return { ok: true, message: 'Removed the old entry. Turn Bungee on again when the system asks, or in the list.' };
 }
 
 async function refreshPermissions(): Promise<void> {
@@ -958,6 +999,10 @@ function registerSettingsIpc(): void {
   ipcMain.on(SETTINGS.openPermission, (e, raw: unknown) => {
     const p = check.pane(raw);
     if (own(e) && p) void openPermission(p).catch(() => undefined);
+  });
+  ipcMain.handle(SETTINGS.resetPermissions, async (e) => {
+    if (!own(e)) return { ok: false, message: '' };
+    return resetPermissions().catch(() => ({ ok: false, message: 'Could not reach the helper. Try again in a moment.' }));
   });
   ipcMain.on(SETTINGS.openPlayground, (e) => {
     if (own(e)) launchPlayground();

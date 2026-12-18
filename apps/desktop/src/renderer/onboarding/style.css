@@ -76,6 +76,8 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--signal); margi
 
 /* 03 */
 .perm-list { display: grid; gap: 10px; }
+.perm-stuck { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; margin-top: 10px; }
+.perm-stuck[hidden] { display: none; }
 .perm { display: grid; grid-template-columns: 1fr auto auto; gap: 14px; align-items: center; padding: 14px 16px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); }
 .perm .help { margin-top: 3px; }
 

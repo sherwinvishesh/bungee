@@ -168,6 +168,8 @@ export const SETTINGS = {
   localModels: 'settings:local-models',
   setBehaviour: 'settings:set-behaviour',
   openPermission: 'settings:open-permission',
+  /** Removes Bungee's own stale entries in the system's privacy lists, then asks again. */
+  resetPermissions: 'settings:reset-permissions',
   openPlayground: 'settings:open-playground',
   /** Opens the system folder picker; only a folder the person picks there is approved. */
   addFolder: 'settings:add-folder',

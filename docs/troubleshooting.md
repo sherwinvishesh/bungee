@@ -15,7 +15,9 @@ Start with `bungee doctor`. It checks the common causes below and prints a fix f
 
 ## Bungee says it cannot see or act
 
-- **"Accessibility is off."** Run `bungee permissions open accessibility` and turn on Bungee in the pane. A rebuilt or reinstalled app with a different signature needs the switch again: turn it off and on.
+- **"Accessibility is off."** Run `bungee permissions open accessibility`, or press Open settings in Bungee. The first press shows the system's own request; its button opens the pane. Turn on Bungee there.
+- **Bungee is on in the Accessibility list, but Bungee still says Off.** Bungee isn't notarized, so macOS knows each build by a hash of its signature. After an update or a rebuild, the switch in the list still belongs to the old copy and means nothing to the new one. Turning it off and on does not help. Press Reset under Permissions in Bungee's Settings (or on the permissions step of the first-run guide). It removes only Bungee's own old entry with the system's `tccutil reset`, then the system asks again and you turn Bungee on. By hand: select Bungee in the list, press the minus button, then press Open settings in Bungee and turn the new entry on.
+- **Two windows at once when asking for a permission.** Fixed: Bungee now shows the system's request the first time and opens the pane only on later presses.
 - **It works from names only and misses things drawn in a picture.** Screen Recording is off, or Settings › What leaves › Screenshots is set to Never. Small local models also cannot click from a picture alone; a larger or cloud model can.
 - **"The screen is locked."** Bungee refuses every action while the screen is locked, so typed keys can never reach the lock screen. Unlock it and ask again.
 - **A shortcut "needs Drive mode".** An app in the background often ignores key presses, and its document commands (Undo, Select All) are greyed out until it is in front. Switch to Drive mode for that task, or bring the app forward.
