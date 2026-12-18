@@ -15,7 +15,8 @@ export type Command =
   | { cmd: 'open'; release: string | null; yes: boolean }
   | { cmd: 'install'; release: string | null; yes: boolean; fromSource: boolean }
   | { cmd: 'uninstall'; data: boolean; yes: boolean }
-  | { cmd: 'models'; action: 'list' | 'probe' };
+  | { cmd: 'models'; action: 'list' }
+  | { cmd: 'models-pull'; name: string; yes: boolean };
 
 export interface Parsed {
   command: Command;
@@ -48,6 +49,9 @@ Usage:
                                Remove the app. --data also removes settings, the journal
                                and downloaded speech models
   bungee models list           Show local model servers here and the models they have
+  bungee models pull <name> [--yes]
+                               Ask the Ollama on this computer to download a model
+  bungee models probe          The same as bungee model test
   bungee run <what to do>      Ask Bungee to do something and wait for the result
       --preview                  Only show what it would do
       --app <name>               Work in this app
@@ -219,7 +223,12 @@ export function parseArgs(argv: string[]): Parsed {
       return { ...base, command: { cmd: 'uninstall', data: flags.data, yes: flags.yes } };
     case 'models': {
       const action = rest[0] ?? 'list';
-      if (rest.length > 1 || (action !== 'list' && action !== 'probe')) throw new UsageError('Use bungee models list. Pull a model in the app, or with your model server.');
+      if (action === 'pull') {
+        if (rest.length !== 2) throw new UsageError('Use bungee models pull <name>, for example bungee models pull qwen3-vl:2b-instruct.');
+        return { ...base, command: { cmd: 'models-pull', name: rest[1]!, yes: flags.yes } };
+      }
+      if (rest.length > 1 || (action !== 'list' && action !== 'probe')) throw new UsageError('Use bungee models list, bungee models pull <name> or bungee models probe.');
+      if (action === 'probe') return { ...base, command: { cmd: 'model-test' } };
       return { ...base, command: { cmd: 'models', action } };
     }
     case 'key': {

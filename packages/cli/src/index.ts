@@ -7,6 +7,7 @@ import { appDataDir, ControlClient, ControlError, controlEndpoint, doctor, docto
 import { serveMcp } from '@bungee/mcp';
 import { EXIT, exitForStatus, HELP, parseArgs, UsageError, type Command, type Parsed } from './args';
 import { nodeProbes } from './doctor';
+import { modelNameOk, pullOllama, PullError } from './models';
 import { DEFAULT_RELEASE, describeLocation, exec, findApp, FROM_SOURCE, install, LauncherError, openApp, osWords, progressBar, releaseLocation, sizeWords, type Exec, type Place } from './launcher';
 
 export * from './args';
@@ -250,6 +251,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
   }
   const c0 = p.command;
   if (c0.cmd === 'open' || c0.cmd === 'install' || c0.cmd === 'uninstall') return launch(c0, p, io);
+  if (c0.cmd === 'models-pull') return pull(c0.name, p, io);
   if (c0.cmd === 'models') {
     const servers = (await Promise.all([probeOllama(), probeLmStudio()])).filter((x) => x !== null);
     const lines = servers.map((s) => `${s.name ?? 'Ollama'} ${s.version} is running here.\n${s.models.map((m) => `  ${m}${s.seeing.includes(m) ? '  (can see)' : ''}`).join('\n') || '  No models yet.'}`);
@@ -305,6 +307,40 @@ async function yes(p: Parsed, io: Io, question: string): Promise<boolean | null>
   if (!io.ask) return null;
   const a = (await io.ask(`${question} [y/N] `)).trim().toLowerCase();
   return a === 'y' || a === 'yes';
+}
+
+/** bungee models pull: the local Ollama downloads the model; Bungee shows its progress. */
+async function pull(name: string, p: Parsed, io: Io): Promise<number> {
+  const say = (value: unknown, text: string) => print(p, io, value, text);
+  const fail = (code: string, msg: string, exit: number): number => {
+    if (p.json) io.out(`${JSON.stringify({ error: code, message: msg })}\n`);
+    else io.err(`${msg}\n`);
+    return exit;
+  };
+  if (!modelNameOk(name)) return fail('bad-name', `${JSON.stringify(name)} is not a model name.`, EXIT.usage);
+  const ok = await yes(p, io, `Ask Ollama on this computer to download ${name} from its library?`);
+  if (ok === null) return fail('needs-yes', 'Nobody is here to say yes. Add --yes to download without a question.', EXIT.needsPerson);
+  if (!ok) return fail('declined', 'Nothing was downloaded.', EXIT.stopped);
+  let last = 0;
+  try {
+    await pullOllama(name, {
+      ...(io.launcher?.fetch ? { fetch: io.launcher.fetch } : {}),
+      progress: (done, total) => {
+        if (!io.tty || p.json || p.quiet || total <= 0) return;
+        const now = Date.now();
+        if (done < total && now - last < 100) return;
+        last = now;
+        io.err(`\r${progressBar(done, total)}`);
+      },
+    });
+  } catch (e) {
+    if (io.tty && !p.json && !p.quiet) io.err('\n');
+    const code = e instanceof PullError ? e.code : 'failed';
+    return fail(code, e instanceof Error ? e.message : String(e), code === 'no-server' ? EXIT.notRunning : EXIT.failed);
+  }
+  if (io.tty && !p.json && !p.quiet) io.err('\n');
+  say({ model: name, pulled: true }, `Pulled ${name}. Choose it in Settings › Model, or: bungee model ollama ${name}`);
+  return EXIT.ok;
 }
 
 /** bungee, bungee install and bungee uninstall: the app itself, not a running Bungee. */
