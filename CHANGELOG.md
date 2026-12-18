@@ -32,6 +32,8 @@ The first version. What works, and how well it was checked, is in `STATUS.md`; t
 - A chosen Ollama model that is not downloaded is now shown as a problem (in the bar, Settings and `bungee doctor`) instead of as ready.
 - Settings › Permissions has a **Reset** button. An unsigned build is a new app to macOS after every rebuild or upgrade, so an old Accessibility switch can be on while the new copy is denied; Reset clears Bungee's old entries so macOS asks again.
 - macOS's own permission request is shown once per build; after that the button only opens the right System Settings pane, so the two no longer pile up.
+- `bungee uninstall` takes Bungee off the lists in Privacy & Security before it removes the app, and forgets that the app already asked, so a reinstall starts clean. `bungee install` does the same when a different build replaces the one installed. Neither touches the lists for a chosen install folder (`BUNGEE_INSTALL_DIR`).
+- Packaging removes the unpacked `Bungee.app` once the zip is made, so Spotlight no longer lists a second Bungee from inside the project.
 
 ### Checks
 
