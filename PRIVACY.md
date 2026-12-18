@@ -31,7 +31,7 @@ Everything is in the app-data folder (`~/Library/Application Support/Bungee` on 
 
 - **Settings**, including the model you chose and the apps you excluded.
 - **API keys**, in the operating system's secret store (macOS Keychain, Windows DPAPI, the Linux secret service) through Electron's `safeStorage`. Not in a plain file. A key added with `bungee key --session` is held in memory only.
-- **The journal** of recent tasks, so snap back can undo them: each step's target, the value before and after, and how to reverse it. Text typed into fields is in it, because snap back needs it.
+- **The journal** of recent tasks (the newest 50, older ones are dropped when the engine starts), so snap back can undo them: each step's target, the value before and after, and how to reverse it. Text typed into fields is in it, because snap back needs it.
 - **The vault**: copies of files a task replaced, so snap back can put them back. It is trimmed at 7 days or 2 GB by default; both can be changed in Settings.
 - **The speech model**, if you downloaded it (661 MB).
 

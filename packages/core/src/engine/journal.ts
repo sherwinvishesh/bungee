@@ -6,7 +6,7 @@
 // interrupted (a crash, a killed process), so it is marked uncertain: it may or
 // may not have happened.
 
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, writeSync, existsSync, chmodSync } from 'node:fs';
+import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync, existsSync, chmodSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { ElementState, Rect, Target, TextSelection, WindowId } from '@bungee/driver';
 import type { ModelAction } from '../actions/types';
@@ -205,7 +205,43 @@ export class FileJournalStore implements JournalStore {
     }
     return out;
   }
+
+  /**
+   * Keeps the newest `keep` tasks, with every snap back made since the oldest of
+   * them, and drops everything older, so the file and each read of it stay small.
+   * The new file is written beside the old one and renamed over it, so a crash
+   * leaves one or the other whole. Run it when no task is running. Returns how
+   * many records were dropped.
+   */
+  trim(keep: number): number {
+    const records = this.read();
+    const work: number[] = [];
+    records.forEach((r, i) => {
+      if (r.type === 'task-start' && !r.snapBackOf) work.push(i);
+    });
+    if (work.length <= keep) return 0;
+    const from = work[work.length - Math.max(0, keep)] ?? records.length;
+    const kept = new Set<string>();
+    for (let i = from; i < records.length; i++) {
+      const r = records[i]!;
+      if (r.type === 'task-start') kept.add(r.task);
+    }
+    const left = records.filter((r, i) => i >= from && kept.has(r.task));
+    const tmp = `${this.path}.trim`;
+    const fd = openSync(tmp, 'w', 0o600);
+    try {
+      writeSync(fd, left.map((r) => `${JSON.stringify(r)}\n`).join(''));
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(tmp, this.path);
+    return records.length - left.length;
+  }
 }
+
+/** How many tasks the journal keeps for snap back and the timeline. */
+export const JOURNAL_KEEP_TASKS = 50;
 
 export type StepStatus = 'done' | 'failed' | 'uncertain';
 

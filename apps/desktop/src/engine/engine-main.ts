@@ -8,6 +8,7 @@ import {
   DEFAULT_SIGHT,
   Engine,
   FileJournalStore,
+  JOURNAL_KEEP_TASKS,
   FileTools,
   FreedesktopBin,
   Vault,
@@ -221,7 +222,14 @@ async function start(c: EngineConfig): Promise<void> {
       .catch(() => undefined)
       .finally(() => setTimeout(() => process.exit(3), 50));
   });
-  const journal = new Journal(new FileJournalStore(join(c.dataDir, 'journal', 'journal.jsonl')));
+  const store = new FileJournalStore(join(c.dataDir, 'journal', 'journal.jsonl'));
+  // No task is running yet, so this is the moment to let the oldest tasks go.
+  try {
+    store.trim(JOURNAL_KEEP_TASKS);
+  } catch (e) {
+    console.error(`Could not trim the journal: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  const journal = new Journal(store);
   vault = new Vault({ dir: join(c.dataDir, 'vault') });
   useFiles(c.files);
   const files = new FileTools({ bin: systemBin(d), vault, home: c.homeDir });

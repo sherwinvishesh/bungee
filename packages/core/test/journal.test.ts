@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { appendFileSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Snapshot, SnapshotElement, Target } from '@bungee/driver';
@@ -81,6 +81,32 @@ describe('journal', () => {
     expect(statSync(join(path, '..')).mode & 0o777).toBe(0o700);
     const again = new Journal(new FileJournalStore(path));
     expect(again.lastTask()!.steps[0]!.status).toBe('uncertain');
+  });
+  it('trims to the newest tasks, keeps their snap backs and an interrupted last task, and stays private', () => {
+    const path = join(tempDir(), 'trim', 'journal.jsonl');
+    const store = new FileJournalStore(path);
+    const j = new Journal(store);
+    const start = (t: string, snapBackOf?: string) => j.startTask(t, { request: t, provider: 'p', level: 'smart', mode: 'background', ...(snapBackOf ? { snapBackOf } : {}) });
+    for (let i = 1; i <= 6; i++) {
+      start(`w${i}`);
+      j.outcome(`w${i}`, j.intent(`w${i}`, intent), { ok: true, confirmed: true, after: { value: 'x', enabled: true, focused: true } });
+      j.endTask(`w${i}`, 'done', 'ok');
+    }
+    start('s5', 'w5');
+    j.reversal('s5', { task: 'w5', step: 1 }, 'start');
+    j.reversal('s5', { task: 'w5', step: 1 }, 'end', 'reversed');
+    j.endTask('s5', 'done', 'snapped back');
+    start('w7');
+    j.intent('w7', intent); // the engine was killed here: no outcome, no end
+    expect(store.trim(10)).toBe(0);
+    const dropped = store.trim(3);
+    expect(dropped).toBe(16); // w1 to w4, four records each
+    const after = new Journal(new FileJournalStore(path));
+    expect(after.tasks().map((t) => t.task)).toEqual(['w5', 'w6', 's5', 'w7']);
+    expect(after.task('w5')!.steps[0]!.reversal?.result).toBe('reversed');
+    expect(after.lastWorkTask()!.steps[0]!.status).toBe('uncertain');
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect(existsSync(`${path}.trim`)).toBe(false);
   });
 });
 
