@@ -74,7 +74,11 @@ Tested with the official MCP client library (`packages/mcp/test/mcp.test.ts`, an
 
 - The lockfile is committed, versions are exact, and install scripts are off for every package (`.npmrc`). Electron's binary is fetched by `npm run setup` and verified.
 - Dependencies are few, and `THIRD_PARTY_NOTICES.md` is generated from the lockfile and checked when packaging.
-- *Not built yet:* `npm audit` and signature checks in CI, and checksum-pinned downloads for the managed local model and the npm launcher (milestones 8 and 9).
+- **The speech model** is pinned to one revision and every file is checked against a SHA-256 hash before it is used (`packages/speech/src/catalog.ts`).
+- **The npm launcher** (`bungee-irci`) has no dependencies and no install script, so installing it runs nothing and fetches nothing. When it downloads the app, with your yes, it reads the release list, accepts only https (or plain http to this computer), refuses file names that point anywhere but the release, checks the size and SHA-256 before unpacking, checks the unpacked app's bundle id, and installs for your user only. A tampered download is refused and nothing is left behind (`packages/cli/test/launcher.test.ts`, and `scripts/check-release.mjs` against a local release server). On Windows it unpacks with Windows' own `tar.exe` by its full path, never one found in the current folder.
+- **Local models** are fetched by your own model server, not by Bungee. `bungee models pull` only asks the Ollama at 127.0.0.1 to do it.
+- **The app is not signed** with an Apple Developer ID yet, so macOS cannot vouch for it. Check the SHA-256 in the release's `SHA256SUMS` against the zip before opening it.
+- *Not built yet:* `npm audit` and signature checks in CI (the workflow exists but has not run), and a managed local-model download (off and not offered).
 
 ## Privacy
 

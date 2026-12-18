@@ -83,6 +83,17 @@ Push-to-talk needs a speech model. Settings downloads it from the address below,
 |---|---|---|---|
 | NVIDIA Parakeet TDT 0.6B v2 (English), int8 ONNX export | CC BY 4.0 | https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2 | Parakeet TDT 0.6B v2 by NVIDIA, licensed CC BY 4.0; ONNX export by the sherpa-onnx project (Apache-2.0). NVIDIA does not endorse Bungee. |
 
+## Models your own model server downloads (not shipped)
+
+Bungee does not download or ship language models. When you pick a suggested local model in the first-run window, or run `bungee models pull`, Bungee asks the Ollama on your computer to fetch it from Ollama's library, and the model's own licence applies. The suggested models are:
+
+| Model | Licence | Source | Note |
+|---|---|---|---|
+| Qwen3-VL 2B Instruct (`qwen3-vl:2b-instruct`, the default) | Apache-2.0 | https://ollama.com/library/qwen3-vl | By the Qwen team. Licence read from the model's own licence file on this computer. |
+| Qwen3-VL 4B and 8B Instruct (`qwen3-vl:4b-instruct`, `qwen3-vl:8b-instruct`) | Apache-2.0 | https://ollama.com/library/qwen3-vl | By the Qwen team, published under the same licence as the 2B model. Not downloaded here. |
+
+Any other model you choose comes with its own terms; Ollama shows them with `ollama show --license <model>`.
+
 ## Used to build and test Bungee (not shipped)
 
 | Package | Version | Licence | Source |
