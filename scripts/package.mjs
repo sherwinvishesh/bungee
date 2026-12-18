@@ -160,8 +160,12 @@ run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', appPath, zip]);
 // The list bungee install checks downloads against.
 run(node, [join(root, 'scripts', 'release-manifest.mjs'), out]);
 const mb = (p) => (Number(run('du', ['-sk', p]).split('\t')[0]) / 1024).toFixed(0);
+const appMb = mb(appPath);
+// The zip is what gets installed. A Bungee.app left in this folder shows up in Spotlight beside the
+// installed one, and opening it runs a second copy from inside the project.
+rmSync(dirname(appPath), { recursive: true, force: true });
 console.log(`
 Packaged in ${((Date.now() - t) / 1000).toFixed(1)} s
-  ${appPath}  (${mb(appPath)} MB)
-  ${zip}  (${(statSync(zip).size / 1048576).toFixed(0)} MB)
+  ${zip}  (${(statSync(zip).size / 1048576).toFixed(0)} MB; the app inside is ${appMb} MB)
+  Install it with: node packages/cli/dist/bungee.cjs install --release ./release
   signed ad hoc, fuses: ${Object.entries(fuseState).map(([k, v]) => `${k}=${v}`).join(' ')}`);

@@ -285,12 +285,60 @@ export async function installFrom(archive: string, file: ReleaseFile, p: Place, 
   return target;
 }
 
+/** A hash of a Mac app's code seal. Each build has its own; null when there is none. */
+export function sealOf(app: string): string | null {
+  try {
+    return createHash('sha256').update(readFileSync(join(app, 'Contents', '_CodeSignature', 'CodeResources'))).digest('hex');
+  } catch {
+    return null;
+  }
+}
+
+/** The privacy lists macOS keeps Bungee in: Accessibility, Screen Recording, Input Monitoring, posting input, the microphone. */
+export const PRIVACY_LISTS = ['Accessibility', 'ScreenCapture', 'ListenEvent', 'PostEvent', 'Microphone'] as const;
+
+/** The app's record of which system requests this build has shown, in its data folder. */
+export const ASK_RECORD = 'permission-asks.json';
+
+const LSREGISTER = '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
+
+/**
+ * Takes Bungee off the system's privacy lists. It never turns anything on.
+ *
+ * Bungee is signed ad hoc, so macOS knows each build by its code hash. After a
+ * new build, or a reinstall, the old switch stays on in System Settings while
+ * meaning nothing, and Bungee reads "off" under a switch that shows "on".
+ * Clearing the entries lets the installed build ask again. macOS takes the
+ * bundle id only while an app with it is installed and known to it.
+ */
+export async function clearPrivacy(app: string, run: Exec = exec): Promise<boolean> {
+  await run(LSREGISTER, ['-f', app]).catch(() => '');
+  let all = true;
+  for (const list of PRIVACY_LISTS) {
+    const ok = await run('/usr/bin/tccutil', ['reset', list, APP_ID]).then(
+      () => true,
+      () => false,
+    );
+    all &&= ok;
+  }
+  return all;
+}
+
+/**
+ * Whether to touch the system's privacy lists. They belong to the bundle id, so
+ * every copy of Bungee shares them; a chosen install folder (a test, or a second
+ * copy) leaves them to the copy the person uses.
+ */
+export function ownsPrivacy(p: Place): boolean {
+  return p.os === 'darwin' && !p.env.BUNGEE_INSTALL_DIR;
+}
+
 /** The whole path: read the list, pick this system's build, check it, install it. */
 export async function install(
   l: Location,
   p: Place,
   hooks: { confirm(release: Release, file: ReleaseFile): Promise<boolean>; progress?: Progress; fetch?: typeof fetch; run?: Exec },
-): Promise<{ app: string; release: Release; file: ReleaseFile } | null> {
+): Promise<{ app: string; release: Release; file: ReleaseFile; newBuild: boolean } | null> {
   const release = await readRelease(l, hooks.fetch);
   const file = pickFile(release, p.os, p.arch);
   if (!(await hooks.confirm(release, file))) return null;
@@ -300,8 +348,10 @@ export async function install(
   try {
     const archive = join(staging, file.name);
     await fetchChecked(l, file, archive, hooks.progress, hooks.fetch);
+    const before = p.os === 'darwin' ? sealOf(appIn(dir, p.os)) : null;
     const app = await installFrom(archive, file, p, staging, hooks.run);
-    return { app, release, file };
+    // A different build took the place of one that was there.
+    return { app, release, file, newBuild: before !== null && sealOf(app) !== before };
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }

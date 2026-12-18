@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { EXIT, main, type Io } from '../src/index';
-import { MANIFEST, parseRelease, pickFile, progressBar, releaseLocation, type Release } from '../src/launcher';
+import { MANIFEST, parseRelease, pickFile, progressBar, releaseLocation, type Place, type Release } from '../src/launcher';
 
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 const good = { version: '0.1.0', files: [{ os: 'darwin', arch: 'arm64', name: 'Bungee-0.1.0-mac-arm64.zip', sha256: 'a'.repeat(64), size: 10 }] };
@@ -60,10 +60,14 @@ describe.skipIf(process.platform !== 'darwin')('installing from a release server
   const plist = (id: string) =>
     `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>${id}</string><key>CFBundleExecutable</key><string>Bungee</string></dict></plist>\n`;
 
-  /** A stand-in Bungee.app: the right shape, a symlink like Electron's frameworks have, and no real code. */
-  function fakeApp(dir: string, id: string): Buffer {
+  /** A stand-in Bungee.app: the right shape, a symlink like Electron's frameworks have, and no real code. A seal stands for a signed build. */
+  function fakeApp(dir: string, id: string, seal?: string): Buffer {
     const app = join(dir, 'Bungee.app');
     mkdirSync(join(app, 'Contents', 'MacOS'), { recursive: true });
+    if (seal) {
+      mkdirSync(join(app, 'Contents', '_CodeSignature'));
+      writeFileSync(join(app, 'Contents', '_CodeSignature', 'CodeResources'), seal);
+    }
     mkdirSync(join(app, 'Contents', 'Frameworks', 'Thing.framework', 'Versions', 'A'), { recursive: true });
     writeFileSync(join(app, 'Contents', 'Info.plist'), plist(id));
     writeFileSync(join(app, 'Contents', 'MacOS', 'Bungee'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
@@ -85,18 +89,31 @@ describe.skipIf(process.platform !== 'darwin')('installing from a release server
     return `${base}/${dir}`;
   }
 
-  function io(env: NodeJS.ProcessEnv, answer?: string): Io & { text: () => string; opened: string[] } {
+  /**
+   * Every test gets a stand-in for clearing the system's privacy entries: the real one works by
+   * bundle id, so it would clear the switches of the Bungee this computer actually uses.
+   */
+  function io(env: NodeJS.ProcessEnv, answer?: string, at?: Place): Io & { text: () => string; opened: string[]; cleared: { app: string; there: boolean }[] } {
     let text = '';
     const opened: string[] = [];
+    const cleared: { app: string; there: boolean }[] = [];
     return {
       out: (s) => (text += s),
       err: (s) => (text += s),
       env,
       version: 'test',
       ...(answer !== undefined ? { ask: async () => answer } : {}),
-      launcher: { place: { os: 'darwin', arch: 'arm64', env }, open: (a) => opened.push(a) },
+      launcher: {
+        place: at ?? { os: 'darwin', arch: 'arm64', env },
+        open: (a) => opened.push(a),
+        clearPrivacy: async (app) => {
+          cleared.push({ app, there: existsSync(app) });
+          return true;
+        },
+      },
       text: () => text,
       opened,
+      cleared,
     };
   }
 
@@ -214,7 +231,53 @@ describe.skipIf(process.platform !== 'darwin')('installing from a release server
     expect(existsSync(join(env.BUNGEE_INSTALL_DIR, 'Bungee.app'))).toBe(false);
     expect(existsSync(join(env.BUNGEE_HOME, 'settings.json'))).toBe(true);
     expect(await main(['install', '--release', where, '--yes'], io(env))).toBe(EXIT.ok);
-    expect(await main(['uninstall', '--data', '--yes'], io(env))).toBe(EXIT.ok);
+    const u = io(env);
+    expect(await main(['uninstall', '--data', '--yes'], u)).toBe(EXIT.ok);
     expect(existsSync(env.BUNGEE_HOME)).toBe(false);
+    // A chosen install folder is a test or a second copy; the system's lists belong to every copy.
+    expect([...t.cleared, ...u.cleared]).toEqual([]);
+  });
+
+  /** An install in the person's own place: no chosen folder, a home of its own. */
+  const ownPlace = (name: string) => {
+    const d = join(tmp, name);
+    mkdirSync(join(d, 'home'), { recursive: true });
+    const env = { BUNGEE_HOME: join(d, 'home') };
+    const at: Place = { os: 'darwin', arch: 'arm64', env, home: join(d, 'user') };
+    return { env, at, app: join(d, 'user', 'Applications', 'Bungee.app') };
+  };
+
+  it('clears Bungee from the privacy lists and forgets its asks before it removes the app', async () => {
+    const { env, at, app } = ownPlace('own-remove');
+    const where = serve('own-remove', release([{ name: 'Bungee-0.1.0-mac-arm64.zip', body: zip }]), { 'Bungee-0.1.0-mac-arm64.zip': zip });
+    expect(await main(['install', '--release', where, '--yes'], io(env, undefined, at))).toBe(EXIT.ok);
+    writeFileSync(join(env.BUNGEE_HOME, 'permission-asks.json'), '["accessibility@x"]');
+    writeFileSync(join(env.BUNGEE_HOME, 'settings.json'), '{}');
+    const t = io(env, undefined, at);
+    expect(await main(['uninstall', '--yes'], t)).toBe(EXIT.ok);
+    // macOS takes the bundle id only while the app is there, so the entries go first.
+    expect(t.cleared).toEqual([{ app, there: true }]);
+    expect(existsSync(app)).toBe(false);
+    expect(existsSync(join(env.BUNGEE_HOME, 'permission-asks.json'))).toBe(false);
+    expect(existsSync(join(env.BUNGEE_HOME, 'settings.json'))).toBe(true);
+    expect(t.text()).toMatch(/Privacy & Security/);
+  });
+
+  it('clears the old switches when a different build replaces the installed one, and not for the same build', async () => {
+    const { env, at, app } = ownPlace('own-upgrade');
+    mkdirSync(join(tmp, 'seal-a'));
+    mkdirSync(join(tmp, 'seal-b'));
+    const a = fakeApp(join(tmp, 'seal-a'), 'app.bungee.desktop', 'build a');
+    const b = fakeApp(join(tmp, 'seal-b'), 'app.bungee.desktop', 'build b');
+    const from = (name: string, body: Buffer) => serve(name, release([{ name: 'Bungee-0.1.0-mac-arm64.zip', body }]), { 'Bungee-0.1.0-mac-arm64.zip': body });
+    const first = io(env, undefined, at);
+    expect(await main(['install', '--release', from('up-a1', a), '--yes'], first)).toBe(EXIT.ok);
+    const same = io(env, undefined, at);
+    expect(await main(['install', '--release', from('up-a2', a), '--yes'], same)).toBe(EXIT.ok);
+    expect([...first.cleared, ...same.cleared]).toEqual([]);
+    const next = io(env, undefined, at);
+    expect(await main(['install', '--release', from('up-b', b), '--yes'], next)).toBe(EXIT.ok);
+    expect(next.cleared).toEqual([{ app, there: true }]);
+    expect(next.text()).toMatch(/new build[\s\S]*Privacy & Security/);
   });
 });

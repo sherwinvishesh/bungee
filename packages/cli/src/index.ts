@@ -10,7 +10,7 @@ import { serveMcp } from '@bungee/mcp';
 import { EXIT, exitForStatus, HELP, parseArgs, UsageError, type Command, type Parsed } from './args';
 import { nodeProbes } from './doctor';
 import { modelNameOk, pullOllama, PullError } from './models';
-import { DEFAULT_RELEASE, describeLocation, exec, findApp, FROM_SOURCE, install, LauncherError, openApp, osWords, progressBar, releaseLocation, sizeWords, type Exec, type Place } from './launcher';
+import { ASK_RECORD, clearPrivacy, DEFAULT_RELEASE, describeLocation, exec, findApp, FROM_SOURCE, install, LauncherError, openApp, osWords, ownsPrivacy, progressBar, releaseLocation, sizeWords, type Exec, type Place } from './launcher';
 
 export * from './args';
 
@@ -30,7 +30,7 @@ export interface Io {
   /** Whether standard error is a terminal, for the progress bar. */
   tty?: boolean;
   /** Stand-ins for tests: where this is, how commands run, how the app opens. */
-  launcher?: { place?: Place; fetch?: typeof fetch; run?: Exec; open?(app: string): void };
+  launcher?: { place?: Place; fetch?: typeof fetch; run?: Exec; open?(app: string): void; clearPrivacy?(app: string): Promise<boolean> };
 }
 
 type Outcome =
@@ -376,6 +376,7 @@ async function pull(name: string, p: Parsed, io: Io): Promise<number> {
 async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall' }>, p: Parsed, io: Io): Promise<number> {
   const here = place(io);
   const run = io.launcher?.run ?? exec;
+  const forget = io.launcher?.clearPrivacy ?? ((app: string) => clearPrivacy(app, run));
   const say = (value: unknown, text: string) => print(p, io, value, text);
   const fail = (e: unknown): number => {
     const msg = e instanceof Error ? e.message : String(e);
@@ -405,8 +406,18 @@ async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall
       client.close();
       await new Promise((r) => setTimeout(r, 1500));
     }
+    // Left behind, Bungee's switches show "on" for the next install and mean nothing. macOS takes
+    // the bundle id only while the app is there, so they go first; the app's record of having
+    // asked goes too, so a reinstall asks the system again.
+    let privacy: boolean | null = null;
+    if (app && ownsPrivacy(here)) {
+      privacy = await forget(app);
+      if (!c.data) rmSync(join(data, ASK_RECORD), { force: true });
+    }
     for (const x of what) rmSync(x, { recursive: true, force: true });
-    say({ removed: what }, `Removed ${what.join(' and ')}.${c.data ? '' : ' Your settings are kept; add --data to remove them too.'}`);
+    const lists =
+      privacy === true ? ' Bungee was taken off the lists in Privacy & Security.' : privacy === false ? ' Some of Bungee’s switches in Privacy & Security could not be cleared; remove Bungee there with the minus button.' : '';
+    say({ removed: what, ...(privacy !== null ? { privacyCleared: privacy } : {}) }, `Removed ${what.join(' and ')}.${lists}${c.data ? '' : ' Your settings are kept; add --data to remove them too.'}`);
     return EXIT.ok;
   }
 
@@ -466,7 +477,18 @@ async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall
       run,
     });
     if (!result) return EXIT.stopped;
-    say({ installed: result.app, version: result.release.version, sha256: result.file.sha256 }, `Installed Bungee ${result.release.version} at ${result.app}. Its checksum matched.`);
+    // The old build's switches would show "on" and mean nothing for this one.
+    const privacy = result.newBuild && ownsPrivacy(here) ? await forget(result.app) : null;
+    const lists =
+      privacy === true
+        ? ' It is a new build, so the old switches in Privacy & Security were cleared: turn Bungee on again when it asks.'
+        : privacy === false
+          ? ' It is a new build: if a switch in Privacy & Security shows Bungee on but Bungee says it is off, remove Bungee there with the minus button and turn it on again.'
+          : '';
+    say(
+      { installed: result.app, version: result.release.version, sha256: result.file.sha256, ...(privacy !== null ? { privacyCleared: privacy } : {}) },
+      `Installed Bungee ${result.release.version} at ${result.app}. Its checksum matched.${lists}`,
+    );
     if (c.cmd === 'open') (io.launcher?.open ?? ((a: string) => openApp(a, here.os)))(result.app);
     return EXIT.ok;
   } catch (e) {
