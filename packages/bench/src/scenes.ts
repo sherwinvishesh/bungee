@@ -395,3 +395,72 @@ export function browserApp(): { spec: FakeAppSpec; state: BrowserState } {
   };
   return { spec, state };
 }
+
+/** Seconds as a player shows them: 150 is 2:30. */
+export function clock(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/**
+ * A browser window playing a video, as a video site shows it: a seek slider that counts
+ * seconds and says where it is ("0:38 of 6:45"), and the site's keys (l and j jump ten
+ * seconds, the arrows five, k pauses). The slider stays inside the video's length.
+ */
+export function videoPageApp(appId: string, name: string, title: string, at: number, length = 405): FakeAppSpec {
+  const move = (desk: FakeDesktop, app: FakeApp, by: number): void => {
+    const seek = desk.node(appId, 'seek');
+    seek.value = String(Math.min(length, Math.max(0, Number(seek.value ?? 0) + by)));
+    seek.valueText = `${clock(Number(seek.value))} of ${clock(length)}`;
+    // The player's own time readout follows the seek bar, as it does on the real page.
+    desk.node(appId, 'time').name = `${clock(Number(seek.value))} / ${clock(length)}`;
+    app.log.push(`seek:${seek.value}`);
+  };
+  return {
+    appId,
+    name,
+    windows: [
+      {
+        id: `${appId}-video`,
+        title: `${title} - YouTube - ${name}`,
+        bounds: { x: 60, y: 40, width: 1200, height: 800 },
+        root: [
+          { role: 'toolbar', name: 'Toolbar', children: [{ role: 'button', name: 'Back' }, { id: 'address', role: 'textfield', name: 'Address and search bar', value: 'https://www.youtube.com/watch?v=b7Xq2' }] },
+          {
+            role: 'webarea',
+            name: `${title} - YouTube`,
+            children: [
+              { role: 'heading', name: title },
+              {
+                role: 'group',
+                name: 'YouTube Video Player',
+                children: [
+                  { id: 'play', role: 'button', name: 'Pause (k)', onPress: 'playPause' },
+                  { id: 'seek', role: 'slider', name: 'Seek slider', value: String(at), min: 0, max: length, valueText: `${clock(at)} of ${clock(length)}`, onChange: 'seeked', bounds: { x: 80, y: 600, width: 1100, height: 6 } },
+                  { id: 'time', role: 'text', name: `${clock(at)} / ${clock(length)}` },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    behaviours: {
+      seeked: ({ desk, app }) => move(desk, app, 0),
+      playPause: ({ desk, app }) => {
+        const play = desk.node(appId, 'play');
+        play.name = play.name === 'Pause (k)' ? 'Play (k)' : 'Pause (k)';
+        app.log.push(play.name === 'Play (k)' ? 'paused' : 'playing');
+      },
+      'key:l': ({ desk, app }) => move(desk, app, 10),
+      'key:j': ({ desk, app }) => move(desk, app, -10),
+      'key:right': ({ desk, app }) => move(desk, app, 5),
+      'key:left': ({ desk, app }) => move(desk, app, -5),
+    },
+  };
+}
+
+/** Bungee's own bar, in front of whatever the person was using, as it is when they type a task. */
+export function bungeeBar(): FakeAppSpec {
+  return { appId: 'app.bungee.desktop', name: 'Bungee', isOwn: true, windows: [{ id: 'bar', title: 'Bungee', bounds: { x: 400, y: 860, width: 600, height: 60 }, root: [] }] };
+}

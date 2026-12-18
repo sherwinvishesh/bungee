@@ -19,6 +19,59 @@ final class Listener: @unchecked Sendable {
     var loop: CFRunLoop?
     var lastMove = 0.0
     var lastScroll = 0.0
+    private var _input = false
+    private var _talk = false
+    /// Option went down on its own and has not come back up.
+    private var optionHeld = false
+    /// Something else joined Option during this hold; "cancel" has been sent.
+    private var spoiled = false
+
+    var input: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return _input }
+        set { lock.lock(); _input = newValue; lock.unlock() }
+    }
+
+    var talk: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return _talk }
+        set {
+            lock.lock()
+            _talk = newValue
+            if !newValue { optionHeld = false; spoiled = false }
+            lock.unlock()
+        }
+    }
+
+    /// What a flagsChanged event means for push-to-talk, if anything.
+    func talkFlags(optionKey: Bool, option: Bool, others: Bool) -> String? {
+        lock.lock(); defer { lock.unlock() }
+        guard _talk else { return nil }
+        if optionHeld {
+            if !option {
+                optionHeld = false
+                let wasSpoiled = spoiled
+                spoiled = false
+                return wasSpoiled ? nil : "up"
+            }
+            if others && !spoiled { spoiled = true; return "cancel" }
+            return nil
+        }
+        // Only the Option key itself going down starts a hold, never letting go of another modifier.
+        if optionKey && option && !others {
+            optionHeld = true
+            spoiled = false
+            return "down"
+        }
+        return nil
+    }
+
+    /// A key or mouse button joined a hold: "cancel", once.
+    func talkInterrupted() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard _talk, optionHeld, !spoiled else { return false }
+        spoiled = true
+        return true
+    }
+
     /// Where the pointer came to rest. A hand on the mouse jitters a few points; only a real move counts.
     var anchor: CGPoint?
     var lastSeen = 0.0
@@ -71,10 +124,13 @@ private let tapCallback: CGEventTapCallBack = { _, type, event, _ in
         let reported = name.map { ["escape", "enter", "space", "tab", "backspace", "delete", "up", "down", "left", "right"].contains($0) } ?? false
         emit(["ev": "input", "kind": "key", "key": reported ? name! : "other", "at": at])
     case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+        if listener.talkInterrupted() { emitTalk("cancel", at) }
+        guard input else { break }
         // A click on Bungee's own bar (Stop, the talk button) is not taking over the desktop.
         if isOwnAt(event.location) { break }
         emit(["ev": "input", "kind": "mouse-button", "at": at])
     case .mouseMoved, .leftMouseDragged, .rightMouseDragged:
+        guard input else { break }
         let p = event.location
         let rested = at - listener.lastSeen > 400
         listener.lastSeen = at

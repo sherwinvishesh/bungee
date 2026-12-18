@@ -152,6 +152,17 @@ const SOLVERS: Record<string, () => ScriptedModel> = {
   }),
   'web-address': () => webSolver(null)(),
   'web-search': () => webSolver('lofi music')(),
+  // The window the person was using is the one described; set its seek bar, then show it.
+  'video-seek': solver(() => {
+    let set = false;
+    return (s) => {
+      const seek = s.must('slider', 'Seek slider');
+      // The player's own readout has to agree, or a careful model will not call it done.
+      if (set) return done('The video is at 2:30.', [seek, s.must('text', '2:30 / 6:45')]);
+      set = true;
+      return [{ do: 'set', ref: seek, value: 150 }];
+    };
+  }),
 };
 
 /** Types into the address bar or YouTube's search box, then presses Enter, as a person would. */

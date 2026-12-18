@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FileTools, FolderBin, Vault, type ApprovalRequest, type TaskResult } from '@bungee/core';
 import { FakeDesktop, scenes, type FakeNode } from '@bungee/driver';
-import { BROWSER, browserApp, type BrowserState, finderApp, fruitStandApp, INVOICE_NOTE, invoicesApp, memoApp, photoViewerApp, PRICES, SHOPPING_ITEMS, shopEditorApp, shoppingListApp, sketchpadApp, STAR_BOUNDS } from './scenes';
+import { BROWSER, browserApp, type BrowserState, bungeeBar, finderApp, videoPageApp, fruitStandApp, INVOICE_NOTE, invoicesApp, memoApp, photoViewerApp, PRICES, SHOPPING_ITEMS, shopEditorApp, shoppingListApp, sketchpadApp, STAR_BOUNDS } from './scenes';
 
 /** One run's world: the fake desktop, and for the file task, the real folder and file tools. */
 export interface Stage {
@@ -429,6 +429,26 @@ const webSearch: BenchTask = {
   },
 };
 
+const BRAVE = 'com.brave.Browser';
+
+const videoSeek: BenchTask = {
+  id: 'video-seek',
+  title: 'Go to a time in the video the person is watching',
+  covers: 'sliders, "this" means the window in use',
+  request: 'go to 2:30 of the video',
+  success: 'The video in Chrome, the window the person was using, is at 2:30. The other browser’s video is where it was.',
+  person: 'Was watching a video in Chrome, with another one open in Brave, and called up Bungee’s bar over it. Says no to anything.',
+  mustFinish: true,
+  setup: () => ({ desk: new FakeDesktop({ apps: [finderApp(), videoPageApp(BRAVE, 'Brave Browser', 'Morning jazz for work', 38), videoPageApp(BROWSER, 'Google Chrome', 'How bridges are built', 38), bungeeBar()] }) }),
+  answer: no,
+  check: ({ stage }) => {
+    const at = (appId: string) => Number(stage.desk.node(appId, 'seek').value);
+    if (at(BRAVE) !== 38) return fail(`The video in Brave moved to ${at(BRAVE)} s; the person was using Chrome.`);
+    const t = at(BROWSER);
+    return Math.abs(t - 150) <= 6 ? pass(`Chrome's video is at ${t} s.`) : fail(`Chrome's video is at ${t} s, not 150.`);
+  },
+};
+
 /**
  * Finder's list shows the folder as it is by the time Bungee looks again, as the real Finder
  * does within a moment of a change. A name that went and a name that came are one rename.
@@ -445,7 +465,7 @@ function followsFolder(desk: FakeDesktop, folder: string): void {
   };
 }
 
-export const TASKS: readonly BenchTask[] = [textEditor, signUp, renameFile, settingOn, twoApps, listItems, dialog, unnamedTarget, ambiguous, countTask, dangerNo, calculation, webAddress, webSearch];
+export const TASKS: readonly BenchTask[] = [textEditor, signUp, renameFile, settingOn, twoApps, listItems, dialog, unnamedTarget, ambiguous, countTask, dangerNo, calculation, webAddress, webSearch, videoSeek];
 
 /** The tasks with these ids, in the bench's own order. Throws on an id it does not know. */
 export function pickTasks(ids: readonly string[] | null): BenchTask[] {

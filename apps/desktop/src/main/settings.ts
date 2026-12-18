@@ -35,6 +35,8 @@ export interface Settings {
   afterSpeaking: AfterSpeaking;
   /** Read Bungee's answers aloud with the computer's own voices. */
   spokenReplies: boolean;
+  /** Keep Bungee's small pill at the bottom of the screen when it has nothing to show. */
+  showPill: boolean;
   /**
    * Encrypt saved keys with the system's secret store (the Keychain on macOS). Off by
    * default: keys are saved in Bungee's folder, readable only by this user, so nothing
@@ -52,7 +54,7 @@ export type AfterSpeaking = 'run' | 'fill';
  */
 export const DEFAULT_SHORTCUT = 'CommandOrControl+Shift+Space';
 
-export const DEFAULTS: Settings = { version: SETTINGS_VERSION, shortcut: DEFAULT_SHORTCUT, mode: 'background', level: 'smart', screenshots: 'when-needed', model: DEFAULT_CHOICE, fileFolders: [], vaultDays: 7, vaultGb: 2, excludedApps: [], maxCostUsd: 1, onboarded: false, talk: true, afterSpeaking: 'run', spokenReplies: false, lockKeys: false };
+export const DEFAULTS: Settings = { version: SETTINGS_VERSION, shortcut: DEFAULT_SHORTCUT, mode: 'background', level: 'smart', screenshots: 'when-needed', model: DEFAULT_CHOICE, fileFolders: [], vaultDays: 7, vaultGb: 2, excludedApps: [], maxCostUsd: 1, onboarded: false, talk: true, afterSpeaking: 'run', spokenReplies: false, lockKeys: false, showPill: true };
 
 export const MAX_FILE_FOLDERS = 20;
 
@@ -127,6 +129,7 @@ export function parseSettings(raw: unknown): Settings {
     talk: typeof o.talk === 'boolean' ? o.talk : DEFAULTS.talk,
     afterSpeaking: o.afterSpeaking === 'fill' || o.afterSpeaking === 'run' ? o.afterSpeaking : DEFAULTS.afterSpeaking,
     spokenReplies: o.spokenReplies === true,
+    showPill: typeof o.showPill === 'boolean' ? o.showPill : DEFAULTS.showPill,
     lockKeys: o.lockKeys === true,
   };
 }
