@@ -1,7 +1,9 @@
 // The bungee command. It talks to a running Bungee over the local control
 // channel (a user-only socket with a token) and never approves anything.
 
+import { spawn } from 'node:child_process';
 import { existsSync, rmSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { appDataDir, ControlClient, ControlError, controlEndpoint, doctor, doctorText, osKind, probeLmStudio, probeOllama, readToken, tokenPath, type AppName, type DoctorProbes } from '@bungee/core';
 import { serveMcp } from '@bungee/mcp';
@@ -225,6 +227,31 @@ async function runCommand(c: Command, p: Parsed, io: Io, client: ControlClient):
   }
 }
 
+/** The folder holding Bungee's source, found by walking up from here, or null. */
+export function sourceRoot(from: string): string | null {
+  for (let d = resolve(from); ; d = dirname(d)) {
+    if (existsSync(join(d, 'scripts', 'bench.mjs')) && existsSync(join(d, 'packages', 'bench', 'package.json'))) return d;
+    if (dirname(d) === d) return null;
+  }
+}
+
+/** The bench lives in the source tree. An installed bungee can only say where to get it. */
+async function bench(args: string[], io: Io): Promise<number> {
+  const root = sourceRoot(io.env.BUNGEE_SOURCE ?? process.cwd());
+  if (!root) {
+    io.err('The bench runs from a copy of Bungee’s source. Clone it, run npm ci, then run bungee bench (or npm run bench) inside that folder.\n');
+    return EXIT.usage;
+  }
+  return new Promise<number>((done) => {
+    const child = spawn(process.execPath, [join(root, 'scripts', 'bench.mjs'), ...args], { cwd: root, stdio: 'inherit', env: io.env });
+    child.on('error', (e) => {
+      io.err(`Could not start the bench: ${e.message}\n`);
+      done(EXIT.failed);
+    });
+    child.on('close', (code) => done(code === 0 ? EXIT.ok : code === 2 ? EXIT.usage : EXIT.failed));
+  });
+}
+
 export async function main(argv: string[], io: Io): Promise<number> {
   let p: Parsed;
   try {
@@ -244,6 +271,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
     io.out(`${io.version}\n`);
     return EXIT.ok;
   }
+  if (p.command.cmd === 'bench') return bench(p.command.args, io);
   if (p.command.cmd === 'doctor') {
     const checks = await doctor(io.probes ?? nodeProbes({ dev: p.dev, env: io.env, ...(p.timeoutMs ? { timeoutMs: p.timeoutMs } : {}) }));
     print(p, io, { version: io.version, checks }, `bungee ${io.version}\n${doctorText(checks)}`);

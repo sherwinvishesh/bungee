@@ -16,7 +16,8 @@ export type Command =
   | { cmd: 'install'; release: string | null; yes: boolean; fromSource: boolean }
   | { cmd: 'uninstall'; data: boolean; yes: boolean }
   | { cmd: 'models'; action: 'list' }
-  | { cmd: 'models-pull'; name: string; yes: boolean };
+  | { cmd: 'models-pull'; name: string; yes: boolean }
+  | { cmd: 'bench'; args: string[] };
 
 export interface Parsed {
   command: Command;
@@ -63,6 +64,8 @@ Usage:
   bungee status                Show what Bungee is doing
   bungee doctor                Check this computer, permissions and models, and say how
                                to fix what is missing. Works when Bungee is not running
+  bungee bench [options]       Run the benchmark on practice scenes. Needs a copy of the
+                               source; bungee bench --help lists the options
   bungee look [--app <name>]   Describe what Bungee can see in the front app
   bungee permissions           Show which permissions Bungee has
   bungee permissions open accessibility|screen-recording
@@ -105,6 +108,8 @@ Approvals are never given from here. Bungee asks you in its own window.
 `;
 
 export function parseArgs(argv: string[]): Parsed {
+  // The bench has its own options, so everything after the word goes to it untouched.
+  if (argv[0] === 'bench') return { command: { cmd: 'bench', args: argv.slice(1) }, json: false, dev: false, quiet: false, timeoutMs: null };
   const flags = { json: false, dev: false, quiet: false, preview: false, elements: false, session: false, yes: false, data: false, fromSource: false };
   let app: string | null = null;
   let release: string | null = null;

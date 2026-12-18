@@ -3,10 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ControlServer, controlEndpoint, ensurePrivateDir, tokenPath, writeToken, type ControlHandler, type DoctorProbes } from '@bungee/core';
-import { EXIT, exitForStatus, main, parseArgs, UsageError } from '../src/index';
+import { EXIT, exitForStatus, main, parseArgs, sourceRoot, UsageError } from '../src/index';
 
 describe('parseArgs', () => {
   it('opens a permission pane by its plain name', () => {
+    expect(parseArgs(['bench', '--model', 'openai:gpt-6-luna', '--runs', '3']).command).toEqual({ cmd: 'bench', args: ['--model', 'openai:gpt-6-luna', '--runs', '3'] });
     expect(parseArgs(['permissions']).command).toEqual({ cmd: 'permissions' });
     expect(parseArgs(['permissions', 'open', 'screen-recording']).command).toEqual({ cmd: 'permissions-open', pane: 'screenRecording' });
     expect(parseArgs(['permissions', 'open', 'accessibility']).command).toEqual({ cmd: 'permissions-open', pane: 'accessibility' });
@@ -87,6 +88,22 @@ describe('parseArgs', () => {
     expect(exitForStatus('needs-person')).toBe(EXIT.needsPerson);
     expect(exitForStatus('done-unconfirmed')).toBe(EXIT.needsPerson);
     expect(exitForStatus('something new')).toBe(EXIT.failed);
+  });
+});
+
+describe('bungee bench', () => {
+  it('finds the source folder from inside it, and says where to get it from outside', async () => {
+    expect(sourceRoot(join(__dirname, '..', 'src'))).toBe(join(__dirname, '..', '..', '..'));
+    const away = mkdtempSync(join(tmpdir(), 'bungee-bench-'));
+    try {
+      expect(sourceRoot(away)).toBeNull();
+      const err: string[] = [];
+      const code = await main(['bench'], { env: { BUNGEE_SOURCE: away }, out: () => {}, err: (s: string) => err.push(s), version: '0.0.0' });
+      expect(code).toBe(EXIT.usage);
+      expect(err.join('')).toContain('runs from a copy of Bungee');
+    } finally {
+      rmSync(away, { recursive: true, force: true });
+    }
   });
 });
 
