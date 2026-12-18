@@ -134,6 +134,13 @@ export const audio: Check<AudioMsg> = (v) => {
   return { samples: o.samples, sampleRate: SPEECH_RATE };
 };
 
+/** The Keychain lock, on or off; nothing else. */
+export const keyLock: Check<{ on: boolean }> = (v) => {
+  if (typeof v !== 'object' || v === null) return null;
+  const o = v as Record<string, unknown>;
+  return Object.keys(o).length === 1 && typeof o.on === 'boolean' ? { on: o.on } : null;
+};
+
 export interface VoiceMsg {
   talk?: boolean;
   afterSpeaking?: 'run' | 'fill';

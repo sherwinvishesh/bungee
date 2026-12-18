@@ -193,10 +193,12 @@ async function ready(): Promise<void> {
   settings = new SettingsStore(dataDir());
   // A development build started with BUNGEE_DEV_ENV_KEYS=1 may use keys from its environment (tests);
   // they are never written anywhere. A packaged app only uses keys the person saved.
-  keys = new KeyStore(dataDir(), safeStorage, !app.isPackaged && process.env.BUNGEE_DEV_ENV_KEYS === '1' ? process.env : null);
-  // Any Keychain prompt is answered now, before the engine starts: Electron stops a helper
-  // process whose app stays blocked for about 15 seconds, and a prompt can easily take that long.
-  keys.unlock();
+  keys = new KeyStore(dataDir(), safeStorage, !app.isPackaged && process.env.BUNGEE_DEV_ENV_KEYS === '1' ? process.env : null, settings.get().lockKeys);
+  // Keys are saved in Bungee's folder unless the person turned on the Keychain lock. Any
+  // Keychain prompt (the lock is on, or an earlier version's locked keys move to the file
+  // once) is answered now, before the engine starts: Electron stops a helper process whose
+  // app stays blocked for about 15 seconds, and a prompt can easily take that long.
+  keys.prepare();
   const s = settings.get();
   view = {
     busy: false,
@@ -897,6 +899,7 @@ function settingsView(): SettingsView {
     model: whatLeaves(s),
     keys: keyStates,
     secureStorage: secretStoreLikely(),
+    lockKeys: keys.isLocked(),
     mode: s.mode,
     level: s.level,
     screenshots: s.screenshots,
@@ -977,7 +980,7 @@ async function saveKey(m: check.KeyMsg): Promise<{ ok: boolean; message: string;
     const message = e instanceof NoSecretStore ? e.message : 'Bungee could not save the key.';
     return { ok: false, message, view: settingsView() };
   }
-  let message = m.session ? 'Key kept until Bungee quits.' : 'Key saved, encrypted by your system’s keychain.';
+  let message = m.session ? 'Key kept until Bungee quits.' : keys.isLocked() ? 'Key saved, locked by your system’s keychain.' : 'Key saved.';
   if (settings.get().model.kind === m.kind) {
     try {
       await applyModel();
@@ -1083,6 +1086,21 @@ function registerSettingsIpc(): void {
     if (!own(e)) return refuse();
     if (!k) return { ok: false, message: 'That doesn’t look like a key. Paste it again, without spaces or line breaks.', view: settingsView() };
     return saveKey(k);
+  });
+  ipcMain.handle(SETTINGS.setKeyLock, (e, raw: unknown) => {
+    const m = check.keyLock(raw);
+    if (!own(e) || !m) return refuse();
+    try {
+      const r = keys.setLocked(m.on);
+      settings.update({ lockKeys: keys.isLocked() });
+      const lost = r.dropped > 0 ? ` ${r.dropped === 1 ? 'One key' : `${r.dropped} keys`} could not be unlocked; paste ${r.dropped === 1 ? 'it' : 'them'} again.` : '';
+      const message = m.on ? 'Saved keys are now locked by your system’s keychain.' : `Saved keys are now kept in Bungee’s folder, readable only by your account.${lost}`;
+      pushSettings();
+      return { ok: r.dropped === 0, message, view: settingsView() };
+    } catch (err) {
+      const message = err instanceof NoSecretStore ? err.message : 'Bungee could not change where keys are kept.';
+      return { ok: false, message, view: settingsView() };
+    }
   });
   ipcMain.handle(SETTINGS.clearKey, async (e, raw: unknown) => {
     const k = check.kind(raw);

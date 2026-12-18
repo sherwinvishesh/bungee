@@ -146,8 +146,12 @@ export interface ModelStatus {
 export interface KeyStatus {
   /** Saved for this provider. */
   saved: boolean;
-  /** 'keychain' when encrypted by the OS; 'session' when kept in memory only until Bungee quits; 'environment' in a development build. */
-  where: 'keychain' | 'session' | 'environment' | null;
+  /**
+   * 'file' when saved in Bungee's folder, readable only by this user; 'keychain' when the
+   * person turned on the Keychain lock; 'session' when kept in memory only until Bungee
+   * quits; 'environment' in a development build.
+   */
+  where: 'file' | 'keychain' | 'session' | 'environment' | null;
 }
 
 export interface ProbeView {
@@ -171,6 +175,8 @@ export interface SettingsView {
   keys: Record<ModelKind, KeyStatus>;
   /** False when the system has no secret store to encrypt keys with. */
   secureStorage: boolean;
+  /** The person turned on the Keychain lock: saved keys are encrypted with the system's secret store. Off by default. */
+  lockKeys: boolean;
   mode: 'preview' | 'background' | 'drive';
   level: 'every-step' | 'smart' | 'free-run';
   screenshots: ScreenshotSetting;

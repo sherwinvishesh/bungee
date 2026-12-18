@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { KeyStore, NoSecretStore, type Cipher } from '../src/main/keys';
+import { KeyStore, NoSecretStore, parseKeyFile, type Cipher } from '../src/main/keys';
 import { dataFolderProblem, DEFAULTS, parseSettings, SettingsStore } from '../src/main/settings';
 import * as check from '../src/main/validate';
 import { cleanKey, cleanUrl, DEFAULT_CHOICE, kindInfo, KINDS, parseChoice, pullable } from '../src/shared/models';
@@ -35,27 +35,121 @@ describe('keys', () => {
   });
   const fresh = () => (dir = mkdtempSync(join(tmpdir(), 'bungee-keys-')));
 
-  it('writes only ciphertext, private to this user, and reads it back after a restart', () => {
+  const locked = (cipher: Cipher = fakeCipher()) => new KeyStore(dir, cipher, null, true);
+
+  it('saves a key in a private NAME=value file by default, never asking the secret store', () => {
     fresh();
-    new KeyStore(dir, fakeCipher()).set('openai', KEY);
-    const file = join(dir, 'keys.json');
+    const cipher = fakeCipher();
+    const store = new KeyStore(dir, cipher);
+    store.set('openai', KEY);
+    const file = join(dir, 'keys.env');
     expect(statSync(file).mode & 0o777).toBe(0o600);
-    const raw = readFileSync(file, 'utf8');
-    expect(raw).not.toContain(KEY);
-    const again = new KeyStore(dir, fakeCipher());
+    expect(readFileSync(file, 'utf8')).toMatch(new RegExp(`^OPENAI_API_KEY=${KEY}$`, 'm'));
+    const again = new KeyStore(dir, cipher);
     expect(again.get('openai')).toBe(KEY);
-    expect(again.status('openai')).toEqual({ saved: true, where: 'keychain' });
+    expect(again.status('openai')).toEqual({ saved: true, where: 'file' });
     expect(again.status('anthropic')).toEqual({ saved: false, where: null });
+    expect(again.prepare()).toEqual({ moved: 0, dropped: 0 });
+    expect(cipher.calls).toBe(0);
+    expect(() => statSync(join(dir, 'keys.json'))).toThrow();
   });
 
-  it('never falls back to plain text when there is no secret store', () => {
+  it('reads a key file edited by hand, and makes a file others can read private again', () => {
+    fresh();
+    const file = join(dir, 'keys.env');
+    writeFileSync(file, `# mine\n\nexport OPENAI_API_KEY="${KEY}"\nGOOGLE_API_KEY='g-key-123456789'\nANTHROPIC_API_KEY=has spaces in it\nNOT_A_KEY=sk-whatever-123\nbroken line\n`, { mode: 0o644 });
+    const store = new KeyStore(dir, fakeCipher());
+    expect(store.get('openai')).toBe(KEY);
+    expect(store.get('gemini')).toBe('g-key-123456789');
+    expect(store.get('anthropic')).toBeNull();
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(parseKeyFile('OPENAI_API_KEY=\nOPENAI_API_KEY=short')).toEqual({});
+  });
+
+  it('removes a key, and the file with the last one', () => {
+    fresh();
+    const store = new KeyStore(dir, fakeCipher());
+    store.set('openai', KEY);
+    store.set('gemini', 'g-key-123456789');
+    store.clear('openai');
+    expect(readFileSync(join(dir, 'keys.env'), 'utf8')).not.toContain(KEY);
+    expect(store.get('gemini')).toBe('g-key-123456789');
+    store.clear('gemini');
+    expect(() => statSync(join(dir, 'keys.env'))).toThrow();
+  });
+
+  it('with the lock on, writes only ciphertext, private to this user, and reads it back after a restart', () => {
+    fresh();
+    locked().set('openai', KEY);
+    const file = join(dir, 'keys.json');
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(readFileSync(file, 'utf8')).not.toContain(KEY);
+    expect(() => statSync(join(dir, 'keys.env'))).toThrow();
+    const again = locked();
+    expect(again.get('openai')).toBe(KEY);
+    expect(again.status('openai')).toEqual({ saved: true, where: 'keychain' });
+  });
+
+  it('with the lock on, never falls back to plain text when there is no secret store', () => {
     fresh();
     for (const cipher of [fakeCipher({ available: false }), fakeCipher({ backend: 'basic_text' })]) {
-      const store = new KeyStore(dir, cipher);
+      const store = locked(cipher);
       expect(store.secure()).toBe(false);
       expect(() => store.set('openai', KEY)).toThrow(NoSecretStore);
+      const plain = new KeyStore(dir, cipher);
+      plain.set('gemini', 'g-key-123456789');
+      expect(() => plain.setLocked(true)).toThrow(NoSecretStore);
+      expect(plain.isLocked()).toBe(false);
+      expect(plain.get('gemini')).toBe('g-key-123456789');
     }
     expect(() => statSync(join(dir, 'keys.json'))).toThrow();
+  });
+
+  it('turning the lock on encrypts the saved keys and removes the file; turning it off brings them back', () => {
+    fresh();
+    const store = new KeyStore(dir, fakeCipher());
+    store.set('openai', KEY);
+    expect(store.setLocked(true)).toEqual({ moved: 1, dropped: 0 });
+    expect(() => statSync(join(dir, 'keys.env'))).toThrow();
+    expect(readFileSync(join(dir, 'keys.json'), 'utf8')).not.toContain(KEY);
+    expect(store.status('openai').where).toBe('keychain');
+    expect(store.get('openai')).toBe(KEY);
+    expect(store.setLocked(false)).toEqual({ moved: 1, dropped: 0 });
+    expect(() => statSync(join(dir, 'keys.json'))).toThrow();
+    expect(store.status('openai').where).toBe('file');
+    expect(new KeyStore(dir, fakeCipher()).get('openai')).toBe(KEY);
+  });
+
+  it('moves keys an earlier version locked into the file once at start, and drops one that no longer decrypts', () => {
+    fresh();
+    locked().set('openai', KEY);
+    locked().set('anthropic', 'sk-ant-0123456789');
+    const store = new KeyStore(dir, fakeCipher());
+    expect(store.status('openai').saved).toBe(false);
+    expect(store.prepare()).toEqual({ moved: 2, dropped: 0 });
+    expect(() => statSync(join(dir, 'keys.json'))).toThrow();
+    expect(store.get('openai')).toBe(KEY);
+    expect(store.prepare()).toEqual({ moved: 0, dropped: 0 });
+
+    locked().set('gemini', 'g-key-123456789');
+    const broken = new KeyStore(dir, fakeCipher({ broken: true }));
+    expect(broken.prepare()).toEqual({ moved: 0, dropped: 1 });
+    expect(broken.get('gemini')).toBeNull();
+    expect(broken.get('openai')).toBe(KEY);
+  });
+
+  it('does not ask the secret store at start for a key already saved in the file', () => {
+    fresh();
+    locked().set('openai', 'sk-old-key-0000000');
+    new KeyStore(dir, fakeCipher()).set('openai', KEY);
+    let decrypts = 0;
+    const c = fakeCipher();
+    const inner = c.decryptString;
+    const counting: Cipher = { ...c, decryptString: (b: Buffer) => (decrypts++, inner(b)) };
+    const store = new KeyStore(dir, counting);
+    expect(store.prepare()).toEqual({ moved: 0, dropped: 0 });
+    expect(decrypts).toBe(0);
+    expect(store.get('openai')).toBe(KEY);
   });
 
   it('keeps a session key in memory only, and it wins over a saved one until cleared', () => {
@@ -65,23 +159,23 @@ describe('keys', () => {
     store.setForSession('openai', 'sk-session-key-000');
     expect(store.get('openai')).toBe('sk-session-key-000');
     expect(store.status('openai').where).toBe('session');
-    expect(readFileSync(join(dir, 'keys.json'), 'utf8')).not.toContain('session');
+    expect(readFileSync(join(dir, 'keys.env'), 'utf8')).not.toContain('session');
     store.clear('openai');
     expect(store.get('openai')).toBeNull();
     expect(new KeyStore(dir, fakeCipher()).get('openai')).toBeNull();
   });
 
-  it('only asks the secret store when a key is saved', () => {
+  it('only asks the secret store when the lock is on and a key is saved', () => {
     fresh();
     const cipher = fakeCipher();
-    const store = new KeyStore(dir, cipher);
+    const store = locked(cipher);
     store.status('openai');
     store.get('openai');
     store.setForSession('openai', KEY);
     expect(cipher.calls).toBe(0);
   });
 
-  it('opens the secret store once at start only when a key is saved, and never throws', () => {
+  it('with the lock on, opens the secret store once at start only when a key is saved, and never throws', () => {
     fresh();
     let decrypts = 0;
     const counting = (broken = false): Cipher => {
@@ -89,22 +183,23 @@ describe('keys', () => {
       const inner = c.decryptString;
       return { ...c, decryptString: (b: Buffer) => (decrypts++, inner(b)) };
     };
-    new KeyStore(dir, counting()).unlock();
+    locked(counting()).prepare();
     expect(decrypts).toBe(0);
-    new KeyStore(dir, fakeCipher()).set('openai', KEY);
-    new KeyStore(dir, counting()).unlock();
+    locked().set('openai', KEY);
+    locked(counting()).prepare();
     expect(decrypts).toBe(1);
-    expect(() => new KeyStore(dir, counting(true)).unlock()).not.toThrow();
+    expect(() => locked(counting(true)).prepare()).not.toThrow();
     expect(decrypts).toBe(2);
+    expect(locked().get('openai')).toBe(KEY);
   });
 
-  it('treats a key that no longer decrypts as missing', () => {
+  it('treats a locked key that no longer decrypts as missing', () => {
     fresh();
-    new KeyStore(dir, fakeCipher()).set('gemini', KEY);
-    expect(new KeyStore(dir, fakeCipher({ broken: true })).get('gemini')).toBeNull();
+    locked().set('gemini', KEY);
+    expect(locked(fakeCipher({ broken: true })).get('gemini')).toBeNull();
   });
 
-  it('reads the environment only when told to, and ignores odd entries in the file', () => {
+  it('reads the environment only when told to, and ignores odd entries in the locked file', () => {
     fresh();
     const env = { OPENAI_API_KEY: ` ${KEY} `, GOOGLE_API_KEY: 'g-key-123456789' };
     expect(new KeyStore(dir, fakeCipher()).get('openai')).toBeNull();
@@ -113,10 +208,22 @@ describe('keys', () => {
     expect(store.get('gemini')).toBe('g-key-123456789');
     expect(store.status('openai').where).toBe('environment');
     expect(store.get('ollama')).toBeNull();
+    const lockedStore = new KeyStore(dir, fakeCipher(), env, true);
     writeFileSync(join(dir, 'keys.json'), JSON.stringify({ constructor: 'x', __proto__: 'y', anthropic: 5 }));
-    expect(store.status('anthropic').saved).toBe(false);
-    store.set('anthropic', KEY);
+    expect(lockedStore.status('anthropic').saved).toBe(false);
+    lockedStore.set('anthropic', KEY);
     expect(Object.keys(JSON.parse(readFileSync(join(dir, 'keys.json'), 'utf8')))).toEqual(['anthropic']);
+  });
+});
+
+describe('the Keychain lock setting', () => {
+  it('is off by default, read strictly, and its message carries nothing else', () => {
+    expect(DEFAULTS.lockKeys).toBe(false);
+    expect(parseSettings({ lockKeys: true }).lockKeys).toBe(true);
+    for (const v of ['yes', 1, null, undefined]) expect(parseSettings({ lockKeys: v }).lockKeys).toBe(false);
+    expect(check.keyLock({ on: true })).toEqual({ on: true });
+    expect(check.keyLock({ on: false })).toEqual({ on: false });
+    for (const bad of [null, {}, { on: 'true' }, { on: true, kind: 'openai' }, 'on']) expect(check.keyLock(bad)).toBeNull();
   });
 });
 

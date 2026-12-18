@@ -10,7 +10,7 @@ Please use GitHub's private vulnerability reporting on the project's repository,
 
 - **Your accounts, money and messages.** Nothing is sent, paid, published, deleted for good, granted or signed in to without your yes.
 - **What is on your screen.** Only the selected model provider sees it, only what the task needs, and never password fields, excluded apps, private browser windows or Bungee's own windows.
-- **Your keys.** API keys stay in the operating system's secret store.
+- **Your keys.** API keys are saved in Bungee's own folder, readable only by your account, or, with the Keychain lock on, encrypted by the operating system's secret store.
 - **Your control.** You can stop Bungee at any time, and in Drive mode your own mouse or keyboard pauses it at once.
 - **Your files and settings.** Changes are recorded so snap back can undo them, and anything that cannot be undone is called that before it happens.
 
@@ -89,7 +89,7 @@ Tested with the official MCP client library (`packages/mcp/test/mcp.test.ts`, an
 - **Nothing on disk** by default: no screenshots, no audio. The task journal (for snap back) is stored with owner-only permissions.
 - **Local only, proved.** With a local provider, a test-mode network guard refuses any connection that is not to this computer. `packages/core/test/live/local-only.live.ts` runs a real task on a local model under the guard and requires zero refusals.
 - **No telemetry.** Bungee makes no background network calls of its own.
-- **Keys** live in the operating system's secret store through Electron's secure storage, and are never written to logs or error messages. If secure storage is unavailable, Bungee tells you and lets you choose instead of saving them in plain text.
+- **Keys** are saved in `keys.env` in Bungee's data folder at mode 600 (only your account can read it), so nothing asks for a password. Turn on **Settings › Model › Keychain lock** to encrypt them with the operating system's secret store instead (Electron's secure storage); with the lock on and no secret store, Bungee never writes the key in plain text and lets you choose. Keys are never written to logs or error messages.
 
 ## Stopping
 

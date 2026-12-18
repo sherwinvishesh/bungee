@@ -1,5 +1,5 @@
 // The Settings window's bridge: only its own channels, with plain values only.
-// A key passes through here once, on its way to be encrypted, and is never sent back.
+// A key passes through here once, on its way to be saved, and is never sent back.
 
 import { contextBridge, ipcRenderer } from 'electron';
 import { SETTINGS } from '../shared/ipc';
@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('bungee', {
   setKey: (kind: string, key: string, session: boolean): Promise<{ ok: boolean; message: string; view: SettingsView }> =>
     ipcRenderer.invoke(SETTINGS.setKey, { kind: String(kind), key: String(key), session: session === true }),
   clearKey: (kind: string): Promise<SettingsView> => ipcRenderer.invoke(SETTINGS.clearKey, { kind: String(kind) }),
+  setKeyLock: (on: boolean): Promise<{ ok: boolean; message: string; view: SettingsView }> => ipcRenderer.invoke(SETTINGS.setKeyLock, { on: on === true }),
   test: (): Promise<ProbeView> => ipcRenderer.invoke(SETTINGS.test),
   check: (): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke(SETTINGS.check),
   localModels: (baseUrl: string): Promise<{ name: string; bytes: number }[]> => ipcRenderer.invoke(SETTINGS.localModels, { baseUrl: String(baseUrl ?? '') }),

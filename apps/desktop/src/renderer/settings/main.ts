@@ -9,6 +9,7 @@ interface Bridge {
   setModel(choice: ModelChoice): Promise<SettingsView>;
   setKey(kind: string, key: string, session: boolean): Promise<{ ok: boolean; message: string; view: SettingsView }>;
   clearKey(kind: string): Promise<SettingsView>;
+  setKeyLock(on: boolean): Promise<{ ok: boolean; message: string; view: SettingsView }>;
   test(): Promise<ProbeView>;
   check(): Promise<{ ok: boolean; message: string }>;
   localModels(baseUrl: string): Promise<{ name: string; bytes: number }[]>;
@@ -180,25 +181,41 @@ function renderConfig(info: KindInfo): void {
   apply.textContent = view?.choice.kind === info.kind ? 'Save changes' : `Use ${info.label}`;
 }
 
+const LOCK: readonly (readonly [string, string, string])[] = [
+  ['off', 'Off', 'Saved keys stay in Bungee’s own folder, readable only by your account. Nothing asks for a password.'],
+  ['on', 'On', 'Saved keys are encrypted with your system’s keychain. macOS may ask for your login password after Bungee updates.'],
+];
+
 function renderKey(info: KindInfo): void {
   const ks = view?.keys[info.kind];
-  const secure = view?.secureStorage !== false;
+  const locked = view?.lockKeys === true;
+  // Only a locked key needs a secret store; without one, the key can be kept until Bungee quits.
+  const canSave = !locked || view?.secureStorage !== false;
   keyInput.value = '';
   keyInput.placeholder = ks?.saved ? 'Paste a new key to replace the saved one' : info.needsKey ? 'Paste your key' : 'Only if your server asks for one';
-  keySave.hidden = !secure;
-  keySession.hidden = secure;
+  keySave.hidden = !canSave;
+  keySession.hidden = canSave;
   keyClear.hidden = !ks?.saved || ks.where === 'environment';
   keyChip.className = `chip ${ks?.saved ? 'good' : info.needsKey ? 'warn' : ''}`;
   keyChip.textContent = !ks?.saved
     ? 'No key saved'
     : ks.where === 'keychain'
-      ? 'Saved, encrypted by the system'
-      : ks.where === 'session'
-        ? 'Kept until Bungee quits'
-        : 'From the environment (development)';
-  keyHelp.textContent = secure
-    ? 'The key is encrypted with this computer’s secret store and is never shown again.'
-    : 'This computer has no secret store Bungee can use, so it won’t write the key to disk. It can keep the key in memory until Bungee quits.';
+      ? 'Saved, locked by the keychain'
+      : ks.where === 'file'
+        ? 'Saved on this computer'
+        : ks.where === 'session'
+          ? 'Kept until Bungee quits'
+          : 'From the environment (development)';
+  keyHelp.textContent = canSave ? 'The key is never shown again, and only goes to the provider you choose.' : 'This computer has no secret store to lock the key with. Turn the lock off to save it, or keep it until Bungee quits.';
+  segment($('lock-seg'), $('lock-help'), LOCK, locked ? 'on' : 'off', (x) => void setLock(x === 'on'));
+}
+
+async function setLock(on: boolean): Promise<void> {
+  if (on === (view?.lockKeys === true)) return;
+  const r = await bungee.setKeyLock(on);
+  render(r.view);
+  say(r.message, r.ok ? 'good' : 'bad');
+  ($('lock-seg').querySelector('[aria-checked="true"]') as HTMLElement | null)?.focus();
 }
 
 async function loadInstalled(): Promise<void> {
@@ -242,7 +259,7 @@ keySession.addEventListener('click', () => void saveKey(true));
 keyInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     e.preventDefault();
-    void saveKey(view?.secureStorage === false);
+    void saveKey(view?.lockKeys === true && view.secureStorage === false);
   }
 });
 keyClear.addEventListener('click', async () => {
@@ -268,7 +285,7 @@ apply.addEventListener('click', async () => {
   }
   apply.disabled = true;
   try {
-    if (keyInput.value.trim() && !(await saveKey(view?.secureStorage === false))) return;
+    if (keyInput.value.trim() && !(await saveKey(view?.lockKeys === true && view.secureStorage === false))) return;
     const choice: ModelChoice = { kind: draft, model };
     if (info.takesUrl && baseUrl.value.trim()) choice.baseUrl = baseUrl.value.trim();
     const v = await bungee.setModel(choice);

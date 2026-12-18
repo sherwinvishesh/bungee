@@ -191,6 +191,8 @@ export const SETTINGS = {
   setModel: 'settings:set-model',
   setKey: 'settings:set-key',
   clearKey: 'settings:clear-key',
+  /** Turns the Keychain lock on or off and moves the saved keys across. */
+  setKeyLock: 'settings:set-key-lock',
   test: 'settings:test',
   /** One tiny request to the model in use, right after a key is saved. */
   check: 'settings:check',

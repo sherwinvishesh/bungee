@@ -326,7 +326,7 @@ function renderKeyHelp(): void {
     help = `A key for ${info.label} ${kept}. Paste a new one to replace it, or continue.`;
   }
   keyHelp.textContent = help;
-  if (view && !view.secureStorage) {
+  if (view && view.lockKeys && !view.secureStorage) {
     keySession.checked = true;
     keySession.disabled = true;
     keyHelp.textContent += ' This system has no keychain, so the key is kept only until Bungee quits.';
@@ -356,7 +356,7 @@ async function saveKey(): Promise<boolean> {
   keyInput.value = '';
   keySave.disabled = true;
   try {
-    const r = await bungee.setKey(kind, key, keySession.checked || view?.secureStorage === false);
+    const r = await bungee.setKey(kind, key, keySession.checked || (view?.lockKeys === true && view.secureStorage === false));
     view = r.view;
     if (!r.ok) {
       say(keyMsg, r.message, 'bad');
@@ -407,7 +407,7 @@ async function connectServer(): Promise<boolean> {
     const key = serverKey.value.trim();
     if (key) {
       serverKey.value = '';
-      const r = await bungee.setKey('openai-compatible', key, view?.secureStorage === false);
+      const r = await bungee.setKey('openai-compatible', key, view?.lockKeys === true && view.secureStorage === false);
       view = r.view;
       if (!r.ok) {
         say(serverMsg, r.message, 'bad');
