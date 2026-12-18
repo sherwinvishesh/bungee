@@ -75,4 +75,9 @@ main(process.argv.slice(2), {
     process.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`);
     process.exitCode = 1;
   },
-);
+).finally(() => {
+  // Every command has finished its work by now (bungee mcp included: it returns when its
+  // input ends). Normally Node exits by itself; if a connection or timer were left open,
+  // this ends it anyway, after output has had time to drain, so a command never hangs.
+  setTimeout(() => process.exit(), 2000).unref();
+});

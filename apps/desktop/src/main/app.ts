@@ -136,7 +136,10 @@ export function startApp(): void {
     app.commandLine.appendSwitch('disable-features', 'AudioServiceSandbox');
   }
   registerScheme();
-  app.on('second-instance', () => void showBar(true));
+  // Opened again while it runs: from Finder, Spotlight or `open` macOS sends `activate` to this
+  // copy; started some other way, a second copy hands over through `second-instance`.
+  app.on('second-instance', reopened);
+  app.on('activate', reopened);
   // Bungee lives in the menu bar, so closing its windows never quits it.
   app.on('window-all-closed', () => undefined);
   app.on('before-quit', (e) => {
@@ -452,6 +455,15 @@ async function voiceEnd(raw: unknown): Promise<VoiceResult> {
   }
   const message = t.corrected && !t.run ? 'It sounds like this command. Press Enter if that’s right.' : 'Press Enter to start, or change the words first.';
   return { kind: 'fill', ...said, message };
+}
+
+/** Bungee was opened again while it runs. It has no Dock icon, so it must show something or it looks dead. */
+function reopened(): void {
+  // Still starting: it shows what it needs once it is ready.
+  if (!bar) return;
+  if (onboardWin?.alive) onboardWin.focus();
+  else if (settingsWin?.alive) settingsWin.focus();
+  else void showBar(true);
 }
 
 async function showBar(focus: boolean): Promise<void> {
