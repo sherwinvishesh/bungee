@@ -1,7 +1,7 @@
 // `bungee doctor`: each check says what is wrong and how to fix it, and never reaches past this computer.
 
 import { describe, expect, it } from 'vitest';
-import { doctor, doctorText, probeOllama, type AppReport, type DoctorProbes } from '../src/doctor/doctor';
+import { doctor, doctorText, probeLmStudio, probeLocal, probeOllama, type AppReport, type DoctorProbes } from '../src/doctor/doctor';
 
 const GB = 1024 ** 3;
 
@@ -36,10 +36,13 @@ function probes(o: Partial<DoctorProbes> = {}): DoctorProbes {
 const byId = (cs: Awaited<ReturnType<typeof doctor>>) => Object.fromEntries(cs.map((c) => [c.id, c]));
 
 describe('doctor', () => {
-  it('says everything looks right on a healthy Mac, and is honest that speech is not built', async () => {
+  it('says everything looks right on a healthy Mac, and says whether the speech model is there', async () => {
     const cs = await doctor(probes());
     expect(cs.filter((c) => c.state === 'bad' || c.state === 'warn')).toEqual([]);
     expect(byId(cs).speech!.state).toBe('skip');
+    expect(byId(await doctor(probes({ speech: () => Promise.resolve(true) }))).speech!.state).toBe('ok');
+    const missing = byId(await doctor(probes({ speech: () => Promise.resolve(false) }))).speech!;
+    expect([missing.state, missing.fix]).toEqual(['skip', 'Settings › Voice › Download (about 660 MB).']);
     expect(byId(cs)['local-model']!.detail).toMatch(/2 models; can see pictures: qwen3-vl:2b-instruct/);
     expect(doctorText(cs)).toMatch(/Everything looks right\.$/);
   });
@@ -110,11 +113,41 @@ describe('probeOllama', () => {
       const m = (JSON.parse(String(init?.body)) as { model: string }).model;
       return body({ capabilities: m === 'see:1b' ? ['completion', 'vision'] : ['completion'] });
     }) as typeof fetch;
-    expect(await probeOllama(fake)).toEqual({ version: '0.30.11', models: ['see:1b', 'text:1b'], seeing: ['see:1b'] });
+    expect(await probeOllama(fake)).toEqual({ name: 'Ollama', version: '0.30.11', models: ['see:1b', 'text:1b'], seeing: ['see:1b'] });
     expect(urls.every((u) => u.startsWith('http://127.0.0.1:11434/'))).toBe(true);
   });
 
   it('returns null when nothing answers', async () => {
     expect(await probeOllama((() => Promise.reject(new Error('ECONNREFUSED'))) as typeof fetch)).toBeNull();
+  });
+});
+
+describe('probeLmStudio', () => {
+  const body = (x: unknown) => new Response(JSON.stringify(x), { status: 200 });
+
+  it('reads which models can see from LM Studio’s own list, on loopback only', async () => {
+    const urls: string[] = [];
+    const fake = (async (url: string) => {
+      urls.push(url);
+      return body({ data: [{ id: 'qwen3-vl-2b', type: 'vlm' }, { id: 'llama-3.2-1b', type: 'llm' }, { id: 'nomic-embed', type: 'embeddings' }] });
+    }) as typeof fetch;
+    expect(await probeLmStudio(fake)).toEqual({ name: 'LM Studio', baseUrl: 'http://127.0.0.1:1234/v1', version: '?', models: ['qwen3-vl-2b', 'llama-3.2-1b'], seeing: ['qwen3-vl-2b'] });
+    expect(urls).toEqual(['http://127.0.0.1:1234/api/v0/models']);
+  });
+
+  it('falls back to the OpenAI-style list, and then claims no model can see', async () => {
+    const fake = (async (url: string) => (url.endsWith('/v1/models') ? body({ data: [{ id: 'some-model' }, { id: 'text-embedding-x' }] }) : new Response('no', { status: 404 }))) as typeof fetch;
+    expect(await probeLmStudio(fake)).toMatchObject({ models: ['some-model'], seeing: [] });
+  });
+
+  it('is only asked when Ollama does not answer, and the doctor names it', async () => {
+    const fake = (async (url: string) => {
+      if (url.includes(':11434')) throw new Error('ECONNREFUSED');
+      return body({ data: [{ id: 'qwen3-vl-2b', type: 'vlm' }] });
+    }) as typeof fetch;
+    const found = await probeLocal(fake);
+    expect(found?.name).toBe('LM Studio');
+    const c = byId(await doctor(probes({ localServer: () => Promise.resolve(found) })))['local-model']!;
+    expect(c.detail).toBe('LM Studio, 1 model; can see pictures: qwen3-vl-2b');
   });
 });

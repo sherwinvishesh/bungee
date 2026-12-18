@@ -25,9 +25,15 @@ export interface AppReport {
   shortcut: { keys: string; problem: string | null } | null;
   secureStorage: boolean | null;
   networkGuard: { blocked?: number } | null;
+  /** Whether the push-to-talk speech model is downloaded; null if the app did not say. */
+  speech?: boolean | null;
 }
 
 export interface LocalServer {
+  /** "Ollama" or "LM Studio". Absent from older callers means Ollama. */
+  name?: 'Ollama' | 'LM Studio';
+  /** The OpenAI-style address for a server that is not Ollama, e.g. http://127.0.0.1:1234/v1. */
+  baseUrl?: string;
   version: string;
   models: string[];
   /** The models the server itself says can take pictures. */
@@ -46,8 +52,10 @@ export interface DoctorProbes {
   freeBytes(): number | null;
   /** The running app, null when it is not running, or 'refused' when it would not let us in. */
   app(): Promise<AppReport | null | 'refused'>;
-  /** A model server on this computer (Ollama), or null if none answers on loopback. */
+  /** A model server on this computer (Ollama or LM Studio), or null if none answers on loopback. */
   localServer(): Promise<LocalServer | null>;
+  /** Whether the push-to-talk speech model is downloaded, or null when that can't be told. */
+  speech?(): Promise<boolean | null>;
   /** The model the person chose, from settings, for when the app is not running. */
   defaultLocalModel: string;
 }
@@ -70,6 +78,7 @@ export function appReport(s: Record<string, unknown>, permissions: AppReport['pe
     shortcut: (s.shortcut as AppReport['shortcut']) ?? null,
     secureStorage: typeof s.secureStorage === 'boolean' ? s.secureStorage : null,
     networkGuard: (s.networkGuard as AppReport['networkGuard']) ?? null,
+    speech: typeof s.speech === 'boolean' ? s.speech : null,
   };
 }
 
@@ -137,22 +146,28 @@ export async function doctor(p: DoctorProbes): Promise<DoctorCheck[]> {
       id: 'local-model',
       title: 'Local model',
       state: 'warn',
-      detail: 'No model server answered on this computer (Ollama, 127.0.0.1:11434). Cloud models still work with a key.',
+      detail: 'No model server answered on this computer (Ollama on 127.0.0.1:11434, LM Studio on 127.0.0.1:1234). Cloud models still work with a key.',
       fix: `Install Ollama from ollama.com, then: ollama pull ${p.defaultLocalModel}`,
     });
   } else {
     const seeing = local.seeing;
-    if (!local.models.length) add({ id: 'local-model', title: 'Local model', state: 'warn', detail: `Ollama ${local.version} is running, with no models.`, fix: `ollama pull ${p.defaultLocalModel}` });
+    const name = local.name ?? 'Ollama';
+    const server = local.version && local.version !== '?' ? `${name} ${local.version}` : name;
+    const fix = name === 'Ollama' ? `ollama pull ${p.defaultLocalModel}` : 'Download a model that can see pictures in LM Studio (for example Qwen3-VL 2B), then load it.';
+    if (!local.models.length) add({ id: 'local-model', title: 'Local model', state: 'warn', detail: `${server} is running, with no models.`, fix });
     else
       add({
         id: 'local-model',
         title: 'Local model',
         state: 'ok',
-        detail: `Ollama ${local.version}, ${local.models.length} model${local.models.length === 1 ? '' : 's'}${seeing.length ? `; can see pictures: ${seeing.slice(0, 4).join(', ')}` : '; none can see pictures, so screenshots stay here'}`,
+        detail: `${server}, ${local.models.length} model${local.models.length === 1 ? '' : 's'}${seeing.length ? `; can see pictures: ${seeing.slice(0, 4).join(', ')}` : '; none can see pictures, so screenshots stay here'}`,
       });
   }
 
-  add({ id: 'speech', title: 'Push-to-talk', state: 'skip', detail: 'Not in this version. Typing always works.' });
+  const speech = p.speech ? await p.speech().catch(() => null) : app && app !== 'refused' ? (app.speech ?? null) : null;
+  if (speech === true) add({ id: 'speech', title: 'Push-to-talk', state: 'ok', detail: 'The speech model is downloaded. What you say is turned into text on this computer.' });
+  else if (speech === false) add({ id: 'speech', title: 'Push-to-talk', state: 'skip', detail: 'The speech model is not downloaded. Typing always works.', fix: 'Settings › Voice › Download (about 660 MB).' });
+  else add({ id: 'speech', title: 'Push-to-talk', state: 'skip', detail: 'Not checked here. Typing always works.' });
   return out;
 }
 
@@ -168,6 +183,35 @@ export function doctorText(checks: DoctorCheck[]): string {
   const warn = checks.filter((c) => c.state === 'warn').length;
   lines.push('', bad ? `${bad} problem${bad === 1 ? '' : 's'} to fix${warn ? `, ${warn} to look at` : ''}.` : warn ? `Nothing broken; ${warn} thing${warn === 1 ? '' : 's'} to look at.` : 'Everything looks right.');
   return lines.join('\n');
+}
+
+/** The first model server on this computer that answers: Ollama, then LM Studio. Only ever loopback. */
+export async function probeLocal(fetchImpl: typeof fetch = fetch, timeoutMs = 1500): Promise<LocalServer | null> {
+  return (await probeOllama(fetchImpl, timeoutMs)) ?? (await probeLmStudio(fetchImpl, timeoutMs));
+}
+
+export const LM_STUDIO_URL = 'http://127.0.0.1:1234';
+
+/** LM Studio's server. Its own list says which models can see; the OpenAI-style list, used if that fails, does not. */
+export async function probeLmStudio(fetchImpl: typeof fetch = fetch, timeoutMs = 1500): Promise<LocalServer | null> {
+  const get = async (path: string): Promise<unknown> => {
+    const r = await fetchImpl(`${LM_STUDIO_URL}${path}`, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!r.ok) throw new Error(String(r.status));
+    return r.json();
+  };
+  const ids = (d: unknown) => ((d as { data?: unknown } | null)?.data as { id?: unknown; type?: unknown }[] | undefined) ?? [];
+  const base = { name: 'LM Studio' as const, baseUrl: `${LM_STUDIO_URL}/v1`, version: '?' };
+  try {
+    const rows = ids(await get('/api/v0/models')).filter((m) => typeof m.id === 'string' && m.type !== 'embeddings');
+    return { ...base, models: rows.map((m) => m.id as string), seeing: rows.filter((m) => m.type === 'vlm').map((m) => m.id as string) };
+  } catch {
+    try {
+      const rows = ids(await get('/v1/models')).filter((m) => typeof m.id === 'string' && !/embed/i.test(m.id as string));
+      return { ...base, models: rows.map((m) => m.id as string), seeing: [] };
+    } catch {
+      return null;
+    }
+  }
 }
 
 /** Asks a model server on this computer what it has. Only ever the loopback address. */
@@ -190,7 +234,7 @@ export async function probeOllama(fetchImpl: typeof fetch = fetch, timeoutMs = 1
       const d = (await get('/api/show', { model: m }).catch(() => null)) as { capabilities?: unknown } | null;
       if (Array.isArray(d?.capabilities) && d.capabilities.includes('vision')) seeing.push(m);
     }
-    return { version: typeof v.version === 'string' ? v.version : '?', models, seeing };
+    return { name: 'Ollama', version: typeof v.version === 'string' ? v.version : '?', models, seeing };
   } catch {
     return null;
   }

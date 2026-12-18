@@ -18,7 +18,7 @@ import {
   freeBytesAt,
   installNetworkGuard,
   osKind,
-  probeOllama,
+  probeLocal,
   systemVersion,
   tokenPath,
   writeToken,
@@ -782,9 +782,11 @@ function openOnboarding(): void {
 }
 
 async function localServer(): Promise<LocalServerView> {
-  const found = await probeOllama().catch(() => null);
+  const found = await probeLocal().catch(() => null);
   const suggested = kindInfo('ollama').defaultModel;
-  return found ? { running: true, version: found.version, models: found.models, seeing: found.seeing, suggested } : { running: false, version: null, models: [], seeing: [], suggested };
+  if (!found) return { running: false, server: null, baseUrl: null, version: null, models: [], seeing: [], suggested };
+  const server = found.name === 'LM Studio' ? 'lmstudio' : 'ollama';
+  return { running: true, server, baseUrl: found.baseUrl ?? null, version: found.version === '?' ? null : found.version, models: found.models, seeing: found.seeing, suggested };
 }
 
 function openSettingsWindow(): void {
@@ -1189,6 +1191,7 @@ async function statusReport(): Promise<Record<string, unknown>> {
   model: modelStatus,
   secureStorage: secretStoreLikely(),
   networkGuard: await networkGuardReport(),
+  speech: speechState ? speechState.installed : null,
   };
 }
 
@@ -1205,7 +1208,8 @@ async function diagnostics(): Promise<DiagnosticsView> {
     hasToken: () => true,
     freeBytes: () => freeBytesAt(dir),
     app: async () => appReport(await statusReport(), await engine.call<AppReport['permissions']>('permissions', {}, 5000).catch(() => null)),
-    localServer: () => probeOllama(),
+    localServer: () => probeLocal(),
+    speech: async () => (await refreshSpeech())?.installed ?? null,
   });
   return { version: app.getVersion(), checks };
 }

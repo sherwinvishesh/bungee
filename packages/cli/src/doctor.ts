@@ -12,7 +12,7 @@ import {
   folderMode,
   freeBytesAt,
   osKind,
-  probeOllama,
+  probeLocal,
   readToken,
   systemVersion,
   tokenPath,
@@ -51,6 +51,6 @@ export function nodeProbes(o: { dev: boolean; env: NodeJS.ProcessEnv; timeoutMs?
         client.close();
       }
     },
-    localServer: () => probeOllama(),
+    localServer: () => probeLocal(),
   };
 }

@@ -187,7 +187,9 @@ async function setUpBrain(): Promise<boolean> {
       say(navMsg, pulling ? 'Wait for the download to finish.' : 'Bungee needs a local model that can see pictures first.', 'warn');
       return false;
     }
-    const v = await bungee.setModel({ kind: 'ollama', model: localModel.value });
+    const v = await bungee.setModel(
+      local.server === 'lmstudio' && local.baseUrl ? { kind: 'openai-compatible', model: localModel.value, baseUrl: local.baseUrl } : { kind: 'ollama', model: localModel.value },
+    );
     return accept(v, navMsg);
   }
   if (brain === 'key') {
@@ -232,10 +234,11 @@ function renderLocal(): void {
     localMissing.hidden = false;
     return;
   }
-  const where = `Ollama ${local.version ?? ''} is running here.`.replace('  ', ' ');
+  const lm = local.server === 'lmstudio';
+  const where = lm ? 'LM Studio is running here.' : `Ollama ${local.version ?? ''} is running here.`.replace('  ', ' ');
   if (local.seeing.length) {
     say(localStatus, `${where} Nothing you ask leaves this computer.`, 'good');
-    const keep = localModel.value || (view?.choice.kind === 'ollama' ? view.choice.model : '');
+    const keep = localModel.value || (view?.choice.kind === (lm ? 'openai-compatible' : 'ollama') ? view.choice.model : '');
     localModel.replaceChildren(
       ...local.seeing.map((m) => {
         const o = document.createElement('option');
@@ -250,6 +253,13 @@ function renderLocal(): void {
     return;
   }
   say(localStatus, `${where} ${local.models.length ? 'None of its models can see pictures, and Bungee needs one to read the screen.' : 'It has no models yet.'}`, 'warn');
+  if (lm) {
+    // LM Studio downloads and loads models itself; Bungee only asks Ollama to.
+    say(localStatus, `${where} Load a model that can see pictures in LM Studio (for example Qwen3-VL 2B), then check again.`, 'warn');
+    localMissing.hidden = false;
+    reveal(panels.local);
+    return;
+  }
   $('get-name').textContent = local.suggested;
   localGet.hidden = false;
   reveal(panels.local);
@@ -258,7 +268,7 @@ function renderLocal(): void {
 $('local-recheck').addEventListener('click', () => void checkLocal());
 
 getStart.addEventListener('click', async () => {
-  if (!local || pulling) return;
+  if (!local || local.server !== 'ollama' || pulling) return;
   pulling = true;
   getStart.disabled = true;
   getCancel.hidden = false;

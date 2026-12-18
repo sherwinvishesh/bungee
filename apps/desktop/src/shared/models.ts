@@ -232,6 +232,10 @@ export interface VoiceSettingsView {
 /** What onboarding found about the local model server. */
 export interface LocalServerView {
   running: boolean;
+  /** Which server answered: Ollama first, then LM Studio. */
+  server: 'ollama' | 'lmstudio' | null;
+  /** LM Studio's OpenAI-style address; null for Ollama. */
+  baseUrl: string | null;
   version: string | null;
   models: string[];
   /** The downloaded models that can see pictures, which Bungee needs. */
