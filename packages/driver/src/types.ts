@@ -296,6 +296,18 @@ export interface UserInputEvent {
   at: number;
 }
 
+/**
+ * The push-to-talk key: Option held on its own, in any app. "down" when it goes
+ * down alone, "up" when it comes back up, "cancel" (once, and then no "up") when
+ * another key, modifier or mouse button joins it. Which other key is never said.
+ */
+export type TalkKeyState = 'down' | 'up' | 'cancel';
+
+export interface TalkKeyEvent {
+  state: TalkKeyState;
+  at: number;
+}
+
 export interface ClipboardContents {
   text?: string;
   /** Other kinds present that Bungee can't restore exactly (images, files). */
@@ -322,6 +334,11 @@ export interface DesktopDriver {
   waitForQuiet(o: { minMs: number; maxMs: number }): Promise<QuietResult>;
   /** The person's real input, never Bungee's own synthetic events. */
   onUserInput(cb: (e: UserInputEvent) => void): () => void;
+  /**
+   * The push-to-talk key, from any app. Holding it is never reported as the
+   * person's input. Optional: a platform without a way to watch it leaves it out.
+   */
+  onTalkKey?(cb: (e: TalkKeyEvent) => void): () => void;
   /** Let go of every key and button Bungee may be holding. */
   releaseAll(): Promise<void>;
   /** Pointer position in logical points, for background-mode checks. */

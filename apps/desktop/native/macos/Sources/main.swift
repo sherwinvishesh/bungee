@@ -28,13 +28,13 @@ typealias Handler = (Params) throws -> Any
 let handlers: [String: Handler] = [
     "hello": { _ in
         ["version": HELPER_VERSION, "pid": Int(getpid()), "os": ProcessInfo.processInfo.operatingSystemVersionString,
-         "permissions": permissions(), "listening": listener.port != nil]
+         "permissions": permissions(), "listening": reportingInput, "talkKey": watchingTalkKey]
     },
     "permissions": { _ in permissions() },
     "requestPermission": { p in requestPermission(p.str("kind") ?? "") },
     "openSettings": { p in openSettings(p.str("pane") ?? "") },
     "capabilities": { _ in
-        ["displays": displays(), "listening": listener.port != nil, "accessibility": AXIsProcessTrusted(),
+        ["displays": displays(), "listening": reportingInput, "talkKey": watchingTalkKey, "accessibility": AXIsProcessTrusted(),
          "screenRecording": CGPreflightScreenCaptureAccess()]
     },
     "setOwnPids": { p in
@@ -69,6 +69,11 @@ let urgentHandlers: [String: Handler] = [
     "listen": { p in
         if p.flag("on") == true { return startListening() }
         stopListening()
+        return false
+    },
+    "talk": { p in
+        if p.flag("on") == true { return startTalkKey() }
+        stopTalkKey()
         return false
     },
 ]
@@ -111,6 +116,7 @@ let reader = Thread {
     let drained = DispatchSemaphore(value: 0)
     workQueue.async { drained.signal() }
     _ = drained.wait(timeout: .now() + 3)
+    stopTalkKey()
     stopListening()
     releaseAll()
     outQueue.sync {}

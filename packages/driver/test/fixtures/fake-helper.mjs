@@ -36,6 +36,23 @@ rl.on('line', (line) => {
     case 'listen':
       if (p.on) setTimeout(() => out({ ev: 'input', kind: 'key', key: 'escape', at: 123 }), 10);
       return ok(Boolean(p.on));
+    case 'talk':
+      // "no-talk" stands for a helper that is not allowed to watch keys yet.
+      if (mode === 'no-talk') return ok(false);
+      if (p.on) {
+        // A real hold, a chord, then lines a newer or broken helper might send.
+        const evs = [
+          { ev: 'talk', state: 'down', at: 1 },
+          { ev: 'talk', state: 'up', at: 2 },
+          { ev: 'talk', state: 'down', at: 3 },
+          { ev: 'talk', state: 'cancel', at: 4 },
+          { ev: 'talk', state: 'sideways', at: 5 },
+          { ev: 'talk', state: 'down', at: 'soon' },
+          { ev: 'talk', state: 'up' },
+        ];
+        setTimeout(() => evs.forEach(out), 10);
+      }
+      return ok(Boolean(p.on));
     case 'fail':
       return out({ id, ok: false, e: { code: 'permission', msg: 'Accessibility permission is not granted.' } });
     case 'hang':

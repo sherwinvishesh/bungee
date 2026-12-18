@@ -30,6 +30,7 @@ import {
   type ScreenshotOptions,
   type Snapshot,
   type SnapshotOptions,
+  type TalkKeyEvent,
   type Target,
   type UserInputEvent,
   type WindowInfo,
@@ -101,6 +102,14 @@ export async function listMacApps(folders: string[]): Promise<string[]> {
   return [...out];
 }
 
+/** A talk-key event from the helper, or null if it is malformed. */
+export function parseTalkKey(msg: Record<string, unknown>): TalkKeyEvent | null {
+  const state = msg.state;
+  if (state !== 'down' && state !== 'up' && state !== 'cancel') return null;
+  if (typeof msg.at !== 'number' || !Number.isFinite(msg.at)) return null;
+  return { state, at: msg.at };
+}
+
 export class HelperDriver implements DesktopDriver {
   private child: ChildProcessWithoutNullStreams | null = null;
   private nextId = 1;
@@ -109,6 +118,9 @@ export class HelperDriver implements DesktopDriver {
   private stderrTail = '';
   private dead: string | null = null;
   private readonly inputListeners = new Set<(e: UserInputEvent) => void>();
+  private readonly talkListeners = new Set<(e: TalkKeyEvent) => void>();
+  private talkWatching = false;
+  private talkArming: Promise<boolean> | null = null;
   private readonly exitListeners = new Set<(why: string) => void>();
   private listening = false;
   private secureRects: Rect[] = [];
@@ -215,6 +227,11 @@ export class HelperDriver implements DesktopDriver {
       const e: UserInputEvent = { kind: msg.kind as UserInputEvent['kind'], at: Number(msg.at) };
       if (typeof msg.key === 'string') e.key = msg.key;
       for (const cb of this.inputListeners) cb(e);
+      return;
+    }
+    if (msg.ev === 'talk') {
+      const e = parseTalkKey(msg);
+      if (e) for (const cb of this.talkListeners) cb(e);
       return;
     }
     if (typeof msg.id !== 'number') return;
@@ -355,6 +372,43 @@ export class HelperDriver implements DesktopDriver {
         this.call('listen', { on: false }, 3000).catch(() => undefined);
       }
     };
+  }
+
+  /**
+   * The push-to-talk key from any app. The helper watches it from the first
+   * listener to the last. Whether it could is in talkKeyWorks().
+   */
+  onTalkKey(cb: (e: TalkKeyEvent) => void): () => void {
+    this.talkListeners.add(cb);
+    void this.talkKeyWorks();
+    return () => {
+      this.talkListeners.delete(cb);
+      if (this.talkListeners.size === 0 && this.talkWatching) {
+        this.talkWatching = false;
+        this.call('talk', { on: false }, 3000).catch(() => undefined);
+      }
+    };
+  }
+
+  /**
+   * Whether the talk key is being watched. If it was not allowed before, asks
+   * the helper again: the person may have granted the permission since.
+   */
+  talkKeyWorks(): Promise<boolean> {
+    if (this.talkListeners.size === 0) return Promise.resolve(false);
+    if (this.talkWatching) return Promise.resolve(true);
+    this.talkArming ??= this.call<boolean>('talk', { on: true }, 3000)
+      .then(
+        (ok) => ok === true,
+        () => false,
+      )
+      .then((ok) => {
+        this.talkArming = null;
+        this.talkWatching = ok && this.talkListeners.size > 0;
+        if (ok && !this.talkWatching) this.call('talk', { on: false }, 3000).catch(() => undefined);
+        return this.talkWatching;
+      });
+    return this.talkArming;
   }
 
   /** Moves an item to the system bin (macOS) and says where it went. Only Bungee's file tools call this. */

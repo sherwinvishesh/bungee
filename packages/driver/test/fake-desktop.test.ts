@@ -149,6 +149,20 @@ describe('FakeDesktop', () => {
     expect(seen).toEqual(['mouse-move']);
   });
 
+  it('delivers the talk key apart from the person’s input', () => {
+    const d = new FakeDesktop({ now: () => 50 });
+    const talk: string[] = [];
+    const input: string[] = [];
+    d.onUserInput((e) => input.push(e.kind));
+    const off = d.onTalkKey((e) => talk.push(`${e.state}@${e.at}`));
+    d.simulateTalkKey('down');
+    d.simulateTalkKey('up', 90);
+    off();
+    d.simulateTalkKey('down');
+    expect(talk).toEqual(['down@50', 'up@90']);
+    expect(input).toEqual([]);
+  });
+
   it('paints screenshots without Bungee’s windows and masks secure fields', async () => {
     const d = new FakeDesktop({ apps: [scenes.signUpApp(), scenes.bungeeOwnApp()] });
     const f = await d.screenshot({ maxEdge: 640 });

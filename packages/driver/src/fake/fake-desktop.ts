@@ -27,6 +27,8 @@ import {
   type SnapshotElement,
   type SnapshotOptions,
   type Target,
+  type TalkKeyEvent,
+  type TalkKeyState,
   type UserInputEvent,
   type WindowInfo,
 } from '../types';
@@ -232,6 +234,7 @@ export class FakeDesktop implements DesktopDriver {
   private readonly snapshots = new Map<string, SnapshotRecord>();
   private readonly snapshotOrder: string[] = [];
   private readonly inputListeners = new Set<(e: UserInputEvent) => void>();
+  private readonly talkListeners = new Set<(e: TalkKeyEvent) => void>();
   private readonly caps: Partial<DriverCapabilities>;
   private perms: PermissionStatus;
   private readonly now: () => number;
@@ -322,6 +325,11 @@ export class FakeDesktop implements DesktopDriver {
     const ev: UserInputEvent = { ...e, at: e.at ?? this.now() };
     if (ev.kind === 'mouse-move') this.pointerAt = { x: this.pointerAt.x + 5, y: this.pointerAt.y + 5 };
     for (const l of this.inputListeners) l(ev);
+  }
+
+  /** Simulates the person pressing, letting go of, or adding to the push-to-talk key. Never reported as input. */
+  simulateTalkKey(state: TalkKeyState, at = this.now()): void {
+    for (const l of this.talkListeners) l({ state, at });
   }
 
   /** Every subsequent call throws as if the helper process died. */
@@ -561,6 +569,11 @@ export class FakeDesktop implements DesktopDriver {
     return () => this.inputListeners.delete(cb);
   }
 
+  onTalkKey(cb: (e: TalkKeyEvent) => void): () => void {
+    this.talkListeners.add(cb);
+    return () => this.talkListeners.delete(cb);
+  }
+
   async releaseAll(): Promise<void> {
     // Nothing is ever held in the fake; recorded so tests can see it happened.
     this.releaseCount += 1;
@@ -576,6 +589,7 @@ export class FakeDesktop implements DesktopDriver {
   async close(): Promise<void> {
     this.closed = true;
     this.inputListeners.clear();
+    this.talkListeners.clear();
   }
 
   get isClosed(): boolean {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
-import { DriverError, HelperDriver } from '../src';
+import { DriverError, HelperDriver, parseTalkKey } from '../src';
 
 const FAKE = fileURLToPath(new URL('./fixtures/fake-helper.mjs', import.meta.url));
 const live: HelperDriver[] = [];
@@ -86,6 +86,38 @@ describe('HelperDriver', () => {
     await new Promise((r) => setTimeout(r, 80));
     expect(seen).toEqual(['key:escape']);
     off();
+  });
+
+  it('passes on the talk key: down, up and cancel, and nothing malformed', async () => {
+    const d = helper();
+    await d.start();
+    const seen: string[] = [];
+    const input: string[] = [];
+    d.onUserInput((e) => input.push(e.kind));
+    const off = d.onTalkKey((e) => seen.push(`${e.state}@${e.at}`));
+    expect(await d.talkKeyWorks()).toBe(true);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(seen).toEqual(['down@1', 'up@2', 'down@3', 'cancel@4']);
+    // Holding the talk key is not the person's input.
+    expect(input).toEqual(['key']);
+    off();
+    expect(await d.talkKeyWorks()).toBe(false);
+  });
+
+  it('says so when the helper may not watch the talk key', async () => {
+    const d = helper('no-talk');
+    await d.start();
+    d.onTalkKey(() => undefined);
+    expect(await d.talkKeyWorks()).toBe(false);
+  });
+
+  it('reads talk-key lines strictly', () => {
+    expect(parseTalkKey({ ev: 'talk', state: 'down', at: 5 })).toEqual({ state: 'down', at: 5 });
+    expect(parseTalkKey({ ev: 'talk', state: 'cancel', at: 0 })).toEqual({ state: 'cancel', at: 0 });
+    expect(parseTalkKey({ ev: 'talk', state: 'Down', at: 5 })).toBeNull();
+    expect(parseTalkKey({ ev: 'talk', state: 'up', at: Number.NaN })).toBeNull();
+    expect(parseTalkKey({ ev: 'talk', state: 'up', at: '5' })).toBeNull();
+    expect(parseTalkKey({ ev: 'talk', at: 5 })).toBeNull();
   });
 
   it('restores state with one action per field and stops at the first failure', async () => {
