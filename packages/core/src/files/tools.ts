@@ -104,7 +104,14 @@ export class FileTools {
     const roots = await this.roots(folders);
     if (!roots.length) return { ok: false, why: NO_FOLDERS };
     const item = await this.item(a.path, roots);
-    if (!item.ok) return item;
+    if (!item.ok) {
+      // Often a rename the model already made, asked for again because the screen had not caught up.
+      const was = this.expand(a.path);
+      if (a.do === 'rename' && was && !badName(a.to) && (await fs.lstat(join(dirname(was), a.to.trim())).catch(() => null))) {
+        return { ok: false, why: `${item.why} "${a.to.trim()}" is there beside it, so the rename has already been made. List the folder to check it.` };
+      }
+      return item;
+    }
     const { path: from, kind } = item;
     const name = basename(from);
     const fp = await this.fingerprint(from);

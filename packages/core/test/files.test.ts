@@ -139,6 +139,16 @@ describe('file tools: where they may act', () => {
     expect(readFileSync(join(root, 'taken.txt'), 'utf8')).toBe('mine');
   });
 
+  it('says a rename asked for twice has already been made', async () => {
+    const { t } = tools();
+    writeFileSync(join(root, 'final.txt'), 'renamed before');
+    const again = await t.plan({ do: 'rename', path: join(root, 'draft.txt'), to: 'final.txt' }, [root]);
+    expect(again.ok).toBe(false);
+    expect(!again.ok && again.why).toContain('the rename has already been made');
+    const missing = await t.plan({ do: 'rename', path: join(root, 'draft.txt'), to: 'other.txt' }, [root]);
+    expect(!missing.ok && missing.why).not.toContain('already');
+  });
+
   it('move and copy refuse to replace unless asked, never replace a folder, and never put a folder inside itself', async () => {
     const { t } = tools();
     writeFileSync(join(root, 'docs', 'notes.txt'), 'other notes');

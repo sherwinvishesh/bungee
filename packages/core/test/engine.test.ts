@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import net from 'node:net';
 import { DriverError, FakeDesktop, scenes, type FakeAppSpec } from '@bungee/driver';
 import { ScriptedModel, type ScriptStep } from '../../providers/src/scripted';
-import { DEFAULT_TASK, Engine, type ApprovalAnswer, type ApprovalRequest, type Approver, type EngineEvent, type TaskOptions, arithmeticSlip, countInRequest, limitText, resultNotShown } from '../src/engine/engine';
+import { DEFAULT_TASK, Engine, type ApprovalAnswer, type ApprovalRequest, type Approver, type EngineEvent, type TaskOptions, arithmeticSlip, countInRequest, limitText, requestedSum, resultNotShown } from '../src/engine/engine';
 import { Journal, MemoryJournalStore } from '../src/engine/journal';
 import { ProviderError, type TurnRequest } from '../src/model/types';
 import { installNetworkGuard, isLoopback, NetworkRefused, type NetworkGuard } from '../src/privacy/network-guard';
@@ -150,6 +150,17 @@ describe('engine: a whole task', () => {
     const rc = await c.engine.run('Rename the three screenshots', FAST);
     expect(rc.status).toBe('done-unconfirmed');
     expect(rc.summary).toContain('asked for 3');
+  });
+
+  it('works out the sum a request asks for', () => {
+    expect(requestedSum('Use Calculator to multiply 27 by 4.')).toEqual({ text: '27 × 4', value: 108 });
+    expect(requestedSum('what is 7 times 6')).toEqual({ text: '7 × 6', value: 42 });
+    expect(requestedSum('add 12 and 30 in Calculator')).toEqual({ text: '12 + 30', value: 42 });
+    expect(requestedSum('subtract 5 from 20')).toEqual({ text: '20 − 5', value: 15 });
+    expect(requestedSum('divide 9 by 3')).toEqual({ text: '9 ÷ 3', value: 3 });
+    expect(requestedSum('add 2 eggs and 3 apples to the list')).toBeNull();
+    expect(requestedSum('Add three bananas to the basket')).toBeNull();
+    expect(requestedSum('Rename draft.txt to final.txt')).toBeNull();
   });
 
   it('notices a result in the summary that the screen does not show', () => {
@@ -385,10 +396,25 @@ describe('engine: targets', () => {
       turns: [{ actions: [{ do: 'done', summary: '27 × 4 = 148.', evidence: [display] }] }, { actions: [{ do: 'done', summary: 'Shown.', evidence: [display] }] }],
     });
     const engine = new Engine({ driver: desk, model, journal: new Journal(new MemoryJournalStore()), approver: new TestApprover(), os: 'mac' });
-    const res = await engine.run('multiply 27 by 4 in Calculator', FAST);
+    const res = await engine.run('look at Calculator and say what it shows', FAST);
     expect(res.status).toBe('done');
     expect(model.requests).toHaveLength(2);
     expect(JSON.stringify(model.requests[1])).toContain('27 × 4 is 108');
+  });
+
+  it('does not report a sum as done while the screen shows another number', async () => {
+    const desk = new FakeDesktop({ installed: [scenes.calculatorApp()] });
+    await desk.act({ kind: 'openApp', name: 'Calculator' }, { mode: 'background', timeoutMs: 1000 });
+    const snap = await desk.snapshot({ maxElements: 100, timeoutMs: 1000 });
+    const display = snap.elements.find((e) => e.name === 'Result')!.ref;
+    const done = { actions: [{ do: 'done' as const, summary: 'Calculator shows 288 for 27 × 4.', evidence: [display] }] };
+    const model = new ScriptedModel({ turns: [done, done, done] });
+    const engine = new Engine({ driver: desk, model, journal: new Journal(new MemoryJournalStore()), approver: new TestApprover(), os: 'mac' });
+    const res = await engine.run('Use Calculator to multiply 27 by 4.', FAST);
+    expect(model.requests).toHaveLength(3);
+    expect(JSON.stringify(model.requests[1])).toContain('nothing on the screen shows 108');
+    expect(res.status).toBe('done-unconfirmed');
+    expect(res.summary).toContain('the screen does not show 108');
   });
 
   it('presses nothing when the name given with a reference belongs to another button', async () => {

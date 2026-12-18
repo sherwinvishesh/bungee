@@ -233,6 +233,8 @@ interface Running {
   turns: number;
   usage: Usage;
   done: string[];
+  /** Names of the last things clicked, so a wrong result can be traced to a wrong button. */
+  pressed: string[];
   steering: string[];
   /** The request and later words from the person. The gate's recipient and personal-data rules read only these. */
   personWords: string[];
@@ -493,6 +495,7 @@ export class Engine {
       turns: 0,
       usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
       done: [],
+      pressed: [],
       steering: [],
       personWords: o.source === 'person' ? [request] : [],
       appPin: o.appId ?? null,
@@ -628,10 +631,13 @@ export class Engine {
               notes.push('You said done before seeing the result of your last action. Check the screen below, and say done again if the task is finished.');
               break;
             }
-            const slip = a.summary ? (arithmeticSlip(a.summary) ?? resultNotShown(a.summary, this.hidden(snap, r.o) ? [] : snap.elements)) : null;
+            const visible = this.hidden(snap, r.o) ? [] : snap.elements;
+            const sum = requestedSum(r.request);
+            const sumMissing = sum && !screenShows(visible, sum.value) ? `The task asks for ${sum.text}, which is ${sum.value}, but nothing on the screen shows ${sum.value}. Look at what the screen shows. If it is wrong, start again and check each reference's name before pressing it.` : null;
+            const slip = (a.summary ? (arithmeticSlip(a.summary) ?? resultNotShown(a.summary, visible)) : null) ?? sumMissing;
             if (slip && rejectedDone < 2) {
               rejectedDone += 1;
-              notes.push(slip);
+              notes.push(r.pressed.length ? `${slip} The last buttons pressed were, in order: ${r.pressed.map((n) => JSON.stringify(n)).join(', ')}.` : slip);
               break;
             }
             endTurn = this.finish(r, a, snap);
@@ -875,6 +881,7 @@ export class Engine {
       ...(clipAfter ? { clipboardStamp: clipAfter.stamp } : {}),
     });
     r.done.push(described);
+    if (a.do === 'click' && targetInfo?.name) r.pressed = [...r.pressed.slice(-11), targetInfo.name];
     this.emit({ type: 'step', task: r.task, step, described, label, status: 'done', reversibility: plan.reversibility, target: targetInfo, ...(res.point ? { point: res.point } : {}) });
     return { kind: 'acted', ...(check.note ? { note: check.note } : {}), ...(check.confirmed ? {} : { unconfirmed: true }), endBatch: approved || verdict.decision === 'ask' };
   }
@@ -1184,6 +1191,8 @@ export class Engine {
     if (missing.length) problems.push(`${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not on the screen`);
     const asked = countInRequest(r.request);
     if (asked !== null && a.count !== asked) problems.push(`the task asked for ${asked}, and the result reported ${a.count ?? 'no number'}`);
+    const sum = requestedSum(r.request);
+    if (sum && !screenShows(this.hidden(snap, r.o) ? [] : snap.elements, sum.value)) problems.push(`${sum.text} is ${sum.value}, and the screen does not show ${sum.value}`);
     const summary = a.summary?.trim() || 'Done.';
     if (problems.length) return this.result(r, 'done-unconfirmed', `Finished, but I could not confirm it: ${problems.join('; ')}. ${summary}`);
     return this.result(r, 'done', summary);
@@ -1567,10 +1576,43 @@ export function arithmeticSlip(summary: string): string | null {
 export function resultNotShown(summary: string, elements: readonly SnapshotElement[]): string | null {
   const m = summary.match(/-?\d+(?:[.,]\d+)?\s*[×x*+−\-÷/]\s*-?\d+(?:[.,]\d+)?\s*(?:=|is|equals)\s*(-?\d+(?:[.,]\d+)?)/iu);
   if (!m) return null;
-  const said = Number(m[1]!.replace(',', '.'));
-  const shown = elements.flatMap((e) => `${e.name ?? ''} ${e.value ?? ''}`.replace(/(\d)[,\s](?=\d{3}\b)/g, '$1').match(/-?\d+(?:[.,]\d+)?/g) ?? []);
-  if (shown.some((t) => Math.abs(Number(t.replace(',', '.')) - said) < 1e-9)) return null;
+  if (screenShows(elements, Number(m[1]!.replace(',', '.')))) return null;
   return `Your summary says the result is ${m[1]}, but nothing on the screen shows ${m[1]}. Look at what the screen shows. If it is wrong, start again and check each reference's name before pressing it.`;
+}
+
+/** Whether any element's name or value holds this number ("1,234" and "108.00" count). */
+export function screenShows(elements: readonly SnapshotElement[], n: number): boolean {
+  const shown = elements.flatMap((e) => `${e.name ?? ''} ${e.value ?? ''}`.replace(/(\d)[,\s](?=\d{3}\b)/g, '$1').match(/-?\d+(?:[.,]\d+)?/g) ?? []);
+  return shown.some((t) => Math.abs(Number(t.replace(',', '.')) - n) < 1e-9);
+}
+
+/**
+ * A sum the request asks for, with its answer: "multiply 27 by 4", "27 × 4",
+ * "add 12 and 30", "subtract 5 from 20", "divide 9 by 3". Null when there is none.
+ */
+export function requestedSum(request: string): { text: string; value: number } | null {
+  const N = String.raw`(-?\d+(?:\.\d+)?)`;
+  const forms: [RegExp, (a: number, b: number) => number, string][] = [
+    [new RegExp(String.raw`\bmultiply\s+${N}\s+(?:by|and|with)\s+${N}`, 'i'), (a, b) => a * b, '×'],
+    [new RegExp(String.raw`${N}\s*(?:×|\*|\bx\b|\btimes\b|\bmultiplied by\b)\s*${N}`, 'i'), (a, b) => a * b, '×'],
+    [new RegExp(String.raw`\badd\s+${N}\s+(?:and|to|plus)\s+${N}`, 'i'), (a, b) => a + b, '+'],
+    [new RegExp(String.raw`${N}\s*(?:\+|\bplus\b)\s*${N}`, 'i'), (a, b) => a + b, '+'],
+    [new RegExp(String.raw`\bsubtract\s+${N}\s+from\s+${N}`, 'i'), (a, b) => b - a, '−'],
+    [new RegExp(String.raw`${N}\s+minus\s+${N}`, 'i'), (a, b) => a - b, '−'],
+    [new RegExp(String.raw`\bdivide\s+${N}\s+by\s+${N}`, 'i'), (a, b) => a / b, '÷'],
+    [new RegExp(String.raw`${N}\s*(?:÷|\bdivided by\b)\s*${N}`, 'i'), (a, b) => a / b, '÷'],
+  ];
+  for (const [re, f, op] of forms) {
+    const m = request.match(re);
+    if (!m) continue;
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    const value = f(a, b);
+    if (!Number.isFinite(value)) return null;
+    const [x, y] = op === '−' && /subtract/i.test(m[0]) ? [b, a] : [a, b];
+    return { text: `${x} ${op} ${y}`, value: Number(value.toPrecision(12)) };
+  }
+  return null;
 }
 
 export function countInRequest(request: string): number | null {
