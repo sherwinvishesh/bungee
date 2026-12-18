@@ -25,6 +25,19 @@ The first version. What works, and how well it was checked, is in `STATUS.md`; t
 - `npx bungee-irci`: finds the installed app, or downloads, checks and installs it for you only, without admin rights.
 - `bungee mcp`: Bungee's tools for another agent (for example Claude Code or Codex) over MCP. Nothing it sends can approve an action.
 
+### Install and release
+
+- A Homebrew cask written from the release zip (`packaging/homebrew/`), and `node scripts/release-homebrew.mjs`, which prepares a release and a tap. It is a dry run unless you pass `--go`, and it packages again when the zip is older than the code that goes into it.
+- Settings › Permissions has a **Reset** button. An unsigned build is a new app to macOS after every rebuild or upgrade, so an old Accessibility switch can be on while the new copy is denied; Reset clears Bungee's old entries so macOS asks again.
+- macOS's own permission request is shown once per build; after that the button only opens the right System Settings pane, so the two no longer pile up.
+
+### Checks
+
+- `npm run bench` and `bungee bench`: twelve tasks on the test desktop, with results in `docs/bench/RESULTS.md` and the places where Bungee fails.
+- `npm run clean-room`: compares Bungee's code, names, comments, wording and file hashes with the reference projects studied during design.
+- `npm run test:screen`: every test that drives the real screen, after one hands-off notice, with a summary at the end. It includes a snap-back test with a whole model task when a cloud key is set.
+- The engine checks a sum the request asks for is on the screen before it says done, and says which buttons it pressed when the result is wrong.
+
 ### Not in this version
 
 - Windows and Linux desktop drivers.

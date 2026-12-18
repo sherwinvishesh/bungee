@@ -21,6 +21,7 @@ npm run dev            # rebuild and stage Bungee Dev after a change
 | `npm run test:live` | Real model providers | A key in `.env` or a local server; otherwise skipped |
 | `npm run test:ui` | The real Electron windows through Playwright | macOS |
 | `npm run test:e2e` | Bungee Dev on the real desktop, acting only in the Playground | macOS, Accessibility and Screen Recording for Bungee Dev, and your hands off the keyboard |
+| `npm run test:screen` | The same tests one file at a time, with one hands-off notice and a summary; model parts use `gpt-6-luna` when `OPENAI_API_KEY` is in `.env` (`-- --local` for the local model) | The same, with Bungee Dev not running and the screen unlocked |
 | `npm run test:soak` | 50 tasks back to back on `FakeDesktop`, looking for leaks | Nothing |
 | `npm run bench` | The benchmark (`docs/bench/METHOD.md`) | A model |
 | `npm run clean-room` | The similarity check against `./references/` | The reference clones |

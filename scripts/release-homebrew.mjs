@@ -16,7 +16,7 @@
 // so --go stops if the working tree has changes that are not committed.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -116,11 +116,19 @@ function mustBePublic(r) {
   if (v && v !== 'PUBLIC') fail(`\nStopped: ${r} is ${v.toLowerCase()}. Homebrew cannot download from it. When RELEASING.md section 6 is done:\n  gh repo edit ${r} --visibility public --accept-visibility-change-consequences`);
 }
 
+// A build made before the last commit that changed what goes into it is stale: build again.
+const APP_CODE = ['apps/desktop', 'packages', 'scripts/package.mjs', 'scripts/after-pack.cjs', 'scripts/build.mjs', 'scripts/build-helper.mjs', 'package-lock.json'];
+const NPM_CODE = ['npm', 'packages/cli', 'scripts/pack-npm.mjs'];
+function olderThanCode(file, paths) {
+  const at = Number(read('git', ['log', '-1', '--format=%ct', '--', ...paths.filter((x) => existsSync(join(root, x)))]) ?? 0);
+  return statSync(file).mtimeMs / 1000 < at;
+}
+
 // Each step: what it does, the command, and when it runs. `when` returns true to
 // run, or the reason it is skipped. `local` ones are worked out in the dry run too.
 const steps = [
-  { say: 'Package the Mac app', cmd: ['node', 'scripts/package.mjs'], local: true, when: () => !existsSync(zip) || `${rel(zip)} is there` },
-  { say: 'Pack the npm launcher', cmd: ['node', 'scripts/pack-npm.mjs'], local: true, when: () => !existsSync(tarball) || `${rel(tarball)} is there` },
+  { say: 'Package the Mac app', cmd: ['node', 'scripts/package.mjs'], local: true, when: () => !existsSync(zip) || olderThanCode(zip, APP_CODE) || `${rel(zip)} is there and newer than the last change to the app` },
+  { say: 'Pack the npm launcher', cmd: ['node', 'scripts/pack-npm.mjs'], local: true, when: () => !existsSync(tarball) || olderThanCode(tarball, NPM_CODE) || `${rel(tarball)} is there and newer than the last change to the launcher` },
   { say: 'Write the release list for the zip', cmd: ['node', 'scripts/release-manifest.mjs'] },
   {
     say: `Create the app repository ${repo}`,

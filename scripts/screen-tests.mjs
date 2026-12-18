@@ -5,6 +5,7 @@
 //
 //   npm run test:screen             all of them
 //   npm run test:screen -- instant  only the files named
+//   npm run test:screen -- --local   the model parts with the local model, even with a key
 //
 // A cloud key in ./.env (OPENAI_API_KEY) is read here and handed to the tests that run a
 // model, which give it to Bungee Dev for the session only. It is never printed or stored.
@@ -45,7 +46,9 @@ const idleSeconds = () => {
 const devRunning = () => sh('pgrep', ['-f', 'Bungee Dev.app/Contents/MacOS/']).trim().length > 0;
 
 const keys = { ...keysFromEnvFile(), ...Object.fromEntries(['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY'].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) };
-const cloud = keys.OPENAI_API_KEY ? 'openai:gpt-6-luna' : null;
+const local = process.argv.includes('--local');
+const cloud = keys.OPENAI_API_KEY && !local ? 'openai:gpt-6-luna' : null;
+const appRunning = () => sh('pgrep', ['-f', 'Bungee.app/Contents/MacOS/Bungee']).trim().length > 0;
 
 const FILES = [
   { name: 'instant', about: 'at least 30 instant commands, no model (acceptance 3)', minutes: 2 },
@@ -84,7 +87,8 @@ if (!existsSync(join(ROOT, 'build', 'Bungee Dev.app'))) {
 const total = picked.reduce((n, f) => n + f.minutes, 0);
 console.log(`Screen tests: ${picked.map((f) => f.name).join(', ')}.`);
 console.log(`Hands off the keyboard and mouse for about ${total} minutes. Bungee Dev will open the Playground, Calculator and a sandbox Finder window, and close them afterwards.`);
-if (!cloud) console.log('No OPENAI_API_KEY in .env: the model parts use the local model or are skipped.');
+if (!cloud) console.log(local ? 'With --local: the model parts use the local model.' : 'No OPENAI_API_KEY in .env: the model parts use the local model or are skipped.');
+if (appRunning()) console.log('Bungee (the installed app) is running too. It is left alone, but quitting it first keeps the two from sharing the shortcut.');
 const idle = idleSeconds();
 if (idle !== null && idle < 5) console.log('Starting in 10 seconds.');
 spawnSync('sleep', [idle !== null && idle < 5 ? '10' : '3']);

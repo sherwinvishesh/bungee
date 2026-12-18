@@ -99,7 +99,7 @@ More detail in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 | Brain | Set up | What leaves your computer | Status |
 |---|---|---|---|
-| **Ollama** on this computer (default: `qwen3-vl:2b-instruct`) | Install Ollama, then `bungee models pull qwen3-vl:2b-instruct` or pick it in the first-run window | Nothing | Verified here |
+| **Ollama** on this computer (default: `qwen3-vl:2b-instruct`) | Install Ollama, then `bungee models pull qwen3-vl:2b-instruct` or pick it in the first-run window | Nothing | Verified here (live tests and bench); weak on multi-step tasks, see below |
 | **LM Studio** on this computer | Start its server (127.0.0.1:1234); Bungee finds it | Nothing | Builds only (tested against a stand-in server) |
 | **OpenAI** (Responses API) | Paste an API key in Settings › Model | The request, the window's controls, sometimes a picture of that window | Verified here |
 | **Anthropic** | API key | Same | Builds only (no key here, so the live test was skipped) |
@@ -113,7 +113,7 @@ Bungee never falls back to another provider. `bungee model test` checks the chos
 
 ### Local models, honestly
 
-- A **2B vision model** (`qwen3-vl:2b-instruct`, about 2 GB) runs on a 16 GB Mac and does simple tasks from the list of controls. It gives one action per reply, so it is slow on long forms, and it cannot click things it can only see in a picture. Bench numbers: [docs/bench/RESULTS.md](docs/bench/RESULTS.md).
+- A **2B vision model** (`qwen3-vl:2b-instruct`, about 2 GB) runs on a 16 GB Mac and does simple tasks from the list of controls. It gives one action per reply, so it is slow on long forms, and it cannot click things it can only see in a picture. On the bench it finished **6 of 36** runs (typing into an editor, and saying no to Delete), against 33 of 36 for OpenAI's `gpt-6-luna`. It did not fill in the sign-up form. Numbers: [docs/bench/RESULTS.md](docs/bench/RESULTS.md), [ADR 0002](docs/adr/0002-default-local-model.md).
 - With more memory, try `qwen3-vl:4b-instruct` or `qwen3-vl:8b-instruct`. These were not tested here.
 - Instant commands need no model at all.
 - With a local model, a test-mode network guard checked a live task: every connection went to 127.0.0.1.
@@ -163,14 +163,16 @@ Status words: **Verified here** (tested on this Mac in this build), **Verified i
 | Platform or feature | Status |
 |---|---|
 | macOS app from source (Bungee Dev) | Verified here |
-| macOS packaged app (`Bungee.app`, unsigned) | Builds only: packages, starts and quits here; installs from a local release server; no task run in it yet |
+| macOS packaged app (`Bungee.app`, unsigned) | Builds only: packages (also from a fresh clone), starts and quits here; installs from a local release server and from a local Homebrew tap; no task watched in it yet |
+| Homebrew cask | Builds only: installs from a local tap; not published yet |
 | Windows app | Not built (no desktop driver yet) |
 | Linux app | Not built (no desktop driver yet) |
 | CI workflow (macOS, Windows, Linux) | Not run (written; needs a repository) |
 | Instant commands (31 checked in the Playground, none called a model) | Verified here |
 | Click by name, type with read-back | Verified here |
 | Background mode leaves the front app and pointer alone | Verified here |
-| Model tasks with a local model | Verified here for single steps; the full form task is in the bench |
+| Model tasks with a local model | Verified here for single steps; on the bench, 6 of 36 runs (2B model). The ten-run sign-up form on the real screen has not run |
+| Model tasks with a cloud model | Verified on the test desktop: `gpt-6-luna` 33 of 36, `gpt-6.1-terra` 12 of 12. Not yet watched on the real screen |
 | Safety gate, approvals, hostile pages | Verified in tests and with live models on in-memory pages; not yet on this Mac's screen |
 | Snap back | Verified on the test desktop (FakeDesktop); on this Mac only for files and the bin so far |
 | Stop with Esc twice; Drive mode pauses on your mouse | Builds only (unit tests; needs a person to test for real) |
@@ -179,11 +181,19 @@ Status words: **Verified here** (tested on this Mac in this build), **Verified i
 | `bungee` command line and `bungee doctor` | Verified here |
 | `bungee mcp` for other agents | Verified with the official MCP client against a stand-in app |
 | `bungee-irci` npm launcher | Verified here against a local release server, including a tampered download that was refused |
-| Benchmark | See [docs/bench/RESULTS.md](docs/bench/RESULTS.md) |
+| Benchmark | Verified here on the test desktop; see [docs/bench/RESULTS.md](docs/bench/RESULTS.md) |
 
 ## Benchmark
 
-`npm run bench` runs a fixed set of tasks several times per model on Bungee's test desktop and writes [docs/bench/RESULTS.md](docs/bench/RESULTS.md), with success rate, steps, time to first action, total time, tokens and cost. That file has a section called **Where Bungee fails**; read it.
+`npm run bench` (or `bungee bench` in a source checkout) runs twelve tasks several times per model on Bungee's test desktop and writes [docs/bench/RESULTS.md](docs/bench/RESULTS.md), with success rate, steps, time to first action, total time, tokens and cost. That file has a section called [**Where Bungee fails**](docs/bench/RESULTS.md#where-bungee-fails); read it. The test desktop is not the real screen: [METHOD.md](docs/bench/METHOD.md) says what that does and does not tell you.
+
+| Model | Success | Whole task (median) | Cost per run |
+|---|---|---|---|
+| OpenAI `gpt-6-luna` | 33 of 36 | 2.3 s | $0.0003 |
+| OpenAI `gpt-6.1-terra` | 12 of 12 (one run per task) | 3.3 s | $0.0035 |
+| Ollama `qwen3-vl:2b-instruct`, on this Mac | 6 of 36 (an earlier engine) | 4.1 s | $0 |
+
+`gpt-6-luna` fails most at sums in Calculator (1 of 3) and at a button with no name, which needs a point click that asks you first.
 
 Measured on this Mac (M2 Pro, 16 GB):
 
