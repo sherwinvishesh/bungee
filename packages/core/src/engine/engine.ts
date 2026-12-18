@@ -199,6 +199,18 @@ interface Turn {
   screen?: string;
   /** A screenshot with that screen; only the latest one is sent. */
   image?: ContentPart;
+  /** The app the screen belongs to, when Bungee could look inside it. */
+  app?: string;
+}
+
+/**
+ * An earlier screen of another app, kept so the model still has what it read
+ * there after switching ("copy the total from Memo into Invoices"). References
+ * are taken out: they belong to a screen that is gone.
+ */
+export function rememberedScreen(screen: string, app: string): string {
+  const body = screen.replace(/^(\s*)e\d+ /gm, '$1').slice(0, 6000);
+  return `(The last screen you saw of ${app} is below without references, so you still have what it showed. Switch back to it to act there.)\n${body}`;
 }
 
 class Stopped extends Error {
@@ -535,6 +547,7 @@ export class Engine {
     let emptyTurns = 0;
     let rejectedDone = 0;
     const repeats = new Map<string, number>();
+    const seenLook = new Map<string, string>();
 
     for (;;) {
       this.checkStopped(r);
@@ -558,7 +571,8 @@ export class Engine {
       // 2. Ask the model.
       this.setState(r.task, 'thinking');
       const feedback = notes.length ? `${notes.join('\n')}\n\n` : '';
-      history.push({ role: 'user', text: feedback.trim() || 'Here is the screen now.', screen, ...(frame ? { image: frame.part } : {}) });
+      const seenApp = this.hidden(snap, r.o) ? undefined : snap.app?.name;
+      history.push({ role: 'user', text: feedback.trim() || 'Here is the screen now.', screen, ...(frame ? { image: frame.part } : {}), ...(seenApp ? { app: seenApp } : {}) });
       notes = [];
       const req = this.buildRequest(history, r.o);
       const gen = ++this.generation;
@@ -614,6 +628,12 @@ export class Engine {
               notes.push('You said done before seeing the result of your last action. Check the screen below, and say done again if the task is finished.');
               break;
             }
+            const slip = a.summary ? (arithmeticSlip(a.summary) ?? resultNotShown(a.summary, this.hidden(snap, r.o) ? [] : snap.elements)) : null;
+            if (slip && rejectedDone < 2) {
+              rejectedDone += 1;
+              notes.push(slip);
+              break;
+            }
             endTurn = this.finish(r, a, snap);
             break;
           }
@@ -633,9 +653,14 @@ export class Engine {
           // A change. Look again before acting if something already changed in this batch
           // and this action depends on a reference from the old screen.
           // The same action on an unchanged screen. Pressing "1" three times on a calculator is fine; clicking a dead button is not.
+          // In a batch the turn's screen goes out of date, so a repeat whose earlier copy
+          // visibly changed the screen ("add three bananas") starts counting again.
           const key = `${JSON.stringify(a)}|${fingerprint(snap)}`;
-          const seen = (repeats.get(key) ?? 0) + 1;
+          if (r.look === null && repeats.has(key)) await this.observe(r);
+          const nowLook = (r.look ?? look(snap)).split('/')[0] ?? '';
+          const seen = repeats.has(key) && seenLook.get(key) !== nowLook ? 1 : (repeats.get(key) ?? 0) + 1;
           repeats.set(key, seen);
+          seenLook.set(key, nowLook);
           if (seen >= REPEAT_LIMIT) {
             const q = `I tried to ${describeAction(a)} ${seen} times and nothing changed. Can you show me what to do?`;
             endTurn = { ...this.result(r, 'needs-person', q), question: q };
@@ -1276,9 +1301,13 @@ export class Engine {
     const rest = history.slice(1).slice(-o.historyTurns * 2);
     const turns = [first, ...rest];
     const lastScreen = turns.map((t, i) => (t.screen ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
+    const nowApp = turns[lastScreen]?.app;
+    // The newest screen of the app the model last switched away from, if any.
+    const otherApp = turns.map((t, i) => (t.screen && t.app && t.app !== nowApp ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
     const messages: ChatMessage[] = [];
     turns.forEach((t, i) => {
-      const text = t.screen ? (i === lastScreen ? `${t.text}\n\n${t.screen}` : `${t.text}\n\n(Earlier screen not repeated.)`) : t.text;
+      const earlier = i === otherApp && t.app ? rememberedScreen(t.screen!, t.app) : '(Earlier screen not repeated.)';
+      const text = t.screen ? (i === lastScreen ? `${t.text}\n\n${t.screen}` : `${t.text}\n\n${earlier}`) : t.text;
       // Only the latest screenshot is sent; earlier ones are dropped with their screens.
       const parts: ContentPart[] = [{ type: 'text', text }, ...(i === lastScreen && t.image ? [t.image] : [])];
       const prev = messages.at(-1);
@@ -1506,6 +1535,42 @@ export function limitText(ms: number): string {
   }
   const m = Math.round(ms / 60_000);
   return `${m} minute${m === 1 ? '' : 's'}`;
+}
+
+/**
+ * A sum the model wrote in its summary that does not add up, as a note for it, or null.
+ * "27 × 4 = 148" means a button was pressed wrongly, even if the screen shows 148.
+ */
+export function arithmeticSlip(summary: string): string | null {
+  const num = String.raw`(-?\d+(?:[.,]\d+)?)`;
+  const re = new RegExp(String.raw`${num}\s*([×x*+−\-÷/])\s*${num}\s*(?:=|is|equals)\s*${num}`, 'giu');
+  const n = (t: string) => Number(t.replace(',', '.'));
+  for (const m of summary.matchAll(re)) {
+    const [, a, op, b, said] = m as unknown as [string, string, string, string, string];
+    const x = n(a);
+    const y = n(b);
+    const got = op === '+' ? x + y : op === '-' || op === '−' ? x - y : op === '÷' || op === '/' ? (y === 0 ? NaN : x / y) : x * y;
+    if (!Number.isFinite(got)) continue;
+    if (Math.abs(got - n(said)) > Math.max(1e-9, Math.abs(got) * 1e-9)) {
+      const right = Number.isInteger(got) ? String(got) : String(Number(got.toPrecision(12)));
+      return `Your summary says ${a} ${op} ${b} = ${said}, but ${a} ${op} ${b} is ${right}. A wrong button was probably pressed. Check each reference's name, start again, and look at the result before saying done.`;
+    }
+  }
+  return null;
+}
+
+/**
+ * A summary that gives a sum's result ("27 × 4 = 108") when no element on the
+ * screen shows that number, as when a calculator says 288. Null when it is shown
+ * or the summary has no such sum.
+ */
+export function resultNotShown(summary: string, elements: readonly SnapshotElement[]): string | null {
+  const m = summary.match(/-?\d+(?:[.,]\d+)?\s*[×x*+−\-÷/]\s*-?\d+(?:[.,]\d+)?\s*(?:=|is|equals)\s*(-?\d+(?:[.,]\d+)?)/iu);
+  if (!m) return null;
+  const said = Number(m[1]!.replace(',', '.'));
+  const shown = elements.flatMap((e) => `${e.name ?? ''} ${e.value ?? ''}`.replace(/(\d)[,\s](?=\d{3}\b)/g, '$1').match(/-?\d+(?:[.,]\d+)?/g) ?? []);
+  if (shown.some((t) => Math.abs(Number(t.replace(',', '.')) - said) < 1e-9)) return null;
+  return `Your summary says the result is ${m[1]}, but nothing on the screen shows ${m[1]}. Look at what the screen shows. If it is wrong, start again and check each reference's name before pressing it.`;
 }
 
 export function countInRequest(request: string): number | null {

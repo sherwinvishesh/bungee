@@ -39,12 +39,25 @@ function isDestructive(name: string): boolean {
   return matchLabels(variants(name)).length > 0;
 }
 
+/** Whether a name the model gave fits the element. Lenient: only a clear mismatch counts. */
+export function nameFits(said: string, el: SnapshotElement): boolean {
+  const want = basic(said);
+  const names = [el.name, el.description, el.value].map((x) => basic(x ?? '')).filter((x) => x !== '');
+  if (!want || !names.length) return true;
+  return names.some((n) => n === want || (Math.min(n.length, want.length) >= 3 && (n.includes(want) || want.includes(n))));
+}
+
 export function resolveTarget(action: ModelAction, snap: Snapshot): Resolution {
   const byRef = new Map(snap.elements.map((e) => [e.ref, e]));
   const ref = 'ref' in action && typeof action.ref === 'string' ? action.ref : undefined;
   if (ref !== undefined) {
     const el = byRef.get(ref);
     if (!el) return { ok: false, problem: 'unknown-ref', message: `${ref} is not on the current screen. Choose a reference from the latest list.` };
+    // A model can mix up references ("e2" for the button 2). When it says what it
+    // means to press and the element is called something else, nothing is pressed.
+    if (action.do === 'click' && action.name && !nameFits(action.name, el)) {
+      return { ok: false, problem: 'no-match', message: `${ref} is ${el.role} "${el.name}", not "${action.name}". Nothing was pressed. Use the reference of the one you mean.` };
+    }
     return { ok: true, element: el, target: targetFor(snap, el) };
   }
   if (action.do === 'click' && 'x' in action) {

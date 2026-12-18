@@ -116,6 +116,8 @@ export async function runTask(m: ModelUnderTest, task: BenchTask, run: number, o
       files: st.files ?? null,
       onEvent: (e) => {
         if (e.type === 'acting' && first === null) first = now() - started;
+        // BUNGEE_BENCH_TRACE=1 prints each step, for finding out why a run failed.
+        if (process.env.BUNGEE_BENCH_TRACE === '1' && (e.type === 'step' || e.type === 'note')) process.stderr.write(`  · ${e.type === 'step' ? `${e.status} ${e.described}${e.target ? ` [${e.target.name}]` : ''}${e.reason ? `: ${e.reason}` : ''}` : e.text}\n`);
       },
     });
     const opts: Partial<TaskOptions> = { source: 'person', maxMs: o.timeLimitMs, ...(st.folder ? { fileFolders: [st.folder] } : {}), ...o.taskOptions };

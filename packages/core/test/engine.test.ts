@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import net from 'node:net';
 import { DriverError, FakeDesktop, scenes, type FakeAppSpec } from '@bungee/driver';
 import { ScriptedModel, type ScriptStep } from '../../providers/src/scripted';
-import { DEFAULT_TASK, Engine, type ApprovalAnswer, type ApprovalRequest, type Approver, type EngineEvent, type TaskOptions, countInRequest, limitText } from '../src/engine/engine';
+import { DEFAULT_TASK, Engine, type ApprovalAnswer, type ApprovalRequest, type Approver, type EngineEvent, type TaskOptions, arithmeticSlip, countInRequest, limitText, resultNotShown } from '../src/engine/engine';
 import { Journal, MemoryJournalStore } from '../src/engine/journal';
 import { ProviderError, type TurnRequest } from '../src/model/types';
 import { installNetworkGuard, isLoopback, NetworkRefused, type NetworkGuard } from '../src/privacy/network-guard';
@@ -95,6 +95,19 @@ describe('engine: a whole task', () => {
     expect(r.desk.recorded.every((x) => x.mode === 'background')).toBe(true);
   });
 
+  it('still shows what the other app said after switching away from it, without its references', async () => {
+    const memo: FakeAppSpec = { appId: 'test.memo', name: 'Memo', windows: [{ id: 'm', title: 'Invoice 42', root: [{ id: 'note', role: 'textarea', name: 'Note', value: 'Invoice 42. Total 318.50.' }] }] };
+    const invoices: FakeAppSpec = { appId: 'test.invoices', name: 'Invoices', windows: [{ id: 'i', title: 'New invoice', root: [{ id: 'amount', role: 'textfield', name: 'Amount', value: '' }] }] };
+    const r = await rig([memo, invoices], [{ actions: [{ do: 'switch', app: 'Memo' }] }, { actions: [{ do: 'switch', app: 'Invoices' }] }, { actions: [{ do: 'fail', reason: 'test' }] }]);
+    await r.engine.run('Copy the total from Memo into Amount in Invoices.', FAST);
+    const third = told(r.model.requests[2]);
+    expect(third).toContain('The last screen you saw of Memo');
+    expect(third).toContain('Total 318.50');
+    // Its references are gone; only the screen in front has any.
+    expect(third).not.toMatch(/^\s*e\d+ textarea/m);
+    expect(third).toMatch(/^\s*e\d+ textfield "Amount"/m);
+  });
+
   it('sends the screen inside a marked block, after a fixed instruction prefix', async () => {
     const r = await rig([scenes.signUpApp()], [{ actions: [{ do: 'fail', reason: 'test' }] }]);
     await r.engine.run('look', FAST);
@@ -137,6 +150,25 @@ describe('engine: a whole task', () => {
     const rc = await c.engine.run('Rename the three screenshots', FAST);
     expect(rc.status).toBe('done-unconfirmed');
     expect(rc.summary).toContain('asked for 3');
+  });
+
+  it('notices a result in the summary that the screen does not show', () => {
+    const el = (value: string) => ({ ref: 'e1', role: 'text', name: 'Result', value }) as unknown as Parameters<typeof resultNotShown>[1][number];
+    expect(resultNotShown('27 × 4 = 108.', [el('288')])).toContain('nothing on the screen shows 108');
+    expect(resultNotShown('27 × 4 = 108.', [el('108')])).toBeNull();
+    expect(resultNotShown('1000 + 234 = 1234', [el('1,234')])).toBeNull();
+    expect(resultNotShown('Turned on Dark mode.', [el('0')])).toBeNull();
+  });
+
+  it('catches a sum in the summary that does not add up', () => {
+    expect(arithmeticSlip('27 × 4 = 148.')).toMatch(/27 × 4 is 108/);
+    expect(arithmeticSlip('27 x 4 = 68 is displayed in Calculator.')).toMatch(/is 108/);
+    expect(arithmeticSlip('Calculator shows 108 for 27 × 4.')).toBeNull();
+    expect(arithmeticSlip('27 × 4 = 108.')).toBeNull();
+    expect(arithmeticSlip('10 / 4 = 2.5 and 7 - 9 = -2')).toBeNull();
+    expect(arithmeticSlip('1.5 + 1.25 equals 2.75')).toBeNull();
+    expect(arithmeticSlip('Set the price to 20.')).toBeNull();
+    expect(arithmeticSlip('9 ÷ 0 = 0')).toBeNull();
   });
 
   it('reads counts from the request only when a number names a plural thing', () => {
@@ -327,6 +359,50 @@ describe('engine: targets', () => {
     const res = await engine.run('type 111 in Calculator', FAST);
     expect(res.status).toBe('done');
     expect(desk.node('com.apple.calculator', 'display').value).toBe('111');
+  });
+
+  it('allows the same press three times in one reply when each press changes the screen', async () => {
+    const desk = new FakeDesktop({ installed: [scenes.calculatorApp()] });
+    await desk.act({ kind: 'openApp', name: 'Calculator' }, { mode: 'background', timeoutMs: 1000 });
+    const snap = await desk.snapshot({ maxElements: 100, timeoutMs: 1000 });
+    const one = snap.elements.find((e) => e.name === '1')!.ref;
+    const display = snap.elements.find((e) => e.name === 'Result')!.ref;
+    const model = new ScriptedModel({
+      turns: [{ actions: [{ do: 'click', ref: one }, { do: 'click', ref: one }, { do: 'click', ref: one }] }, { actions: [{ do: 'done', summary: '111', evidence: [display] }] }],
+    });
+    const engine = new Engine({ driver: desk, model, journal: new Journal(new MemoryJournalStore()), approver: new TestApprover(), os: 'mac' });
+    const res = await engine.run('type 111 in Calculator', FAST);
+    expect(res.status).toBe('done');
+    expect(desk.node('com.apple.calculator', 'display').value).toBe('111');
+  });
+
+  it('sends a sum that does not add up back to the model instead of finishing', async () => {
+    const desk = new FakeDesktop({ installed: [scenes.calculatorApp()] });
+    await desk.act({ kind: 'openApp', name: 'Calculator' }, { mode: 'background', timeoutMs: 1000 });
+    const snap = await desk.snapshot({ maxElements: 100, timeoutMs: 1000 });
+    const display = snap.elements.find((e) => e.name === 'Result')!.ref;
+    const model = new ScriptedModel({
+      turns: [{ actions: [{ do: 'done', summary: '27 × 4 = 148.', evidence: [display] }] }, { actions: [{ do: 'done', summary: 'Shown.', evidence: [display] }] }],
+    });
+    const engine = new Engine({ driver: desk, model, journal: new Journal(new MemoryJournalStore()), approver: new TestApprover(), os: 'mac' });
+    const res = await engine.run('multiply 27 by 4 in Calculator', FAST);
+    expect(res.status).toBe('done');
+    expect(model.requests).toHaveLength(2);
+    expect(JSON.stringify(model.requests[1])).toContain('27 × 4 is 108');
+  });
+
+  it('presses nothing when the name given with a reference belongs to another button', async () => {
+    const open = { kind: 'openApp', name: 'Calculator' } as const;
+    const probe = new FakeDesktop({ installed: [scenes.calculatorApp()] });
+    await probe.act(open, { mode: 'background', timeoutMs: 1000 });
+    const els = (await probe.snapshot({ maxElements: 500, timeoutMs: 1000 })).elements;
+    const seven = els.find((e) => e.name === '7')!.ref;
+    const two = els.find((e) => e.name === '2')!.ref;
+    const r = await rig([scenes.calculatorApp()], [{ actions: [{ do: 'click', ref: seven, name: '2' }] }, { actions: [{ do: 'click', ref: two, name: '2' }] }, { actions: [{ do: 'fail', reason: 'test' }] }]);
+    await r.desk.act(open, { mode: 'background', timeoutMs: 1000 });
+    await r.engine.run('press 2 in Calculator', FAST);
+    expect(told(r.model.requests[1])).toContain(`${seven} is button "7", not "2". Nothing was pressed.`);
+    expect(r.desk.node('com.apple.calculator', 'display').value).toBe('2');
   });
 
   it('does nothing and stops while the screen is locked', async () => {
