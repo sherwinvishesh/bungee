@@ -20,7 +20,7 @@ There is no video yet. This is the demo the project is built around, and you can
 
 ## Install
 
-You need macOS 14 or later. The app is not signed with an Apple Developer ID yet, so the first launch needs one extra step (right-click › Open). [docs/setup/macos.md](docs/setup/macos.md) walks through it.
+You need macOS 14 or later. The app is not signed with an Apple Developer ID yet, so the first launch needs one extra step (**Open Anyway** in Privacy & Security). [docs/setup/macos.md](docs/setup/macos.md) walks through it.
 
 **From source** (the only way today, since nothing has been published):
 
@@ -37,6 +37,14 @@ npx bungee-irci              # opens Bungee, or offers to download and install i
 ```
 
 The `bungee-irci` package is a 38 KB launcher with no dependencies. It runs nothing when installed and downloads nothing without asking. When you say yes, it checks the download's size and SHA-256 against the release list, refuses anything that doesn't match, and installs for your user only. `bungee install --from-source` explains the source route.
+
+**With Homebrew** (once a release exists; Apple silicon only):
+
+```sh
+brew install --cask <owner>/bungee/bungee
+```
+
+The app is not notarised, so macOS blocks it the first time you open it. Open **System Settings › Privacy & Security**, scroll down to the message about Bungee and press **Open Anyway**. After every `brew upgrade`, macOS treats the new build as a new app, so Bungee can say a permission is off although its switch is on. Press **Reset** under Permissions in Bungee's Settings and turn Bungee on again when macOS asks (or remove the old entry with the minus button in **Privacy & Security › Accessibility** and **Screen Recording**, and turn the new one on).
 
 macOS will ask you to allow **Accessibility** (to read and press controls) and **Screen Recording** (only for pictures of the window Bungee is working in). The first-run window opens the right settings pane; you flip the switch.
 

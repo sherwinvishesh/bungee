@@ -26,8 +26,8 @@ npx ./release/bungee-irci-0.1.0.tgz install --release ./release
 
 The app is signed ad hoc, not by a registered developer, so macOS may say it "cannot be opened" or "cannot verify the developer" when you open a copy you downloaded through a browser. To open it anyway:
 
-1. In Finder, Control-click `Bungee.app` and choose **Open**, then **Open** again; or
-2. Open **System Settings › Privacy & Security**, scroll to the message about Bungee, and click **Open Anyway**.
+1. Open **System Settings › Privacy & Security**, scroll to the message about Bungee, and click **Open Anyway**. On macOS 15 and later this is the way that works.
+2. On macOS 14 you can also Control-click `Bungee.app` in Finder and choose **Open**, then **Open** again.
 
 You only need to do this once. A copy installed by `npx bungee-irci` is downloaded by Node, which does not mark files as downloaded, so this question may not appear; the checksum was the check.
 
