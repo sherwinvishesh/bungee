@@ -9,9 +9,10 @@ body { padding: 10px 14px 18px; }
 }
 @keyframes drop-in { from { transform: translateY(-4px); opacity: 0; } to { transform: none; opacity: 1; } }
 /* A hairline of signal colour runs along the top edge while Bungee works. */
-.sweep { position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--line-strong); }
-.busy .sweep { background: linear-gradient(90deg, transparent 0%, var(--signal) 50%, transparent 100%) 0 0 / 40% 100% no-repeat, var(--line); animation: sweep 1.3s linear infinite; }
-@keyframes sweep { from { background-position: -40% 0, 0 0; } to { background-position: 140% 0, 0 0; } }
+/* Idle it draws nothing: a line here would sit under the panel's own border and thicken the top edge. */
+.sweep { position: absolute; left: 0; right: 0; top: 0; height: 1px; background: transparent; }
+.busy .sweep { background: linear-gradient(90deg, transparent 0%, var(--signal) 50%, transparent 100%) 0 0 / 40% 100% no-repeat; animation: sweep 1.3s linear infinite; }
+@keyframes sweep { from { background-position: -40% 0; } to { background-position: 140% 0; } }
 
 .row { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 10px 0 14px; }
 #ask { flex: 1; min-width: 0; border: 0; background: transparent; font-size: 17px; letter-spacing: -0.005em; padding: 6px 2px; outline: none; caret-color: var(--signal); }

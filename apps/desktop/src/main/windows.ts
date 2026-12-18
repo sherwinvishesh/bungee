@@ -177,7 +177,9 @@ export class Overlays {
       resizable: false,
       movable: false,
       skipTaskbar: true,
+      // Nothing of the system's own frame: no shadow and no rounded outline around the screen.
       hasShadow: false,
+      roundedCorners: false,
       enableLargerThanScreen: true,
       type: process.platform === 'darwin' ? 'panel' : 'toolbar',
       backgroundColor: '#00000000',
