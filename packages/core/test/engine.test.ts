@@ -95,6 +95,40 @@ describe('engine: a whole task', () => {
     expect(r.desk.recorded.every((x) => x.mode === 'background')).toBe(true);
   });
 
+  it('sets a video seek bar straight to a time, checks it, and can put it back', async () => {
+    const player: FakeAppSpec = {
+      appId: 'test.player',
+      name: 'Player',
+      windows: [{ id: 'p', title: 'A talk - Video', root: [{ id: 'seek', role: 'slider', name: 'Seek slider', value: '38', min: 0, max: 405, valueText: '0:38 of 6:45', bounds: { x: 20, y: 400, width: 600, height: 10 } }] }],
+    };
+    const r0 = await rig([player], []);
+    const r = await rig([player], [{ actions: [{ do: 'set', ref: r0.ref('Seek slider'), value: 150 }] }, { actions: [{ do: 'done', summary: 'At 2:30.', evidence: [r0.ref('Seek slider')] }] }]);
+    const res = await r.engine.run('Go to 2:30 in this video.', FAST);
+    expect(res.status).toBe('done');
+    expect(r.desk.node('test.player', 'seek').value).toBe('150');
+    expect(told(r.model.requests[0])).toContain('slider "Seek slider" value="38" range=0..405 shows="0:38 of 6:45"');
+    const step = r.journal.lastTask()!.steps[0]!;
+    expect(step.confirmed).toBe(true);
+    expect(step.undo).toEqual([expect.objectContaining({ kind: 'set-value', value: '38' })]);
+    // Putting it back: a player that steps in jumps still counts as back when it lands close.
+    const back = await r.engine.snapBack();
+    expect(back.steps.map((s) => s.result)).toEqual(['reversed']);
+    expect(r.desk.node('test.player', 'seek').value).toBe('38');
+  });
+
+  it('says so when a slider does not land where it was set', async () => {
+    const player: FakeAppSpec = {
+      appId: 'test.player',
+      name: 'Player',
+      windows: [{ id: 'p', title: 'Volume', root: [{ id: 'vol', role: 'slider', name: 'Volume', value: '20', min: 0, max: 100 }] }],
+    };
+    const r0 = await rig([player], []);
+    const r = await rig([player], [{ actions: [{ do: 'set', ref: r0.ref('Volume'), value: 250 }] }, { actions: [{ do: 'fail', reason: 'It stops at 100.' }] }]);
+    await r.engine.run('Set the volume to 250.', FAST);
+    expect(r.desk.node('test.player', 'vol').value).toBe('100');
+    expect(told(r.model.requests[1])).toContain('is at 100, not 250');
+  });
+
   it('still shows what the other app said after switching away from it, without its references', async () => {
     const memo: FakeAppSpec = { appId: 'test.memo', name: 'Memo', windows: [{ id: 'm', title: 'Invoice 42', root: [{ id: 'note', role: 'textarea', name: 'Note', value: 'Invoice 42. Total 318.50.' }] }] };
     const invoices: FakeAppSpec = { appId: 'test.invoices', name: 'Invoices', windows: [{ id: 'i', title: 'New invoice', root: [{ id: 'amount', role: 'textfield', name: 'Amount', value: '' }] }] };
@@ -189,6 +223,10 @@ describe('engine: a whole task', () => {
     expect(countInRequest('rename the five screenshots')).toBe(5);
     expect(countInRequest('add 3 new rows')).toBe(3);
     expect(countInRequest('type "2 apples" into the note')).toBeNull();
+    expect(countInRequest('Go to 2:30 in this video.')).toBeNull();
+    expect(countInRequest('skip to 1:05:30 and play it')).toBeNull();
+    expect(countInRequest('set the speed to 1.5 times')).toBeNull();
+    expect(countInRequest('make 12 copies of this')).toBe(12);
     expect(countInRequest('open TextEdit')).toBeNull();
     expect(countInRequest('set the volume to 5')).toBeNull();
     expect(countInRequest('work out 7 times 6 in the Calculator')).toBeNull();

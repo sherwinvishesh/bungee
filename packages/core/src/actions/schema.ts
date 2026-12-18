@@ -19,6 +19,7 @@ export const ACTION_ITEM_SCHEMA = {
     text: { type: 'string' },
     on: { type: 'boolean' },
     option: { type: 'string' },
+    value: { type: 'number' },
     keys: { type: 'string' },
     direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] },
     amount: { type: 'integer' },
@@ -59,8 +60,9 @@ const VERB_ALIASES: Record<string, string> = {
   click_at: 'click',
   doubleclick: 'click',
   double_click: 'click',
-  set: 'fill',
-  set_value: 'fill',
+  set_value: 'set',
+  slide: 'set',
+  seek: 'set',
   input: 'fill',
   enter_text: 'fill',
   type_text: 'type',
@@ -229,6 +231,16 @@ export function validateAction(raw: unknown): Validated {
       if (!ref) return { ok: false, error: 'select needs "ref"' };
       if (!option) return { ok: false, error: 'select needs "option"' };
       return { ok: true, action: withRisk({ do: 'select', ref, option }), repaired };
+    }
+    case 'set': {
+      if (!ref) return { ok: false, error: 'set needs "ref"' };
+      // "value" is this action's own field; the general alias reads it as "text" first.
+      const value = num(o.value) ?? num(o.text) ?? num(o.to);
+      if (value !== undefined) return { ok: true, action: withRisk({ do: 'set', ref, value }), repaired: repaired.filter((x) => x !== 'field value read as text') };
+      // "set" with words is a fill: the model meant the field's text.
+      const text = str(o.text) ?? str(o.value);
+      if (text !== undefined) return { ok: true, action: withRisk({ do: 'fill', ref, text }), repaired: [...repaired, 'set with text read as fill'] };
+      return { ok: false, error: 'set needs "value": a number' };
     }
     case 'key': {
       const keys = str(o.keys) ?? str(o.text);

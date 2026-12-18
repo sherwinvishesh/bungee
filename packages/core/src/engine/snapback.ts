@@ -289,15 +289,21 @@ async function applyUndo(ctx: Ctx, s: StepView, u: Undo): Promise<Outcome> {
   }
 }
 
-type Wanted = { key: 'value' | 'checked' | 'selectedOption'; value: unknown };
+type Wanted = { key: 'value' | 'checked' | 'selectedOption'; value: unknown; near?: number };
 
 function wanted(u: Extract<Undo, { kind: 'set-value' | 'set-checked' | 'select' }>): Wanted {
-  return u.kind === 'set-value' ? { key: 'value', value: u.value } : u.kind === 'set-checked' ? { key: 'checked', value: u.checked } : { key: 'selectedOption', value: u.option };
+  if (u.kind === 'set-value') return { key: 'value', value: u.value, ...(u.near !== undefined ? { near: u.near } : {}) };
+  return u.kind === 'set-checked' ? { key: 'checked', value: u.checked } : { key: 'selectedOption', value: u.option };
 }
 
 const norm = (v: unknown) => (typeof v === 'string' ? v.replace(/\n$/, '') : v);
 
 function same(s: ElementState, w: Wanted): boolean {
+  if (w.near !== undefined) {
+    const a = Number(s[w.key]);
+    const b = Number(w.value);
+    if (Number.isFinite(a) && Number.isFinite(b)) return Math.abs(a - b) <= w.near;
+  }
   return norm(s[w.key]) === norm(w.value);
 }
 
@@ -368,6 +374,8 @@ export function sayAction(a: ModelAction, targetName: string | null): string | n
       return `Turned ${a.on ? 'on' : 'off'} ${name ?? 'a setting'}`;
     case 'select':
       return `Chose "${clip(a.option)}"${name ? ` in ${name}` : ''}`;
+    case 'set':
+      return `Set ${name ?? 'a slider'} to ${a.value}`;
     case 'click':
       return name ? `Clicked ${name}` : 'name' in a && a.name ? `Clicked "${clip(a.name)}"` : 'Clicked';
     case 'key':

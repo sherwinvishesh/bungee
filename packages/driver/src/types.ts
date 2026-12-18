@@ -159,6 +159,11 @@ export interface SnapshotElement {
   expanded?: boolean;
   /** A password or other secure entry. Its value is never read. */
   secure: boolean;
+  /** For sliders and steppers: the lowest and highest value, in the value's own units. */
+  min?: number;
+  max?: number;
+  /** For sliders and steppers: the value as the app words it ("0:38 of 6:45"). */
+  valueText?: string;
   /** Native actions the element supports ("press", "increment", ...). */
   actions: string[];
   /** Ref of the nearest ancestor included in the snapshot. */

@@ -24,6 +24,15 @@ describe('validateAction', () => {
     expect(validateAction({ do: 'launch', application: 'TextEdit' })).toMatchObject({ ok: true, action: { do: 'open', app: 'TextEdit' } });
   });
 
+  it('reads set as a number for a slider, and as a fill when it carries words', () => {
+    expect(validateAction({ do: 'set', ref: 'e15', value: 150 })).toEqual({ ok: true, action: { do: 'set', ref: 'e15', value: 150 }, repaired: [] });
+    expect(validateAction({ do: 'set', ref: 'e15', value: '72.5' })).toMatchObject({ ok: true, action: { do: 'set', ref: 'e15', value: 72.5 } });
+    expect(validateAction({ do: 'seek', ref: 'e15', to: 90 })).toMatchObject({ ok: true, action: { do: 'set', ref: 'e15', value: 90 } });
+    expect(validateAction({ do: 'set', ref: 'e3', value: 'Ada' })).toMatchObject({ ok: true, action: { do: 'fill', ref: 'e3', text: 'Ada' } });
+    expect(validateAction({ do: 'set', value: 3 }).ok).toBe(false);
+    expect(validateAction({ do: 'set', ref: 'e1' }).ok).toBe(false);
+  });
+
   it('refuses what it cannot be sure of', () => {
     expect(validateAction({ do: 'click' }).ok).toBe(false);
     expect(validateAction({ do: 'click', x: 10, y: 20 }).ok).toBe(false); // a point must carry a name

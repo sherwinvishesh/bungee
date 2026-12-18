@@ -84,6 +84,14 @@ export function planUndo(c: UndoContext): UndoPlan {
       if (t && c.before?.checked !== undefined) return { undo: [{ kind: 'set-checked', target: t, checked: c.before.checked }], reversibility: 'can' };
       return { undo: [], reversibility: 'may-not', why: "Bungee couldn't read the setting first." };
     }
+    case 'set': {
+      if (t && typeof value === 'string' && value !== '') {
+        const el = c.target;
+        const span = el?.min !== undefined && el.max !== undefined ? Math.abs(el.max - el.min) : Math.abs(Number(value)) || 1;
+        return { undo: [{ kind: 'set-value', target: t, value, near: Math.max(0.5, span * 0.015) }], reversibility: 'can' };
+      }
+      return { undo: [], reversibility: 'may-not', why: "Bungee couldn't read where it was first." };
+    }
     case 'select': {
       if (t && c.before?.selectedOption !== undefined) return { undo: [{ kind: 'select', target: t, option: c.before.selectedOption }], reversibility: 'can' };
       return { undo: [], reversibility: 'may-not', why: "Bungee couldn't read the choice first." };

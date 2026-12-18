@@ -5,7 +5,7 @@
 export const RISK_FLAGS = ['send', 'pay', 'delete', 'publish', 'share', 'account', 'install', 'permission', 'other'] as const;
 export type RiskFlag = (typeof RISK_FLAGS)[number];
 
-export const ACTION_VERBS = ['click', 'fill', 'type', 'check', 'select', 'key', 'scroll', 'open', 'switch', 'wait', 'ask', 'done', 'fail', 'list', 'rename', 'move', 'copy', 'bin'] as const;
+export const ACTION_VERBS = ['click', 'fill', 'type', 'check', 'select', 'set', 'key', 'scroll', 'open', 'switch', 'wait', 'ask', 'done', 'fail', 'list', 'rename', 'move', 'copy', 'bin'] as const;
 export type ActionVerb = (typeof ACTION_VERBS)[number];
 
 interface Base {
@@ -23,6 +23,8 @@ export type ModelAction =
   | (Base & { do: 'type'; ref?: string; text: string })
   | (Base & { do: 'check'; ref: string; on: boolean })
   | (Base & { do: 'select'; ref: string; option: string })
+  /** Put a slider or stepper at a number, in its own units (a video's seek bar in seconds, a volume in its range). */
+  | (Base & { do: 'set'; ref: string; value: number })
   /** A key or chord, such as "enter", "tab", "cmd+s". */
   | (Base & { do: 'key'; keys: string })
   | (Base & { do: 'scroll'; direction: 'up' | 'down' | 'left' | 'right'; ref?: string; amount?: number })
@@ -67,6 +69,8 @@ export function describeAction(a: ModelAction): string {
       return `${a.on ? 'turn on' : 'turn off'} ${a.ref}`;
     case 'select':
       return `choose "${a.option}" in ${a.ref}`;
+    case 'set':
+      return `set ${a.ref} to ${a.value}`;
     case 'key':
       return `press ${a.keys}`;
     case 'scroll':

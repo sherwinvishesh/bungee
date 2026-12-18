@@ -37,7 +37,7 @@ export type Reversibility = 'can' | 'cannot' | 'may-not';
 
 /** One way to put something back. A step can need several, applied in order. */
 export type Undo =
-  | { kind: 'set-value'; target: Target; value: string; selection?: TextSelection }
+  | { kind: 'set-value'; target: Target; value: string; selection?: TextSelection; /** A slider: how close counts as back, as it may only move in steps. */ near?: number }
   | { kind: 'set-checked'; target: Target; checked: boolean | 'mixed' }
   | { kind: 'select'; target: Target; option: string }
   | { kind: 'close-window'; appId: string; window: WindowId }

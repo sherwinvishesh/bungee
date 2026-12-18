@@ -204,6 +204,7 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
         let value = a.str("value") ?? ""
         return withTarget(a) { el, pid, role in
             if role == "securefield" { return .bad("secure-field", "Bungee does not type into password fields.") }
+            if role == "slider" || role == "stepper" { return setRange(el, pid: pid, to: value, drive: drive) }
             // Focus first, as a click would, so a key pressed next (Enter in an address bar) reaches this field.
             // In a background app this moves that app's own focus only; nothing comes to the front.
             if axSettable(el, "AXFocused") { _ = AXUIElementSetAttributeValue(el, "AXFocused" as CFString, kCFBooleanTrue) }
@@ -678,3 +679,71 @@ func biggestScrollArea(in win: AXUIElement, vertical: Bool) -> AXUIElement? {
     }
     return best?.0
 }
+
+
+/// The number a slider or stepper shows now.
+func rangeValue(_ el: AXUIElement) -> Double? {
+    if let n = axGet(el, "AXValue") as? NSNumber { return n.doubleValue }
+    if let s = axGet(el, "AXValue") as? String { return Double(s.trimmingCharacters(in: .whitespaces)) }
+    return nil
+}
+
+/// Puts a slider or stepper at a number, by the most direct route the control allows:
+/// the value itself, then the control's own increment and decrement (still in the background),
+/// then, in Drive mode, a click at that place along the bar. Each route is read back before it counts.
+func setRange(_ el: AXUIElement, pid: pid_t, to text: String, drive: Bool) -> Receipt {
+    guard let want = Double(text.trimmingCharacters(in: .whitespaces)), want.isFinite else {
+        return .bad("not-supported", "A slider takes a number.")
+    }
+    let lo = (axGet(el, "AXMinValue") as? NSNumber)?.doubleValue
+    let hi = (axGet(el, "AXMaxValue") as? NSNumber)?.doubleValue
+    let target = min(hi ?? want, max(lo ?? want, want))
+    let span = (lo != nil && hi != nil) ? abs(hi! - lo!) : abs(target)
+    let near = max(0.5, span * 0.015)
+    func landed() -> Bool { rangeValue(el).map { abs($0 - target) <= near } ?? false }
+
+    if axSettable(el, "AXValue") {
+        _ = AXUIElementSetAttributeValue(el, "AXValue" as CFString, NSNumber(value: target) as CFNumber)
+        Thread.sleep(forTimeInterval: 0.05)
+        if landed() { return .good("accessibility") }
+    }
+
+    // Step towards it. A control whose value stops moving, or overshoots, ends the stepping.
+    let acts = axActions(el)
+    if acts.contains("AXIncrement") && acts.contains("AXDecrement"), var now = rangeValue(el) {
+        let up = target > now
+        var stalls = 0
+        for _ in 0..<200 {
+            if abs(now - target) <= near { break }
+            if (up && now > target) || (!up && now < target) { break }
+            guard perform(el, up ? "AXIncrement" : "AXDecrement") == .success else { break }
+            Thread.sleep(forTimeInterval: 0.02)
+            guard let next = rangeValue(el) else { break }
+            if next == now { stalls += 1; if stalls >= 3 { break } } else { stalls = 0 }
+            now = next
+        }
+        if landed() { return .good("accessibility") }
+    }
+
+    // A click along the bar, for players that seek where they are clicked.
+    if drive, let lo, let hi, hi > lo, let f = axFrame(el), f.width > 4, f.height > 0 {
+        let frac = (target - lo) / (hi - lo)
+        let vertical = f.height > f.width * 2
+        let p = vertical
+            ? CGPoint(x: f.midX, y: f.maxY - 1 - frac * (f.height - 2))
+            : CGPoint(x: f.minX + 1 + frac * (f.width - 2), y: f.midY)
+        if isOwnAt(p) { return .bad("own-window", "A Bungee window is in the way.") }
+        _ = activate(pid: pid)
+        if let refused = pointBelongs(p, to: pid) { return refused }
+        clickAt(p, right: false, count: 1)
+        Thread.sleep(forTimeInterval: 0.15)
+        return .good("event-global")
+    }
+    if let now = rangeValue(el) {
+        let why = drive ? "it stays at \(fmtNum(now))" : "it stays at \(fmtNum(now)); in Drive mode Bungee can click along it instead"
+        return .bad("not-supported", "This slider did not move to \(fmtNum(target)): \(why).")
+    }
+    return .bad("not-supported", "This slider cannot be set.")
+}
+
+func fmtNum(_ d: Double) -> String { d == d.rounded() && abs(d) < 1e15 ? String(Int64(d)) : String(format: "%.2f", d) }

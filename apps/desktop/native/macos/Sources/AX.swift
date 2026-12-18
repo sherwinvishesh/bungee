@@ -323,6 +323,10 @@ final class Walker {
                 break
             case "slider", "stepper":
                 if let n = rawValue as? NSNumber { d["value"] = n.stringValue }
+                // The range and the app's own wording ("0:38 of 6:45") let the model set it in one step.
+                if let n = axGet(el, "AXMinValue") as? NSNumber { d["min"] = n.doubleValue }
+                if let n = axGet(el, "AXMaxValue") as? NSNumber { d["max"] = n.doubleValue }
+                if let t = axGet(el, "AXValueDescription") as? String, !t.isEmpty { d["valueText"] = clip(t, 120) }
             default:
                 if var v = value, !secure {
                     if role == "textfield" || role == "searchfield", v.hasSuffix("\n") { v.removeLast() }

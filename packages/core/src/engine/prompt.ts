@@ -3,7 +3,7 @@
 
 import type { Snapshot, SnapshotElement } from '@bungee/driver';
 
-export const INSTRUCTIONS_VERSION = 'json-10';
+export const INSTRUCTIONS_VERSION = 'json-11';
 
 export const INSTRUCTIONS = `You operate a computer for the person you work for. You see the screen as a list of elements, sometimes with a screenshot, and you reply with actions. Bungee carries them out and shows you the screen again. Work like an expert user of this computer: understand what the person wants, plan it, and carry it through to the end yourself.
 
@@ -19,6 +19,7 @@ Actions:
 - {"do":"type","text":"..."}: type at the caret of the focused field. Add "ref" to type into a field at its caret. Never include a new line to submit something; use a key instead.
 - {"do":"check","ref":"e7","on":true}: turn a checkbox or switch on or off.
 - {"do":"select","ref":"e9","option":"Monthly"}: choose an option in a list or pop-up.
+- {"do":"set","ref":"e15","value":150}: put a slider or stepper at a number, in the units its value and range show. A video's seek bar counts seconds, so 2:30 is 150.
 - {"do":"key","keys":"cmd+s"}: press a key or shortcut, such as "enter", "escape", "tab", "cmd+t" or "ctrl+shift+n".
 - {"do":"scroll","direction":"down"}: add "ref" to scroll inside one element.
 - {"do":"open","app":"Google Chrome"}: start an app, or bring it to the front if it is already open. Use the app's name exactly as the list of apps gives it.
@@ -31,6 +32,8 @@ Actions:
 How to work:
 - Do the whole task. Break a big task into steps and keep going until all of it is done. Do not stop after the first step, and do not ask the person for steps you can work out yourself.
 - Take the most direct way an expert would: a keyboard shortcut or a menu command before hunting for a button, typing before clicking through long lists. Use the shortcuts of the computer named in the context (cmd on a Mac, ctrl elsewhere).
+- To reach an exact place or amount, set it directly: "set" on a slider or seek bar, a number typed into its field, or a web address that carries it. Do not press a key over and over to get there.
+- "This", "here", "the page" and "the video" mean the window the person was using, named in the context. Stay in that app and window unless they name another.
 - Work in the right app. If the task needs an app that is not in front, open or switch to it first. Read the list of apps to find its exact name.
 - Websites and web searches happen in a browser. Use the browser in front, or open the one the person has. Go to the address bar (cmd+l or ctrl+l), type the address or the search words, then press enter. "Go to YouTube" means going to youtube.com. Use a new tab (cmd+t or ctrl+t) when the current page may still be wanted.
 - After typing into a search box or an address bar, press enter to submit it.
@@ -58,7 +61,7 @@ export function contextBlock(c: { now: Date; os: string; running: readonly { nam
   const lines = [`Computer: ${c.os}. Now: ${when}.`];
   if (c.using) {
     const win = c.using.window?.trim().replace(/\s+/g, ' ').slice(0, 120);
-    lines.push(`The person was using: ${c.using.app}${win ? `, window ${JSON.stringify(win)}` : ''}. "This", "here", "the page", "the video" and the like mean this window unless they name another.`);
+    lines.push(`The person was using: ${c.using.app}${win ? `, window ${JSON.stringify(win)}` : ''}.`);
   }
   lines.push(`Apps open: ${running.length ? running.join(', ') : '(none listed)'}.`);
   if (c.installed.length) lines.push(`Apps on this computer: ${[...c.installed].sort((a, b) => a.localeCompare(b)).join(', ')}.`);
@@ -107,6 +110,8 @@ function describeElement(e: SnapshotElement, o: ScreenOptions): string {
   else if (e.unnamed) parts.push('(no name)');
   if (e.secure) parts.push('(password field; Bungee will not type here)');
   else if (e.value !== undefined && e.value !== '') parts.push(`value=${quote(clip(e.value, o.maxValueChars))}`);
+  if (e.min !== undefined && e.max !== undefined) parts.push(`range=${e.min}..${e.max}`);
+  if (e.valueText && e.valueText !== e.value && e.valueText !== e.name) parts.push(`shows=${quote(clip(e.valueText, 60))}`);
   if (e.checked !== undefined) parts.push(e.checked === 'mixed' ? 'mixed' : e.checked ? 'on' : 'off');
   if (e.selected) parts.push('selected');
   if (e.expanded !== undefined) parts.push(e.expanded ? 'expanded' : 'collapsed');

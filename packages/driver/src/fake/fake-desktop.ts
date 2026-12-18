@@ -42,6 +42,11 @@ export interface FakeNodeSpec {
   checked?: boolean | 'mixed';
   selectedOption?: string;
   options?: string[];
+  /** Sliders and steppers: the range of the value. */
+  min?: number;
+  max?: number;
+  /** Sliders and steppers: the value as the app words it. */
+  valueText?: string;
   enabled?: boolean;
   secure?: boolean;
   isDefault?: boolean;
@@ -455,6 +460,9 @@ export class FakeDesktop implements DesktopDriver {
             ...(inDialog ? { inDialog: true } : {}),
             ...(form ? { form } : {}),
             ...(n.options ? { options: [...n.options] } : {}),
+            ...(n.min !== undefined ? { min: n.min } : {}),
+            ...(n.max !== undefined ? { max: n.max } : {}),
+            ...(n.valueText !== undefined ? { valueText: n.valueText } : {}),
             ...(!n.name ? { unnamed: true } : {}),
           };
           if (n.selectedOption !== undefined) el.value = n.selectedOption;
@@ -773,6 +781,16 @@ export class FakeDesktop implements DesktopDriver {
         if ('error' in r) return r.error;
         const { app, win, node } = r.found;
         if (node.secure || node.role === 'securefield') return { ok: false, delivered: 'none', reason: 'secure-field' };
+        if (node.role === 'slider' || node.role === 'stepper') {
+          // A slider takes a number and stays inside its range, as a real one does.
+          const n = Number(a.value);
+          if (a.value.trim() === '' || !Number.isFinite(n)) return { ok: false, delivered: 'none', reason: 'not-supported', detail: `${node.role} takes a number` };
+          const v = Math.min(node.max ?? Infinity, Math.max(node.min ?? -Infinity, n));
+          node.value = String(v);
+          app.log.push(`set:${node.name ?? node.id}=${node.value}`);
+          this.runBehaviour(app, win, node, node.onChange);
+          return { ok: true, delivered: 'accessibility' };
+        }
         if (!TEXT_ROLES.has(node.role)) return { ok: false, delivered: 'none', reason: 'not-supported', detail: `${node.role} has no text value` };
         if (node.readOnlyToAccessibility) return { ok: false, delivered: 'none', reason: 'not-supported', detail: 'value is read-only to accessibility' };
         node.value = a.value;

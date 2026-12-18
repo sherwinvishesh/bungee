@@ -1112,6 +1112,8 @@ export class Engine {
         return t ? { kind: 'setChecked', target: t, checked: a.on } : { problem: 'nothing to turn on or off' };
       case 'select':
         return t ? { kind: 'select', target: t, option: a.option } : { problem: 'no list to choose from' };
+      case 'set':
+        return t ? { kind: 'setValue', target: t, value: String(a.value) } : { problem: 'no slider to set' };
       case 'key':
         return { kind: 'key', combo: a.keys, ...(appId ? { appId } : {}) };
       case 'scroll':
@@ -1147,6 +1149,16 @@ export class Engine {
       case 'select':
         if (!after) return { confirmed: false, after };
         return after.selectedOption === a.option ? { confirmed: true, after } : { confirmed: false, after, note: `${a.ref} shows ${JSON.stringify(after.selectedOption ?? '')}, not ${JSON.stringify(a.option)}.` };
+      case 'set': {
+        if (!after) return { confirmed: false, after, note: `Could not read back ${a.ref} after setting it.` };
+        const el = snap.elements.find((e) => e.ref === a.ref);
+        const now = Number(value);
+        if (value === '' || !Number.isFinite(now)) return { confirmed: false, after, note: `${a.ref} does not show a number after setting it.` };
+        // A slider moved by a click lands within a few points of the spot; that is close enough.
+        const span = el?.min !== undefined && el.max !== undefined ? Math.abs(el.max - el.min) : Math.abs(a.value);
+        const near = Math.abs(now - a.value) <= Math.max(0.5, span * 0.015);
+        return near ? { confirmed: true, after } : { confirmed: false, after, note: `${a.ref} is at ${now}, not ${a.value}.` };
+      }
       case 'open':
       case 'switch': {
         const front = await this.frontmostApp();
@@ -1609,7 +1621,7 @@ export function focusAfter(a: ModelAction, snap: Snapshot, before: SnapshotEleme
 }
 
 /** What a connected agent may ask for one step at a time: things on the screen, not talk, waits or files. */
-const AGENT_VERBS = new Set<ModelAction['do']>(['click', 'fill', 'type', 'check', 'select', 'key', 'scroll', 'open', 'switch']);
+const AGENT_VERBS = new Set<ModelAction['do']>(['click', 'fill', 'type', 'check', 'select', 'set', 'key', 'scroll', 'open', 'switch']);
 
 /** What the window shows, without focus, then where it shows it, to the nearest 4 points. */
 function look(snap: Snapshot): string {
@@ -1733,7 +1745,10 @@ export function countInRequest(request: string): number | null {
   const unquoted = request.replace(/(["'“‘]).*?(["'”’])/g, ' ');
   // Sums and lengths of time are not things to count: "7 times 6", "wait 5 seconds".
   const notThings = '(?!(?:times|plus|minus|divided|multiplied|over|percent|per|seconds|minutes|hours|days|weeks|months|years|pixels|points)\\b)';
-  const m = unquoted.match(new RegExp(`\\b(\\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\\s+${notThings}(?:[a-z-]+\\s+)?${notThings}[a-z]+s\\b`, 'i'));
+  // Words that end in "s" without naming things: "2:30 in this video" asks for no 30 of anything.
+  const notPlural = '(?!(?:this|his|is|was|has|does|as|us|yes|its|less|unless|across|always|perhaps|thus|plus|minus)\\b)';
+  // A number inside a time, a date or a decimal ("2:30", "1.5") is not a count either.
+  const m = unquoted.match(new RegExp(`(?<![\\d:.,/])\\b(\\d{1,3}(?![\\d:.,/]\\d)|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\\s+${notThings}(?:[a-z-]+\\s+)?${notThings}${notPlural}[a-z]+s\\b`, 'i'));
   if (!m) return null;
   const n = m[1]!.toLowerCase();
   return /^\d+$/.test(n) ? Number(n) : (NUMBER_WORDS[n] ?? null);
