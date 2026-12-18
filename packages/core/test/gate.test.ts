@@ -330,6 +330,21 @@ describe('stage 3: risk rules', () => {
     expect(gate({ do: 'key', keys: 'enter' }, null, { elements: [s] }).decision).toBe('allow');
   });
 
+  it("lets Enter in a browser's own address bar run; a field on the page still asks", () => {
+    const chrome = { appId: 'com.google.Chrome', name: 'Google Chrome', pid: 11, frontmost: true, isOwn: false };
+    const bar = el('textfield', 'Address and search bar', { focused: true });
+    const page = el('webarea', 'Example');
+    const onPage = el('textfield', 'Name', { focused: true, parent: page.ref });
+    const enter: ModelAction = { do: 'key', keys: 'enter' };
+    expect(gate(enter, null, { elements: [bar, page], app: chrome }).decision).toBe('allow');
+    expect(gate(enter, null, { elements: [{ ...bar, focused: false }, page, onPage], app: chrome }).rule).toBe('form-submit');
+    // The same field in a form, or in a dialog with a default button, is not a browser's toolbar.
+    const form = el('form', 'Sign in');
+    expect(gate(enter, null, { elements: [form, { ...bar, form: form.ref }], app: chrome }).decision).toBe('ask');
+    // Outside a browser a one-line field still asks.
+    expect(gate(enter, null, { elements: [bar] }).rule).toBe('form-submit');
+  });
+
   it('asks for clicks on things it cannot identify', () => {
     expect(gate({ do: 'click', x: 100, y: 200, name: 'the blue icon' }, null).rule).toBe('unknown-target');
   });

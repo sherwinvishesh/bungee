@@ -597,6 +597,9 @@ export class Engine {
         history.push({ role: 'user', text: words.join('\n') });
       }
       let changedSinceLook = false;
+      // Where keys go next. The turn's screen shows the focus from before this batch, so after
+      // a fill, a type or a click into a field, the gate judges Enter by that field instead.
+      let keysGo: SnapshotElement | null = null;
       this.reportPlanted(r, snap);
       const frame = await this.frameFor(r, snap);
       r.frame = frame?.geometry ?? null;
@@ -713,7 +716,7 @@ export class Engine {
             break;
           }
 
-          const outcome = await this.step(r, a, snap, gen);
+          const outcome = await this.step(r, a, snap, gen, keysGo);
           if (outcome.kind === 'stale') break;
           if (outcome.kind === 'stop') {
             endTurn = outcome.result;
@@ -723,6 +726,7 @@ export class Engine {
           if (outcome.kind === 'acted') {
             changedSinceLook = true;
             rejectedDone = 0;
+            keysGo = focusAfter(a, snap, keysGo);
           }
           if (outcome.kind !== 'acted' || outcome.endBatch || endsBatch(a)) break;
           if (r.steps >= r.o.maxSteps) break;
@@ -757,6 +761,7 @@ export class Engine {
     a: ModelAction,
     snap: Snapshot,
     gen: number,
+    keysGo: SnapshotElement | null = null,
   ): Promise<
     | { kind: 'acted'; note?: string; endBatch: boolean; unconfirmed?: boolean }
     | { kind: 'not-acted'; note: string }
@@ -774,7 +779,7 @@ export class Engine {
     // The gate refuses anything that acts there; the rest (wait, switch, done) carries on.
     const res: ReturnType<typeof resolveTarget> = this.hidden(snap, r.o)
       ? { ok: true, element: null, target: null, ...(a.do === 'click' && 'x' in a ? { point: { x: a.x, y: a.y } } : {}) }
-      : resolveTarget(a, snap);
+      : resolveTarget(a, snap, keysGo);
     if (!res.ok) {
       this.emit({ type: 'step', task: r.task, step: null, described, status: 'skipped', reason: res.message });
       if (res.problem === 'ambiguous') {
@@ -1572,6 +1577,22 @@ function fingerprint(snap: Snapshot, withFocus = true): string {
   add(snap.window?.title ?? '');
   for (const e of snap.elements) add(`${e.role}|${e.name}|${e.value ?? ''}|${String(e.checked)}|${e.selected ? 1 : 0}|${withFocus && e.focused ? 1 : 0}|${e.enabled ? 1 : 0}\n`);
   return (h >>> 0).toString(36);
+}
+
+/** Roles that keep keyboard focus once clicked, filled or typed into. */
+const FOCUS_ROLES: ReadonlySet<string> = new Set(['textfield', 'textarea', 'searchfield', 'combobox', 'securefield', 'terminal']);
+
+/**
+ * The element keys reach after this action, as far as the batch knows: the field just filled,
+ * typed into or clicked. A key or a click elsewhere moves focus somewhere Bungee cannot name.
+ */
+export function focusAfter(a: ModelAction, snap: Snapshot, before: SnapshotElement | null): SnapshotElement | null {
+  if (a.do === 'scroll' || a.do === 'wait' || (a.do === 'type' && !a.ref)) return before;
+  if ((a.do === 'fill' || a.do === 'type' || a.do === 'click') && 'ref' in a && a.ref) {
+    const el = snap.elements.find((e) => e.ref === a.ref);
+    return el && FOCUS_ROLES.has(el.role) ? el : null;
+  }
+  return null;
 }
 
 /** What a connected agent may ask for one step at a time: things on the screen, not talk, waits or files. */

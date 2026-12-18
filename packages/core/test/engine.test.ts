@@ -244,6 +244,25 @@ describe('engine: the gate decides', () => {
     expect(told(r.model.requests[1])).toContain('No answer came in time');
   });
 
+  it('judges a key by the field this batch just filled, not the focus the turn began with', async () => {
+    // A web page has focus, as after it loads. The model fills a box and presses Enter in one reply.
+    const page = (box: 'searchfield' | 'textarea'): FakeAppSpec => ({
+      appId: 'com.google.Chrome',
+      name: 'Google Chrome',
+      windows: [{ title: 'Site', root: [{ id: 'page', role: 'webarea', name: 'Site', children: [{ id: 'box', role: box, name: box === 'searchfield' ? 'Search' : 'Write a reply' }] }] }],
+    });
+    const run = async (box: 'searchfield' | 'textarea') => {
+      const r = await rig([page(box)], [{ actions: [{ do: 'fill', ref: 'e2', text: 'lofi music' }, { do: 'key', keys: 'enter' }] }, { actions: [{ do: 'done', summary: 'ok', evidence: ['e2'] }] }]);
+      r.desk.focusNode('com.google.Chrome', 'page');
+      await r.engine.run('search for lofi music', FAST);
+      return r.approver.asked.map((a) => a.verdict.rule);
+    };
+    // Enter in a search box runs a search: nothing to ask.
+    expect(await run('searchfield')).toEqual([]);
+    // Enter in a message box on a web page may send it: asked, even though the page had focus.
+    expect(await run('textarea')).toEqual(['enter-sends']);
+  });
+
   it('never uses a "yes" for one step on another', async () => {
     const r = await rig(
       [scenes.dangerApp(['en'])],

@@ -641,7 +641,13 @@ export const RULES: Rule[] = [
     says: "A form's submit control, or Enter in a one-line field.",
     check: (c) => {
       if (c.activates && c.target?.form && c.target.role === 'button' && confirms(c.target)) return { category: 'may-submit', why: `"${c.target.name}" may submit a form.` };
-      if (c.pressesEnter && c.target && (c.target.role === 'textfield' || c.target.role === 'other')) return { category: 'may-submit', why: 'Enter here may submit a form.' };
+      if (c.pressesEnter && c.target && (c.target.role === 'textfield' || c.target.role === 'other')) {
+        // A browser's own address or find bar, outside any page, form or dialog, goes to an address or
+        // searches. It sends nothing anyone could act on; a page's fields still ask.
+        const t = c.target;
+        if (t.role === 'textfield' && !t.form && !t.inDialog && !c.enterPresses && appMatches(c.input.app, BROWSERS) && !hasAncestorRole(c, t, 'webarea')) return null;
+        return { category: 'may-submit', why: 'Enter here may submit a form.' };
+      }
       return null;
     },
   },

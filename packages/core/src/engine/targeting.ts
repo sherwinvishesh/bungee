@@ -47,7 +47,11 @@ export function nameFits(said: string, el: SnapshotElement): boolean {
   return names.some((n) => n === want || (Math.min(n.length, want.length) >= 3 && (n.includes(want) || want.includes(n))));
 }
 
-export function resolveTarget(action: ModelAction, snap: Snapshot): Resolution {
+/**
+ * `focus` is where keys go now, when this batch moved focus after the screen was read
+ * (a field just filled). It must be an element of `snap`.
+ */
+export function resolveTarget(action: ModelAction, snap: Snapshot, focus: SnapshotElement | null = null): Resolution {
   const byRef = new Map(snap.elements.map((e) => [e.ref, e]));
   const ref = 'ref' in action && typeof action.ref === 'string' ? action.ref : undefined;
   if (ref !== undefined) {
@@ -90,7 +94,7 @@ export function resolveTarget(action: ModelAction, snap: Snapshot): Resolution {
   }
   // Actions without a target, and ref-less typing (which goes to the focused element).
   if (action.do === 'type' || action.do === 'key') {
-    const f = snap.elements.find((e) => e.focused) ?? null;
+    const f = focus ?? snap.elements.find((e) => e.focused) ?? null;
     return { ok: true, element: f, target: f ? targetFor(snap, f) : null };
   }
   return { ok: true, element: null, target: null };
