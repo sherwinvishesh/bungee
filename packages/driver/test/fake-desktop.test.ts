@@ -107,6 +107,30 @@ describe('FakeDesktop', () => {
     expect(d.node('app.bungee.playground.notes', 'note-legacy').value).toBe('old');
   });
 
+  it('runs an app’s own shortcuts with what has focus', async () => {
+    const seen: string[] = [];
+    const d = new FakeDesktop({
+      apps: [
+        {
+          appId: 'test.browser',
+          name: 'Browser',
+          windows: [{ title: 'Browser', root: [{ id: 'address', role: 'textfield', name: 'Address' }, { id: 'go', role: 'button', name: 'Go', isDefault: true }] }],
+          behaviours: {
+            'key:enter': ({ node }) => seen.push(`enter in ${node.id}`),
+            'key:cmd+l': ({ desk }) => desk.focusNode('test.browser', 'address'),
+          },
+        },
+      ],
+    });
+    await d.act({ kind: 'key', combo: 'cmd+l' }, { mode: 'background', timeoutMs: 1000 });
+    await d.act({ kind: 'type', text: 'example.com' }, { mode: 'background', timeoutMs: 1000 });
+    await d.act({ kind: 'key', combo: 'Return' }, { mode: 'background', timeoutMs: 1000 });
+    expect(d.node('test.browser', 'address').value).toBe('example.com');
+    // The app's own Enter ran instead of the default button.
+    expect(seen).toEqual(['enter in address']);
+    expect(d.app('test.browser').log).not.toContain('press:Go');
+  });
+
   it('simulates a crash and a hang', async () => {
     const d = new FakeDesktop({ apps: [scenes.notesApp()] });
     d.hangNext(5000);

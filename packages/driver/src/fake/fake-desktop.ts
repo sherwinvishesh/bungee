@@ -307,6 +307,16 @@ export class FakeDesktop implements DesktopDriver {
     this.quietEvents += 1;
   }
 
+  /** Moves keyboard focus to a node, as an app does on its own (a browser's Cmd+L, a dialog opening). */
+  focusNode(appId: string, idOrName: string): void {
+    const app = this.app(appId);
+    const node = this.node(appId, idOrName);
+    const win = app.windows.find((w) => [...walkNodes(w.root)].includes(node));
+    if (!win) throw new Error(`Node ${idOrName} is in no window of ${appId}`);
+    this.focusedWindow = win.id;
+    this.focusedNode = node.id;
+  }
+
   /** Simulates the person's own input arriving. */
   simulateUserInput(e: Omit<UserInputEvent, 'at'> & { at?: number }): void {
     const ev: UserInputEvent = { ...e, at: e.at ?? this.now() };
@@ -735,6 +745,9 @@ export class FakeDesktop implements DesktopDriver {
         if (node.readOnlyToAccessibility) return { ok: false, delivered: 'none', reason: 'not-supported', detail: 'value is read-only to accessibility' };
         node.value = a.value;
         node.selection = { start: a.value.length, end: a.value.length };
+        // Like the helper: the field takes keyboard focus, so a key pressed next lands in it.
+        this.focusedNode = node.id;
+        this.focusedWindow = win.id;
         app.log.push(`set:${node.name ?? node.id}=${a.value}`);
         this.runBehaviour(app, win, node, node.onChange);
         return { ok: true, delivered: 'accessibility' };
@@ -950,6 +963,13 @@ export class FakeDesktop implements DesktopDriver {
     app.log.push(`key:${c}`);
     const win = app.windows.find((w) => w.id === this.focusedWindow) ?? app.windows[0];
     const focused = win ? [...walkNodes(win.root)].find((n) => n.id === this.focusedNode) : undefined;
+    // An app's own shortcut (a browser's Cmd+T, Enter in its address bar) runs first, with what has focus.
+    const own = app.behaviours[`key:${c === 'return' ? 'enter' : c}`];
+    if (win && own) {
+      own({ desk: this, app, window: win, node: focused ?? win.root });
+      this.quietEvents += 1;
+      return { ok: true, delivered: 'event-to-app' };
+    }
     if (c === 'cmd+z' || c === 'ctrl+z') {
       const last = app.undo.pop();
       if (last) {

@@ -197,6 +197,9 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
         let value = a.str("value") ?? ""
         return withTarget(a) { el, pid, role in
             if role == "securefield" { return .bad("secure-field", "Bungee does not type into password fields.") }
+            // Focus first, as a click would, so a key pressed next (Enter in an address bar) reaches this field.
+            // In a background app this moves that app's own focus only; nothing comes to the front.
+            if axSettable(el, "AXFocused") { _ = AXUIElementSetAttributeValue(el, "AXFocused" as CFString, kCFBooleanTrue) }
             if axSettable(el, "AXValue") && AXUIElementSetAttributeValue(el, "AXValue" as CFString, value as CFString) == .success {
                 return .good("accessibility")
             }
