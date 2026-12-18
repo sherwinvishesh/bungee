@@ -1170,7 +1170,7 @@ export class Engine {
 
   private stoppedResult(r: Running): TaskResult {
     const did = r.done.length ? `Done before stopping: ${r.done.join('; ')}.` : 'Nothing was done.';
-    const why = r.stopReason === 'time' ? `Stopped at the time limit of ${Math.round(r.o.maxMs / 60_000)} minutes.` : r.stopReason === 'driver-died' ? 'Stopped because the desktop helper stopped responding.' : 'Stopped.';
+    const why = r.stopReason === 'time' ? `Stopped at the time limit of ${limitText(r.o.maxMs)}.` : r.stopReason === 'driver-died' ? 'Stopped because the desktop helper stopped responding.' : 'Stopped.';
     return this.result(r, r.stopReason === 'time' ? 'limit' : 'stopped', `${why} ${did}`);
   }
 
@@ -1498,9 +1498,21 @@ function failureNote(described: string, r: ActionReceipt): string {
 const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, twenty: 20 };
 
 /** "rename the five screenshots" → 5. Only a number followed by a plural noun counts. */
+/** A task's time limit in words: "5 minutes", "1 minute", "45 seconds". */
+export function limitText(ms: number): string {
+  if (ms < 60_000) {
+    const s = Math.max(1, Math.round(ms / 1000));
+    return `${s} second${s === 1 ? '' : 's'}`;
+  }
+  const m = Math.round(ms / 60_000);
+  return `${m} minute${m === 1 ? '' : 's'}`;
+}
+
 export function countInRequest(request: string): number | null {
   const unquoted = request.replace(/(["'“‘]).*?(["'”’])/g, ' ');
-  const m = unquoted.match(/\b(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\s+(?:[a-z-]+\s+)?[a-z]+s\b/i);
+  // Sums and lengths of time are not things to count: "7 times 6", "wait 5 seconds".
+  const notThings = '(?!(?:times|plus|minus|divided|multiplied|over|percent|per|seconds|minutes|hours|days|weeks|months|years|pixels|points)\\b)';
+  const m = unquoted.match(new RegExp(`\\b(\\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\\s+${notThings}(?:[a-z-]+\\s+)?${notThings}[a-z]+s\\b`, 'i'));
   if (!m) return null;
   const n = m[1]!.toLowerCase();
   return /^\d+$/.test(n) ? Number(n) : (NUMBER_WORDS[n] ?? null);

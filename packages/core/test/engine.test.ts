@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import net from 'node:net';
 import { DriverError, FakeDesktop, scenes, type FakeAppSpec } from '@bungee/driver';
 import { ScriptedModel, type ScriptStep } from '../../providers/src/scripted';
-import { DEFAULT_TASK, Engine, type ApprovalAnswer, type ApprovalRequest, type Approver, type EngineEvent, type TaskOptions, countInRequest } from '../src/engine/engine';
+import { DEFAULT_TASK, Engine, type ApprovalAnswer, type ApprovalRequest, type Approver, type EngineEvent, type TaskOptions, countInRequest, limitText } from '../src/engine/engine';
 import { Journal, MemoryJournalStore } from '../src/engine/journal';
 import { ProviderError, type TurnRequest } from '../src/model/types';
 import { installNetworkGuard, isLoopback, NetworkRefused, type NetworkGuard } from '../src/privacy/network-guard';
@@ -145,6 +145,13 @@ describe('engine: a whole task', () => {
     expect(countInRequest('type "2 apples" into the note')).toBeNull();
     expect(countInRequest('open TextEdit')).toBeNull();
     expect(countInRequest('set the volume to 5')).toBeNull();
+    expect(countInRequest('work out 7 times 6 in the Calculator')).toBeNull();
+    expect(countInRequest('wait 5 seconds, then scroll')).toBeNull();
+    expect(countInRequest('switch on 3 settings')).toBe(3);
+    expect(limitText(150)).toBe('1 second');
+    expect(limitText(45_000)).toBe('45 seconds');
+    expect(limitText(60_000)).toBe('1 minute');
+    expect(limitText(300_000)).toBe('5 minutes');
   });
 });
 
