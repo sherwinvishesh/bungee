@@ -11,7 +11,7 @@ The first version. What works, and how well it was checked, is in `STATUS.md`; t
 - A command bar on a global shortcut (⌘⇧Space by default, changeable in Settings), a tray menu, and an overlay that shows what Bungee is about to do.
 - Background mode, which works in an app without bringing it to the front or moving your pointer, and Drive mode, which uses the real pointer and keyboard and pauses as soon as you touch them.
 - More than 30 instant commands that run with no model: scrolling, pages, tabs, zoom, back and forward, find, windows, opening and switching apps, "click <name>", "stop" and "snap back".
-- One model per task, chosen in Settings or onboarding. Supported: Ollama and LM Studio on this computer, any OpenAI-compatible server, OpenAI, Anthropic and Gemini with your own key. Keys go in the system's secret store.
+- One model per task, chosen in Settings or onboarding. Supported: Ollama and LM Studio on this computer, any OpenAI-compatible server, OpenAI, Anthropic and Gemini with your own key. Keys are kept in `keys.env` in Bungee's app-data folder, readable only by you, so there is no password prompt; the Keychain lock is an option in Settings.
 - Screenshots go to a model only when the window's controls cannot be read and the model can see. Password fields are painted black.
 - Safety rules in code: never, always ask (send, pay, publish, delete for good, grant, accept terms, create an account, and more, in 18 languages), risk rules, and three approval levels. An approval is checked again just before acting.
 - Snap back: the last task, the last step, or back to step N. It reverses text, checkboxes, switches, radios, list picks, the clipboard, apps and windows Bungee opened, minimised and full-screen windows, and file renames, moves, copies and moves to the bin. Anything that cannot be undone is said to be so before it happens.
@@ -46,6 +46,11 @@ The first version. What works, and how well it was checked, is in `STATUS.md`; t
 - Enter in a browser's own address or find bar runs without asking. Enter in a one-line field on a web page or in another app still asks in Smart.
 - Opening an app matches the words of its name against installed and running apps ("chrome" finds Google Chrome), with no list of nicknames. A request that is not an app name ("open new chrome tab") goes to the model.
 - The bar and its overlay no longer get a system shadow or rounded frame around their transparent windows, and the idle top line is gone, so the panel has one border.
+- A task acts in the app and window you were using. When Bungee's bar is in front, the model is told which app and window that was and is shown it, instead of the window highest on screen (which sent "go to 2:30 of the video" to a different browser).
+- A private browser window is recognised by its title or by Chrome's, Brave's and Edge's toolbar badge, and is not described or pictured. Safari's private windows are not recognised yet.
+- `set` puts a slider, stepper or video seek bar at an exact value in one step. The screen shows the model a slider's range and its own wording ("0:38 of 6:45"); the helper sets the value, steps it with the slider's own increment, or in Drive mode clicks along the bar, and reads it back each time. Snap back puts it close to where it was.
+- In Drive mode a resting hand's jitter no longer pauses a task: the pointer has to travel 12 points. Clicks on Bungee's own windows, and typing in its bar, do not pause it either. Esc still counts everywhere.
+- A time in a request ("2:30 in this video") is no longer read as a number of things to count.
 
 ### Not in this version
 

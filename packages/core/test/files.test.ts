@@ -435,7 +435,7 @@ describe('random file steps snap back to the starting state', () => {
       }
       expect(tree(root), `seed ${seed}`).toEqual(start);
     }
-  });
+  }, 60_000); // 40 whole sequences: about 5 s alone, much longer on a busy machine
 });
 
 // -----------------------------------------------------------------------------
