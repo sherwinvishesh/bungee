@@ -80,8 +80,9 @@ if (devRunning()) {
   process.exit(1);
 }
 if (!existsSync(join(ROOT, 'build', 'Bungee Dev.app'))) {
-  console.error('Build Bungee Dev first: npm run dev');
-  process.exit(1);
+  console.log('Building Bungee Dev first (npm run dev). Give it Accessibility and Screen Recording when it asks.');
+  const built = spawnSync('npm', ['run', '-s', 'dev'], { cwd: ROOT, stdio: 'inherit' });
+  if (built.status !== 0) process.exit(1);
 }
 
 const total = picked.reduce((n, f) => n + f.minutes, 0);

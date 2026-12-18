@@ -1,7 +1,8 @@
 # bungee-irci
 
 The command line for [Bungee](#what-bungee-is), an open-source desktop agent
-for macOS, Windows and Linux that can snap back what it did.
+that can snap back what it did. Today there is a build for macOS 14 or later on
+Apple silicon only; Windows and Linux builds are not made yet.
 
 This package is a small launcher. It has no dependencies, runs nothing when it
 is installed and never downloads anything without asking you first.
@@ -20,9 +21,9 @@ npm install -g bungee-irci # then: bungee
   rights: `~/Applications` on macOS, `%LOCALAPPDATA%\Programs\Bungee` on
   Windows, `~/.local/share/bungee` on Linux. Bungee then opens as a normal app,
   so the system's permissions belong to Bungee and not to your terminal.
-- `bungee install --release <address or folder>` installs from a release you
-  choose. There is no public release yet. Until there is, point it at a build
-  you made (`bungee install --from-source` shows how).
+- It downloads from the GitHub release this version of the package was
+  published with. `bungee install --release <address or folder>` installs from
+  another release or a build you made (`bungee install --from-source` shows how).
 - `bungee uninstall [--data]` removes the app, and with `--data` its settings,
   journal and downloaded speech model.
 - `bungee doctor` checks this computer, permissions, models and speech, and
@@ -32,6 +33,18 @@ npm install -g bungee-irci # then: bungee
 
 Approvals are never given from the command line. Bungee asks you in its own
 window.
+
+## The first time
+
+1. Run `npx bungee-irci` and say yes to the download (about 125 MB).
+2. Bungee opens and walks you through setup: a model (a cloud key, or a model
+   on this computer through Ollama), then the permissions.
+3. Turn on **Accessibility** for Bungee when macOS asks. Screen Recording is
+   optional. If Bungee is already on in that list but still asks, the switch
+   belongs to an older copy: press **Reset** under Settings › Permissions, then
+   turn it on again.
+4. If macOS asks whether Bungee may use "Bungee Safe Storage", choose
+   **Always Allow**. That is where your key is kept, encrypted.
 
 ## What Bungee is
 

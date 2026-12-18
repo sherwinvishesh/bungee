@@ -27,7 +27,9 @@ The first version. What works, and how well it was checked, is in `STATUS.md`; t
 
 ### Install and release
 
-- A Homebrew cask written from the release zip (`packaging/homebrew/`), and `node scripts/release-homebrew.mjs`, which prepares a release and a tap. It is a dry run unless you pass `--go`, and it packages again when the zip is older than the code that goes into it.
+- `node scripts/release.mjs` publishes in one go: the GitHub release that holds the Mac app, a check that the app downloads from it, then `bungee-irci` on npm, packed so that `npx bungee-irci` downloads from that release with no options. `--homebrew` also writes a tap. It is a dry run unless you pass `--go`, and it packages again when the zip is older than the code that goes into it.
+- A Homebrew cask written from the release zip (`packaging/homebrew/`).
+- A chosen Ollama model that is not downloaded is now shown as a problem (in the bar, Settings and `bungee doctor`) instead of as ready.
 - Settings › Permissions has a **Reset** button. An unsigned build is a new app to macOS after every rebuild or upgrade, so an old Accessibility switch can be on while the new copy is denied; Reset clears Bungee's old entries so macOS asks again.
 - macOS's own permission request is shown once per build; after that the button only opens the right System Settings pane, so the two no longer pile up.
 

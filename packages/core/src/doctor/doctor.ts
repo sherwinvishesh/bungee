@@ -134,7 +134,7 @@ export async function doctor(p: DoctorProbes): Promise<DoctorCheck[]> {
     const m = app.model;
     if (!m) add({ id: 'model', title: 'Model', state: 'warn', detail: 'The engine has not reported its model yet.' });
     else if (m.problem) add({ id: 'model', title: 'Model', state: 'bad', detail: `${m.label}: ${m.problem}`, fix: 'Open Settings › Model, or run bungee model to see the choice.' });
-    else add({ id: 'model', title: 'Model', state: 'ok', detail: `${m.label}, ${m.where === 'this-computer' ? 'on this computer' : `sends to ${m.endpoint}`}` });
+    else add({ id: 'model', title: 'Model', state: 'ok', detail: m.where === 'this-computer' ? (m.label.includes('on this computer') ? m.label : `${m.label}, on this computer`) : `${m.label}, sends to ${m.endpoint}` });
     if (app.secureStorage === false)
       add({ id: 'keys', title: 'Key storage', state: 'warn', detail: 'No system keychain is available, so a key can only be kept until Bungee quits.', fix: p.os === 'linux' ? 'Install and unlock a keyring (GNOME Keyring or KWallet), then restart Bungee.' : undefined });
     if (app.shortcut?.problem) add({ id: 'shortcut', title: 'Shortcut', state: 'warn', detail: app.shortcut.problem, fix: 'Pick another shortcut in Settings › Behaviour.' });

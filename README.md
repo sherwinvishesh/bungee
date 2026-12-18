@@ -30,11 +30,13 @@ npm ci && npm run setup      # Node 22.12+, git, Xcode command line tools
 npm run dev                  # builds and starts "Bungee Dev"
 ```
 
-**With the command line** (once a release exists):
+**With the command line** (once a release exists; macOS 14 or later on Apple silicon):
 
 ```sh
 npx bungee-irci              # opens Bungee, or offers to download and install it
 ```
+
+Installed this way, Bungee goes into `~/Applications` and opens without the **Open Anyway** step below.
 
 The `bungee-irci` package is a 38 KB launcher with no dependencies. It runs nothing when installed and downloads nothing without asking. When you say yes, it checks the download's size and SHA-256 against the release list, refuses anything that doesn't match, and installs for your user only. `bungee install --from-source` explains the source route.
 

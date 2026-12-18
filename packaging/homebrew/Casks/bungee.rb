@@ -2,7 +2,7 @@
 # Run it again rather than editing this file.
 cask "bungee" do
   version "0.1.0"
-  sha256 "aa9d152a8efb2941f6fc961fb4801907dfe2245ab9e52d10c018f77edc15de1b"
+  sha256 "999bcf6e99e2c9d815115c1fc2b6ba2f6af990efdd5d0c375bbddb8286b89a44"
 
   url "https://github.com/OWNER/bungee/releases/download/v#{version}/Bungee-#{version}-mac-arm64.zip"
   name "Bungee"

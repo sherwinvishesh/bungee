@@ -106,7 +106,16 @@ class CurrentModel implements ModelProvider {
     }
     void old.close?.().catch(() => undefined);
     this.vision = m.choice.kind === 'openai' || m.choice.kind === 'anthropic' || m.choice.kind === 'gemini' ? true : null;
+    this.relearn();
+  }
+
+  /** True when Ollama answered and does not have the chosen model: it was never downloaded, or was deleted. */
+  missing = false;
+
+  /** Asks Ollama what the model can do, and if that fails, whether it is downloaded at all. Other kinds: nothing to ask. */
+  relearn(): void {
     const inner = this.inner;
+    this.missing = false;
     // Ollama lists what each downloaded model can do; a model that is not downloaded stays unknown.
     this.learning =
       inner instanceof OllamaProvider
@@ -115,7 +124,11 @@ class CurrentModel implements ModelProvider {
             .then((d) => {
               if (inner === this.inner) this.vision = d.capabilities.includes('vision');
             })
-            .catch(() => undefined)
+            .catch(async () => {
+              const name = inner.describe().model;
+              const have = await inner.installed(AbortSignal.timeout(3000)).catch(() => null);
+              if (inner === this.inner && have && !have.some((x) => x.name === name || x.name === `${name}:latest`)) this.missing = true;
+            })
         : Promise.resolve();
   }
 
@@ -124,7 +137,8 @@ class CurrentModel implements ModelProvider {
     if (this.inner instanceof NoModel) return { label: 'No model', where: 'none', endpoint: '', receives: i.receives, problem: this.inner.problem };
     // Screenshots: only when this model can see. The main process also checks the person's
     // setting and Screen Recording before it says a picture may leave.
-    return { label: `${i.model} · ${i.label}`, where: i.where, endpoint: i.endpoint, receives: { text: true, screenshots: this.describe().receives.screenshots, audio: false }, problem: null };
+    const problem = this.missing ? `${i.model} is not downloaded. Download it in Settings › Model, or choose another model.` : null;
+    return { label: `${i.model} · ${i.label}`, where: i.where, endpoint: i.endpoint, receives: { text: true, screenshots: this.describe().receives.screenshots, audio: false }, problem };
   }
 }
 
@@ -489,6 +503,8 @@ async function call(m: string, p: Record<string, unknown>): Promise<unknown> {
       await model.learning;
       return model.status();
     case 'model-status':
+      // A model that was missing may have been downloaded since: look again.
+      if (model.missing) model.relearn();
       await model.learning;
       return model.status();
     case 'probe-model':

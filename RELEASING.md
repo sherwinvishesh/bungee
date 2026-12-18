@@ -50,14 +50,33 @@ The release list and the file come from the same place, so the checksum proves t
 
 ## 4. Publishing `bungee-irci` to npm (checkpoint F)
 
-1. Decide the default release location. Set `DEFAULT_RELEASE` in `packages/cli/src/launcher.ts` to the location from step 3.5, or to a stable address that always points at the latest release. Until it is set, `npx bungee-irci` explains that there is no release and offers `--from-source`.
-2. Rebuild and check: `node scripts/pack-npm.mjs` refuses to pack if the launcher bundles anything from `node_modules` or is larger than 1 MB. Today it is 38 KB packed, 4 files.
-3. Look inside the tarball: `tar -tzf release/bungee-irci-<version>.tgz` should list only `package.json`, `bungee.cjs`, `README.md` and `LICENSE`.
-4. Log in to npm with two-factor authentication on, then publish the tarball:
-   ```sh
-   npm publish release/bungee-irci-<version>.tgz --access public
-   ```
-5. Check from a clean folder: `npx bungee-irci --version`, `npx bungee-irci doctor`.
+The launcher downloads the Mac app from a GitHub release, so the app goes up first and npm last. One command does both, in that order.
+
+You need `gh` logged in (`gh auth login`), npm logged in with two-factor authentication on (`npm login`), and everything committed on `main`.
+
+```sh
+node scripts/release.mjs        # dry run: prints every command and runs none
+node scripts/release.mjs --go   # runs them and stops at the first failure
+```
+
+It takes the owner from `gh api user` (`--owner <login>` for an organisation, `--name <repo>` if the repository is not called `bungee`). In order, it:
+
+1. checks `gh auth status` and `npm whoami`, and that the npm name is free or already yours;
+2. packages the app again if the zip is missing or older than the last change to the app;
+3. packs the launcher with the release's address built in (`scripts/pack-npm.mjs --release https://github.com/<owner>/bungee/releases/download/v<version>/ --repo <owner>/bungee`), so `npx bungee-irci` needs no options;
+4. writes the release list again (`scripts/release-manifest.mjs`);
+5. creates `<owner>/bungee` as a public repository if it does not exist, and pushes `main`;
+6. tags `v<version>` and creates the release with the zip, `bungee-release.json`, `SHA256SUMS` and the npm tarball;
+7. downloads the release list from GitHub and compares it with the local one, and checks the zip's size, exactly as the launcher will; nothing goes to npm unless this passes;
+8. with `--homebrew`, the tap as in section 7;
+9. runs `npm publish release/bungee-irci-<version>.tgz --access public` (npm asks for your one-time code);
+10. prints `npx bungee-irci`.
+
+It stops before doing anything public if the working tree has changes, the branch is not `main`, the tag is on another commit, or the npm name belongs to someone else. Steps whose result is already there are skipped, so it can be run again after a failure. Only the dry run has been run so far. `--go` has not been tried against GitHub or npm.
+
+The tarball is 38 KB with 4 files (`package.json`, `bungee.cjs`, `README.md`, `LICENSE`); `scripts/pack-npm.mjs` refuses to pack if the launcher bundles anything from `node_modules` or is larger than 1 MB. `node scripts/check-release.mjs` installs it offline and checks, among other things, that a launcher packed with `--release` installs from that release with no options.
+
+Afterwards, check from a clean folder on a Mac without Bungee: `npx bungee-irci --version`, `npx bungee-irci`, `npx bungee-irci doctor`.
 
 ## 5. Signing, later
 
@@ -88,24 +107,7 @@ The cask needs macOS 14 and Apple silicon, and installs `Bungee.app`. `brew unin
 
 ### The one-command path
 
-You need `gh`, logged in (`gh auth login`), and everything committed on `main`.
-
-```sh
-node scripts/release-homebrew.mjs        # dry run: prints every command and runs none
-node scripts/release-homebrew.mjs --go   # runs them and stops at the first failure
-```
-
-It takes the owner from `gh api user` (`--owner <login>` for an organisation). In order, it:
-
-1. checks `gh auth status`;
-2. packages the app if the zip is missing, and packs the npm launcher if the tarball is missing;
-3. writes the release list again (`scripts/release-manifest.mjs`);
-4. creates `<owner>/bungee` as a public repository if it does not exist, and pushes `main`;
-5. tags `v<version>` and creates the release with the zip, `bungee-release.json`, `SHA256SUMS` and the npm tarball;
-6. creates `<owner>/homebrew-bungee` if it does not exist, writes the cask into a temporary clone, checks it against the zip, and pushes it;
-7. prints the install command.
-
-It stops before doing anything if the working tree has changes, the branch is not `main`, or the tag is on another commit. It stops later if a repository it needs is private, or if release `v<version>` exists with a different zip. Steps whose result is already there are skipped. Only the dry run has been run so far. `--go` has not been tried against GitHub.
+`node scripts/release.mjs --homebrew` (section 4) does everything in section 4, and before publishing to npm it also creates `<owner>/homebrew-bungee` if it does not exist, writes the cask into a temporary clone, checks it against the zip, and pushes it. It stops if a repository it needs is private. Only the dry run has been run so far.
 
 ### The manual path
 
@@ -132,7 +134,7 @@ It stops before doing anything if the working tree has changes, the branch is no
    To keep your login out of this repository, put the placeholder back with `node scripts/homebrew-cask.mjs --repo OWNER/bungee`.
 5. On a Mac without Bungee: `brew install --cask <owner>/bungee/bungee`.
 
-For a new version, package it, commit, and run `node scripts/release-homebrew.mjs --go` again (or steps 2 to 4).
+For a new version, set the version (section 3), commit, and run `node scripts/release.mjs --go --homebrew` again (or steps 2 to 4).
 
 ### Testing the cask on this computer
 

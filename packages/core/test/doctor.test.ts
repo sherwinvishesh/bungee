@@ -47,6 +47,19 @@ describe('doctor', () => {
     expect(doctorText(cs)).toMatch(/Everything looks right\.$/);
   });
 
+  it('names the model once, and marks one that is not downloaded as a problem with the fix', async () => {
+    const app = (model: AppReport['model']) => () => Promise.resolve({ ...healthy, model });
+    const label = 'qwen3-vl:2b-instruct · Ollama on this computer';
+    const ok = byId(await doctor(probes({ app: app({ ...healthy.model!, label }) }))).model!;
+    expect([ok.state, ok.detail]).toEqual(['ok', label]);
+    const cloud = byId(await doctor(probes({ app: app({ label: 'gpt-6-luna · OpenAI', where: 'cloud', endpoint: 'https://api.openai.com/v1', problem: null }) }))).model!;
+    expect(cloud.detail).toBe('gpt-6-luna · OpenAI, sends to https://api.openai.com/v1');
+    const gone = byId(await doctor(probes({ app: app({ ...healthy.model!, label, problem: 'qwen3-vl:2b-instruct is not downloaded. Download it in Settings › Model, or choose another model.' }) }))).model!;
+    expect(gone.state).toBe('bad');
+    expect(gone.detail).toMatch(/is not downloaded/);
+    expect(gone.fix).toMatch(/Settings › Model/);
+  });
+
   it('gives the exact fix for a data folder others can read', async () => {
     const c = byId(await doctor(probes({ dataDirMode: () => 0o40755 })))['data-folder']!;
     expect(c.state).toBe('bad');
