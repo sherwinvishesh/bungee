@@ -367,6 +367,11 @@ export class FakeDesktop implements DesktopDriver {
     return this.apps_.map((a) => this.appInfo(a));
   }
 
+  async installedApps(): Promise<string[]> {
+    this.alive();
+    return [...new Set([...this.installed.values(), ...this.apps_].map((a) => a.name))];
+  }
+
   async windows(): Promise<WindowInfo[]> {
     this.alive();
     const out: WindowInfo[] = [];

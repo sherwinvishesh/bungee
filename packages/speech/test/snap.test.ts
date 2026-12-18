@@ -2,7 +2,16 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { matchInstant, type InstantMatch } from '@bungee/core';
 import { describe, expect, it } from 'vitest';
-import { CommandSnapper, distance, expandPhrase, resolveSpoken, soundKey, wordsOf } from '../src/snap';
+import { CommandSnapper, distance, expandPhrase, onlyFiller, resolveSpoken, soundKey, wordsOf } from '../src/snap';
+
+describe('words that ask for nothing', () => {
+  it('treats thinking sounds and a recogniser’s guesses at silence as nothing said', () => {
+    for (const s of ['', ' ', 'Um.', 'uh, hmm', 'Okay.', 'I see.', 'Yeah', 'Thank you.', 'you', '[BLANK_AUDIO]', '(music)', 'Thanks, bye!']) expect(onlyFiller(s), s).toBe(true);
+  });
+  it('keeps anything with a request in it, and yes or no', () => {
+    for (const s of ['yes', 'no', 'okay open chrome', 'um scroll down', 'so go to youtube', 'see you tomorrow in calendar', 'stop']) expect(onlyFiller(s), s).toBe(false);
+  });
+});
 
 const mac = { os: 'mac' as const };
 const snapper = new CommandSnapper(mac);

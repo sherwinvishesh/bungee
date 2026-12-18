@@ -138,10 +138,13 @@ describe('engine: a whole task', () => {
     const r0 = await rig([scenes.signUpApp()], []);
     const fill = { do: 'fill' as const, ref: r0.ref('Full name'), text: 'Ada' };
 
-    const a = await rig([scenes.signUpApp()], [{ actions: [fill] }, { actions: [{ do: 'done', summary: 'ok' }] }]);
+    // Done with no evidence is sent back once, asking for it; said again, it ends unconfirmed.
+    const a = await rig([scenes.signUpApp()], [{ actions: [fill] }, { actions: [{ do: 'done', summary: 'ok' }] }, { actions: [{ do: 'done', summary: 'ok' }] }]);
     const ra = await a.engine.run('Put Ada in the name field', FAST);
     expect(ra.status).toBe('done-unconfirmed');
     expect(ra.summary).toMatch(/^Finished, but I could not confirm it/);
+    expect(a.model.requests).toHaveLength(3);
+    expect(told(a.model.requests[2])).toContain('without naming, in evidence');
 
     const b = await rig([scenes.signUpApp()], [{ actions: [fill] }, { actions: [{ do: 'done', summary: 'ok', evidence: ['e404'] }] }]);
     expect((await b.engine.run('Put Ada in the name field', FAST)).status).toBe('done-unconfirmed');
@@ -448,6 +451,9 @@ describe('engine: targets', () => {
     const res = await r.engine.run('pick the brush', FAST);
     expect(res.status).toBe('needs-person');
     expect(res.summary).toContain('Drive mode');
+    // Offered for the person to choose, never switched to.
+    expect(res.offer).toBe('drive');
+    expect(r.desk.pointerAt).toEqual({ x: 700, y: 500 });
   });
 
   it('drops the rest of a batch after an action it cannot read', async () => {
@@ -824,6 +830,19 @@ describe('instant commands and the network guard', () => {
     expect(approver.asked).toHaveLength(1);
     expect(res.status).toBe('failed');
     expect(r.desk.app('app.bungee.playground.danger').counters['en-send']).toBeUndefined();
+  });
+
+  it('says when a short command does not fit the screen, so the words can go to the model', async () => {
+    const r = await rig([scenes.togglesApp()], []);
+    // "open new chrome tab" or "go to youtube" name no app here; "click enter" names no control.
+    expect(await r.engine.instantFits([{ kind: 'openApp', name: 'new chrome tab' }], FAST)).toBe(false);
+    expect(await r.engine.instantFits([{ kind: 'activateApp', name: 'youtube' }], FAST)).toBe(false);
+    expect(await r.engine.instantFits([{ kind: 'clickByName', name: 'Enter' }], FAST)).toBe(false);
+    // A shortened name of an app that is there, a control that is there once, and plain keys fit.
+    expect(await r.engine.instantFits([{ kind: 'activateApp', name: 'practice settings' }], FAST)).toBe(true);
+    expect(await r.engine.instantFits([{ kind: 'clickByName', name: 'Dark mode' }], FAST)).toBe(true);
+    expect(await r.engine.instantFits([{ kind: 'key', combo: 'enter' }], FAST)).toBe(true);
+    expect(r.desk.recorded).toHaveLength(0);
   });
 
   it('an instant click by a name that is not there, or is there twice, does nothing', async () => {

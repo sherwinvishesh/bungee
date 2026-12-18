@@ -160,7 +160,8 @@ describe('engine: screenshots for models that can see', () => {
   });
 
   it('keeps only the latest picture in the conversation', async () => {
-    const r = setup([sketchApp()], [{ actions: [{ do: 'wait', ms: 0 }] }, { actions: [{ do: 'key', keys: 'cmd+a' }] }, DONE]);
+    // Done with no evidence is asked about once, so the model says it twice.
+    const r = setup([sketchApp()], [{ actions: [{ do: 'wait', ms: 0 }] }, { actions: [{ do: 'key', keys: 'cmd+a' }] }, DONE, DONE]);
     const res = await r.engine.run('Look twice.', { ...FAST, sight: { ...DEFAULT_SIGHT, policy: 'every-turn' } });
     expect(r.model.requests.length).toBeGreaterThanOrEqual(2);
     for (const req of r.model.requests) expect(images(req)).toHaveLength(1);

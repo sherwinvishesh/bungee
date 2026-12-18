@@ -291,3 +291,15 @@ export function parseReply(text: string, truncated = false): { items: ParsedItem
   const rest = p.end(truncated);
   return { items: [...first, ...rest.items], problem: rest.problem };
 }
+
+/** The plan a reply gives before its actions, once that string is complete; null until then or if there is none. */
+export function readThought(text: string): string | null {
+  const m = /"thought"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(text);
+  if (!m) return null;
+  try {
+    const t = (JSON.parse(`"${m[1]}"`) as string).replace(/\s+/g, ' ').trim();
+    return t ? t.slice(0, 400) : null;
+  } catch {
+    return null;
+  }
+}

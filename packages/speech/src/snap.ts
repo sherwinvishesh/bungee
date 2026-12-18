@@ -185,6 +185,16 @@ export interface Spoken {
   run: boolean;
 }
 
+// Sounds people make while thinking, and what speech recognisers write for a breath or near
+// silence ("Thank you.", "you"). Yes and no are left out: they can answer a question.
+const FILLER = new Set(['um', 'umm', 'uh', 'uhh', 'er', 'erm', 'hmm', 'hm', 'mm', 'mhm', 'ah', 'oh', 'okay', 'ok', 'so', 'well', 'yeah', 'you', 'i', 'see', 'thank', 'thanks', 'bye']);
+
+/** True when the words carry no request at all, so nothing is run and the person is told nothing was caught. */
+export function onlyFiller(heard: string): boolean {
+  const words = heard.toLowerCase().replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').match(/[\p{L}\p{N}']+/gu) ?? [];
+  return words.every((w) => FILLER.has(w.replace(/'/g, '')));
+}
+
 /** What push-to-talk does: the words as heard if they already mean something, else a corrected command, else the words. */
 export function resolveSpoken(heard: string, snapper: CommandSnapper, os: OsFamily): Spoken {
   const text = heard.trim();

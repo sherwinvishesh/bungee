@@ -41,9 +41,10 @@ export const ACTION_ITEM_SCHEMA = {
 export const REPLY_SCHEMA = {
   type: 'object',
   properties: {
+    thought: { type: 'string' },
     actions: { type: 'array', items: ACTION_ITEM_SCHEMA, minItems: 1, maxItems: 8 },
   },
-  required: ['actions'],
+  required: ['thought', 'actions'],
   additionalProperties: false,
 } as const;
 

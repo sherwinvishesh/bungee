@@ -7,6 +7,9 @@
 // fields from the latest look painted over before anyone sees them.
 
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { readdir } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import {
   DriverError,
   type ActOptions,
@@ -76,6 +79,28 @@ interface WireFrame extends Omit<Frame, 'png'> {
 
 const STDERR_KEEP = 4096;
 
+/** Where macOS keeps apps. The helper looks in the same places when it opens one by name. */
+export const MAC_APP_FOLDERS = (): string[] => ['/Applications', '/Applications/Utilities', '/System/Applications', '/System/Applications/Utilities', join(homedir(), 'Applications')];
+
+/**
+ * App names in these folders, and one folder down, where some apps keep a folder of their
+ * own ("Adobe Photoshop 2025/Adobe Photoshop 2025.app"). A folder that can't be read is skipped.
+ */
+export async function listMacApps(folders: string[]): Promise<string[]> {
+  const out = new Set<string>();
+  const read = (dir: string) => readdir(dir, { withFileTypes: true }).catch(() => []);
+  for (const dir of folders) {
+    for (const e of await read(dir)) {
+      if (e.name.startsWith('.')) continue;
+      if (e.name.endsWith('.app')) out.add(e.name.slice(0, -4));
+      else if (e.isDirectory() && dir === folders[0]) {
+        for (const inner of await read(join(dir, e.name))) if (inner.name.endsWith('.app')) out.add(inner.name.slice(0, -4));
+      }
+    }
+  }
+  return [...out];
+}
+
 export class HelperDriver implements DesktopDriver {
   private child: ChildProcessWithoutNullStreams | null = null;
   private nextId = 1;
@@ -88,6 +113,7 @@ export class HelperDriver implements DesktopDriver {
   private listening = false;
   private secureRects: Rect[] = [];
   private ready: Promise<HelperHello> | null = null;
+  private installedCache: { at: number; names: string[] } | null = null;
 
   constructor(private readonly o: HelperDriverOptions) {}
 
@@ -242,6 +268,16 @@ export class HelperDriver implements DesktopDriver {
 
   apps(): Promise<AppInfo[]> {
     return this.call<AppInfo[]>('apps', {});
+  }
+
+  /** The apps in the usual folders, read here rather than in the helper; kept for a minute. */
+  async installedApps(): Promise<string[]> {
+    if (this.o.platform !== 'darwin') return [];
+    const now = Date.now();
+    if (this.installedCache && now - this.installedCache.at < 60_000) return this.installedCache.names;
+    const names = await listMacApps(MAC_APP_FOLDERS());
+    this.installedCache = { at: now, names };
+    return names;
   }
 
   windows(): Promise<WindowInfo[]> {

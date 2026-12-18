@@ -81,6 +81,7 @@ function describeEvent(e: Record<string, unknown>): string | null {
     return `${ok ? '·' : '!'} ${e.described}${!ok && typeof e.reason === 'string' ? ` (${e.reason})` : ''}`;
   }
   if (e.type === 'note' && typeof e.text === 'string') return `  ${e.text}`;
+  if (e.type === 'thought' && typeof e.text === 'string') return `  → ${e.text}`;
   if (e.type === 'asking') return '? Waiting for your answer in Bungee’s window';
   return null;
 }

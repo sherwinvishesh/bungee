@@ -8,13 +8,15 @@
 import { DriverError, modelToDesktop, type ActionReceipt, type AppInfo, type DesktopDriver, type DriverAction, type ElementState, type Frame, type FrameGeometry, type InputMode, type ModelCoordinateSpace, type Rect, type Snapshot, type SnapshotElement, type Target, type UserInputEvent } from '@bungee/driver';
 import { changesSomething, describeAction, endsBatch, type ModelAction } from '../actions/types';
 import { REPLY_SCHEMA } from '../actions/schema';
+import { readThought } from '../actions/stream-parser';
+import { matchAppName, appNameCloseness } from './app-names';
 import { evaluate, type ApprovalLevel, type Verdict } from '../gate/gate';
 import { appMatches, DEFAULT_EXCLUDED_APPS, type AppEntry } from '../gate/apps';
 import { WELL_KNOWN_FOLDERS, type InstantStep, type OsFamily } from '../instant/commands';
 import { basic } from '../gate/normalise';
 import { ProviderError, type ChatMessage, type ContentPart, type ModelProvider, type TurnEvent, type TurnRequest, type Usage } from '../model/types';
 import { placeOf, samePlace, type Journal, type Reversibility, type Undo } from './journal';
-import { DEFAULT_SCREEN, describeScreen, fileToolsBlock, INSTRUCTIONS, screenBlock, type ScreenOptions } from './prompt';
+import { contextBlock, DEFAULT_SCREEN, describeScreen, fileToolsBlock, INSTRUCTIONS, screenBlock, type ScreenOptions } from './prompt';
 import { findPlanted } from './planted';
 import { recheckApproval } from './recheck';
 import { decideFrame, DEFAULT_SIGHT, frameNote, type SightOptions } from './sight';
@@ -39,6 +41,8 @@ export interface TaskResult {
   usage: Usage;
   elapsedMs: number;
   stoppedBy?: StopReason;
+  /** A way to try again the person can choose: the app only takes input in front, so Drive mode may work. */
+  offer?: 'drive';
 }
 
 export interface ApprovalRequest {
@@ -104,6 +108,8 @@ export type EngineEvent =
   /** Just before an action reaches the desktop, so the overlay can show where. */
   | { type: 'acting'; task: string; described: string; target: { name: string; role: string; bounds?: SnapshotElement['bounds'] } | null; point?: { x: number; y: number } }
   | { type: 'note'; task: string; text: string }
+  /** What the model says it sees and will do next, in a sentence or three. */
+  | { type: 'thought'; task: string; text: string }
   | { type: 'model-text'; task: string; delta: string }
   | { type: 'usage'; task: string; usage: Usage; total: Usage }
   | { type: 'task-end'; task: string; result: TaskResult }
@@ -161,8 +167,8 @@ export interface TaskOptions {
 export const DEFAULT_TASK: TaskOptions = {
   mode: 'background',
   level: 'smart',
-  maxSteps: 40,
-  maxMs: 10 * 60_000,
+  maxSteps: 120,
+  maxMs: 30 * 60_000,
   maxCostUsd: 1,
   maxEmptyTurns: 3,
   extraExcludedApps: [],
@@ -173,7 +179,7 @@ export const DEFAULT_TASK: TaskOptions = {
   actTimeoutMs: 5000,
   quiet: { minMs: 60, maxMs: 1500 },
   historyTurns: 10,
-  maxOutputTokens: 900,
+  maxOutputTokens: 1400,
   approvalTimeoutMs: 60_000,
   source: 'agent',
 };
@@ -181,6 +187,8 @@ export const DEFAULT_TASK: TaskOptions = {
 /** How long the rest of a reply may take, once Bungee has its actions, before it is cut off. */
 const TAIL_GRACE_MS = 400;
 
+/** A large app (an office suite, a photo editor) can take this long to start. */
+const OPEN_TIMEOUT_MS = 30_000;
 /** Same action on the same target this many times stops and asks the person. */
 const REPEAT_LIMIT = 3;
 /** Pauses before each extra look when a step announced no change: about 400 ms in all. */
@@ -422,6 +430,23 @@ export class Engine {
   }
 
   /**
+   * Whether fixed steps fit the computer as it is now: every app they name can be found, and
+   * a control they click by name is on the screen exactly once. When they don't, the words
+   * were probably meant for the model ("go to youtube" is a website, not an app).
+   */
+  async instantFits(steps: InstantStep[], options: Partial<TaskOptions> = {}): Promise<boolean> {
+    for (const s of steps) {
+      if ((s.kind === 'openApp' || s.kind === 'activateApp') && !(await this.findApp(s.name, options))) return false;
+      if (s.kind === 'clickByName') {
+        const o: TaskOptions = { ...DEFAULT_TASK, ...options };
+        const snap = await this.d.driver.snapshot({ maxElements: Math.max(o.screen.maxElements * 3, 300), timeoutMs: o.snapshotTimeoutMs }).catch(() => null);
+        if (!snap || this.hidden(snap, o) || 'problem' in instantAction(s, snap, '~')) return false;
+      }
+    }
+    return true;
+  }
+
+  /**
    * One step another agent asked for (through MCP). It goes through the gate, the journal
    * and the check like a model's own step, and the agent's words never count as the
    * person's. Refs come from `seen`, the look the agent was shown; without one, Bungee
@@ -545,26 +570,29 @@ export class Engine {
   }
 
   private async loop(r: Running): Promise<TaskResult> {
-    const history: Turn[] = [{ role: 'user', text: `Task: ${r.request}` }];
+    // The first message is written after the first look, so a private window's app is left out of it.
+    const history: Turn[] = [];
     let notes: string[] = [];
     let emptyTurns = 0;
     let rejectedDone = 0;
+    let askedEvidence = false;
     const repeats = new Map<string, number>();
     const seenLook = new Map<string, string>();
 
     for (;;) {
       this.checkStopped(r);
       if (r.paused) await this.waitForResume(r);
-      if (r.steering.length) {
-        const words = r.steering.splice(0);
-        history.push({ role: 'user', text: words.join('\n') });
-      }
       if (r.steps >= r.o.maxSteps) return this.result(r, 'limit', `Stopped after ${r.steps} steps, the most one task may take.`);
       if ((r.usage.costUsd ?? 0) > r.o.maxCostUsd) return this.result(r, 'limit', `Stopped because this task reached its cost limit of US$${r.o.maxCostUsd.toFixed(2)}.`);
 
       // 1. Look.
       this.setState(r.task, 'looking');
       const snap = await this.observe(r);
+      if (!history.length) history.push({ role: 'user', text: `Task: ${r.request}\n\n${await this.taskContext(r.o, this.hidden(snap, r.o) ? snap.app?.name : undefined)}` });
+      if (r.steering.length) {
+        const words = r.steering.splice(0);
+        history.push({ role: 'user', text: words.join('\n') });
+      }
       let changedSinceLook = false;
       this.reportPlanted(r, snap);
       const frame = await this.frameFor(r, snap);
@@ -588,6 +616,7 @@ export class Engine {
       let usable = 0;
       let endTurn: TaskResult | null = null;
       let textSeen = '';
+      let thought: string | null = null;
 
       const stream = await this.openStream(r, req, signal);
       const it = stream[Symbol.asyncIterator]();
@@ -605,6 +634,10 @@ export class Engine {
           if (ev.type === 'text') {
             textSeen += ev.delta;
             this.emit({ type: 'model-text', task: r.task, delta: ev.delta });
+            if (thought === null) {
+              thought = readThought(textSeen);
+              if (thought) this.emit({ type: 'thought', task: r.task, text: thought });
+            }
             continue;
           }
           if (ev.type === 'usage') {
@@ -634,9 +667,11 @@ export class Engine {
             const visible = this.hidden(snap, r.o) ? [] : snap.elements;
             const sum = requestedSum(r.request);
             const sumMissing = sum && !screenShows(visible, sum.value) ? `The task asks for ${sum.text}, which is ${sum.value}, but nothing on the screen shows ${sum.value}. Look at what the screen shows. If it is wrong, start again and check each reference's name before pressing it.` : null;
-            const slip = (a.summary ? (arithmeticSlip(a.summary) ?? resultNotShown(a.summary, visible)) : null) ?? sumMissing;
+            const noEvidence = !askedEvidence && r.steps > r.fileSteps && !(a.evidence ?? []).length ? 'You said done without naming, in evidence, the references on the current screen that show the task is finished. Look at the screen below and name them, or carry on if it is not finished.' : null;
+            const slip = (a.summary ? (arithmeticSlip(a.summary) ?? resultNotShown(a.summary, visible)) : null) ?? sumMissing ?? noEvidence;
             if (slip && rejectedDone < 2) {
               rejectedDone += 1;
+              if (slip === noEvidence) askedEvidence = true;
               notes.push(r.pressed.length ? `${slip} The last buttons pressed were, in order: ${r.pressed.map((n) => JSON.stringify(n)).join(', ')}.` : slip);
               break;
             }
@@ -698,7 +733,7 @@ export class Engine {
       if (r.o.mode === 'preview' && taken.length) {
         return this.result(r, 'previewed', `Showed ${taken.filter(changesSomething).length} planned steps without acting.`);
       }
-      if (taken.length) history.push({ role: 'assistant', text: JSON.stringify({ actions: taken }) });
+      if (taken.length) history.push({ role: 'assistant', text: JSON.stringify(thought ? { thought, actions: taken } : { actions: taken }) });
       else if (textSeen.trim()) history.push({ role: 'assistant', text: textSeen.trim().slice(0, 400) });
       if (gen !== this.generation) continue; // steered or paused: look again with the new words
       if (!usable) {
@@ -847,7 +882,7 @@ export class Engine {
       receipt = { ok: false, delivered: 'none', reason: 'target-gone', detail: driverAction.problem, elapsedMs: 0 };
     } else {
       this.emit({ type: 'acting', task: r.task, described, target: targetInfo, ...(res.point ? { point: res.point } : {}) });
-      receipt = await this.d.driver.act(driverAction, { mode: r.o.mode === 'drive' ? 'drive' : 'background', timeoutMs: r.o.actTimeoutMs });
+      receipt = await this.d.driver.act(driverAction, { mode: r.o.mode === 'drive' ? 'drive' : 'background', timeoutMs: driverAction.kind === 'openApp' ? Math.max(r.o.actTimeoutMs, OPEN_TIMEOUT_MS) : r.o.actTimeoutMs });
       if (receipt.ok && (driverAction.kind === 'openApp' || driverAction.kind === 'activateApp')) r.appPin = null;
     }
     r.steps += 1;
@@ -859,7 +894,9 @@ export class Engine {
         return { kind: 'stop', result: this.result(r, 'needs-person', 'The screen is locked. Unlock it, then ask again.') };
       }
       if (receipt.reason === 'background-not-possible') {
-        return { kind: 'stop', result: this.result(r, 'needs-person', `${receipt.detail ?? 'This app only accepts input when it is in front.'} Switch to Drive mode to let Bungee use the real pointer and keyboard.`) };
+        const why = receipt.detail ?? 'This app only accepts input when it is in front.';
+        if (r.o.mode === 'drive') return { kind: 'stop', result: this.result(r, 'needs-person', why) };
+        return { kind: 'stop', result: { ...this.result(r, 'needs-person', `${why} Switch to Drive mode to let Bungee use the real pointer and keyboard.`), offer: 'drive' } };
       }
       return { kind: 'not-acted', note };
     }
@@ -1003,7 +1040,7 @@ export class Engine {
       this.emit({ type: 'step', task: r.task, step: null, described, status: 'previewed' });
       return null;
     }
-    const receipt = await this.d.driver.act({ kind: 'openPath', path }, { mode: r.o.mode === 'drive' ? 'drive' : 'background', timeoutMs: r.o.actTimeoutMs });
+    const receipt = await this.d.driver.act({ kind: 'openPath', path }, { mode: r.o.mode === 'drive' ? 'drive' : 'background', timeoutMs: Math.max(r.o.actTimeoutMs, OPEN_TIMEOUT_MS) });
     r.steps += 1;
     if (!receipt.ok) {
       this.d.journal.outcome(r.task, step, { ok: false, reason: receipt.reason ?? 'driver-error' });
@@ -1068,12 +1105,13 @@ export class Engine {
       case 'scroll':
         return { kind: 'scroll', ...(t ? { target: t } : {}), direction: a.direction, amount: a.amount ?? 5 };
       case 'open':
-        return { kind: 'openApp', name: a.app };
       case 'switch': {
-        const apps = await this.d.driver.apps();
-        const want = a.app.toLowerCase();
-        const found = apps.find((x) => x.name.toLowerCase() === want || x.appId.toLowerCase() === want);
-        return found ? { kind: 'activateApp', appId: found.appId } : { problem: `${a.app} is not running; open it instead` };
+        const found = await this.findApp(a.app);
+        if (found?.running) return { kind: 'activateApp', appId: found.running.appId };
+        if (found) return { kind: 'openApp', name: found.name };
+        // A bundle id ("com.apple.TextEdit") is the helper's to look up.
+        if (/^[\w-]+(\.[\w-]+){2,}$/.test(a.app.trim())) return { kind: 'openApp', name: a.app.trim() };
+        return { problem: `there is no app called "${a.app}" on this computer. Check the list of apps for its exact name` };
       }
       default:
         return { problem: `${a.do} is not an action Bungee performs` };
@@ -1100,7 +1138,7 @@ export class Engine {
       case 'open':
       case 'switch': {
         const front = await this.frontmostApp();
-        const ok = !!front && (front.name.toLowerCase() === a.app.toLowerCase() || front.appId.toLowerCase() === a.app.toLowerCase());
+        const ok = !!front && (front.appId.toLowerCase() === a.app.trim().toLowerCase() || appNameCloseness(a.app, front.name) !== null);
         return ok ? { confirmed: true, after } : { confirmed: false, after, note: `${a.app} did not come to the front.` };
       }
       default: {
@@ -1220,6 +1258,37 @@ export class Engine {
     this.checkStopped(r);
     r.look = look(snap);
     return snap;
+  }
+
+  /**
+   * The app a name means: running apps first, then the ones that can be opened. Matching is by
+   * the words of the names (see app-names.ts); a name that fits none is the model's to correct.
+   * Bungee's own windows and excluded apps are never offered.
+   */
+  async findApp(said: string, o: Partial<TaskOptions> = {}): Promise<{ name: string; running: AppInfo | null } | null> {
+    const running = (await this.d.driver.apps().catch(() => [] as AppInfo[])).filter((x) => !x.isOwn && !this.isExcluded(x, o));
+    const want = said.trim().toLowerCase();
+    const byId = running.find((x) => x.appId.toLowerCase() === want);
+    if (byId) return { name: byId.name, running: byId };
+    const installed = await this.installedApps(o);
+    const hit = matchAppName(said, [...running.map((x) => ({ name: x.name, running: true })), ...installed.map((name) => ({ name, running: false }))]);
+    if (!hit) return null;
+    return { name: hit.name, running: hit.running ? (running.find((x) => x.name === hit.name) ?? null) : null };
+  }
+
+  private async installedApps(o: Partial<TaskOptions>): Promise<string[]> {
+    const names = (await this.d.driver.installedApps?.().catch(() => [] as string[])) ?? [];
+    const excluded = [...DEFAULT_EXCLUDED_APPS, ...(o.extraExcludedApps ?? [])];
+    return names.filter((name) => !appMatches({ name }, excluded));
+  }
+
+  /** The time and the apps, told to the model once at the start of a task. */
+  /** What the model needs to know before the first step. `hide` is an app whose window in front is private: not even its name goes out. */
+  private async taskContext(o: TaskOptions, hide?: string): Promise<string> {
+    const running = (await this.d.driver.apps().catch(() => [] as AppInfo[])).filter((x) => !x.isOwn && !this.isExcluded(x, o) && x.name !== hide);
+    const caps = await this.d.driver.capabilities().catch(() => null);
+    const os = caps?.platform === 'darwin' ? 'a Mac (macOS)' : caps?.platform === 'win32' ? 'Windows' : caps?.platform === 'linux' ? 'Linux' : 'a computer';
+    return contextBlock({ now: new Date(this.now()), os, running: running.map((x) => ({ name: x.name, front: x.frontmost })), installed: (await this.installedApps(o)).filter((n) => n !== hide) });
   }
 
   /** An app Bungee does not look inside, built in or added by the person. */
@@ -1530,6 +1599,8 @@ function failureNote(described: string, r: ActionReceipt): string {
     'permission-missing': 'Bungee is missing a permission',
     'screen-locked': 'the screen is locked',
   };
+  // An app or a control that can't be found says why in its own words.
+  if (r.reason === 'target-gone' && r.detail) return `Not done: ${described}, because ${r.detail.replace(/^No /, 'no ').replace(/\.$/, '')}.`;
   return `Not done: ${described}, because ${why[r.reason ?? 'driver-error'] ?? 'it failed'}${r.detail ? ` (${r.detail})` : ''}.`;
 }
 

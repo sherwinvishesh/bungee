@@ -90,7 +90,9 @@ async function refsOf(apps: FakeAppSpec[]): Promise<(name: string) => string> {
 
 /** A turn per action, then done. */
 function oneByOne(actions: ModelAction[]): ScriptStep[] {
-  return [...actions.map((a) => ({ actions: [a] })), { actions: [{ do: 'done' as const, summary: 'Done.' }] }];
+  // Done with no evidence is asked about once, so it is said twice.
+  const done = { actions: [{ do: 'done' as const, summary: 'Done.' }] };
+  return [...actions.map((a) => ({ actions: [a] })), done, done];
 }
 
 /** Everything snap back should put back, read straight from the fake. */
@@ -459,6 +461,7 @@ describe('snap back: opened apps and windows (14.2)', () => {
           const doc = /(\S+) textarea "Document"/.exec(text)?.[1];
           return { actions: [{ do: 'type', ref: doc ?? 'e1', text: 'hello' }] };
         },
+        { actions: [{ do: 'done', summary: 'Typed.' }] },
         { actions: [{ do: 'done', summary: 'Typed.' }] },
       ],
       { installed: [scenes.textEditApp()] },

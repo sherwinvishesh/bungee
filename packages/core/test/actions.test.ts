@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
-import { ActionStreamParser, INSTRUCTIONS, REPLY_SCHEMA, normaliseRef, parseReply, repairJsonText, validateAction, type ModelAction } from '../src/index';
+import { ActionStreamParser, INSTRUCTIONS, REPLY_SCHEMA, normaliseRef, parseReply, readThought, repairJsonText, validateAction, type ModelAction } from '../src/index';
 
 const actionsOf = (text: string, truncated = false) => {
   const r = parseReply(text, truncated);
@@ -178,8 +178,27 @@ describe('reply schema', () => {
     // Field names quoted in the instructions' action list, e.g. "double":true.
     const offered = new Set([...INSTRUCTIONS.matchAll(/"([a-z]+)":/g)].map((m) => m[1]!));
     offered.delete('actions');
+    // The plan the model writes before its actions sits beside them, not in an action.
+    offered.delete('thought');
+    expect(Object.keys(REPLY_SCHEMA.properties)).toContain('thought');
     const allowed = Object.keys(REPLY_SCHEMA.properties.actions.items.properties);
     expect([...offered].filter((f) => !allowed.includes(f))).toEqual([]);
     expect(offered.size).toBeGreaterThan(10);
+  });
+});
+
+describe('the plan before the actions', () => {
+  it('reads actions after a thought that holds braces, brackets and quotes', () => {
+    const reply = '{"thought":"Chrome is in front. Open {a new tab} [then] type \\"youtube.com\\".","actions":[{"do":"key","keys":"cmd+t"},{"do":"type","text":"youtube.com"},{"do":"key","keys":"enter"}]}';
+    const out = parseReply(reply);
+    expect(out.problem).toBeNull();
+    expect(out.items.map((i) => (i.ok ? i.action.do : 'bad'))).toEqual(['key', 'type', 'key']);
+    expect(readThought(reply)).toBe('Chrome is in front. Open {a new tab} [then] type "youtube.com".');
+  });
+
+  it('gives the thought only once its string is complete, and null when there is none', () => {
+    expect(readThought('{"thought":"Open Chr')).toBeNull();
+    expect(readThought('{"actions":[]}')).toBeNull();
+    expect(readThought('{"thought":"  ","actions":[]}')).toBeNull();
   });
 });

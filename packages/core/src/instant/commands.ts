@@ -226,10 +226,12 @@ export const INSTANT_COMMANDS: InstantCommandDef[] = [
   {
     id: 'find',
     summary: 'Find on the page',
-    phrases: { en: ['find', 'find (on|in) [this|the] page', '(find|search for) {text}'] },
+    // Only quoted words, or words said to be on this page: "search for cats" is a web search, the model's to do.
+    phrases: { en: ['find', 'find (on|in) [this|the] page', '(find|search for) {literal}', '(find|search for) {literal} (on|in) [this|the] page', 'find {text} (on|in) [this|the] page'] },
     steps: (s, os) => {
       const out: InstantStep[] = [{ kind: 'key', combo: `${mod(os)}+f` }];
-      if (s.text) out.push({ kind: 'typeText', text: s.text });
+      const text = s.literal ?? s.text;
+      if (text) out.push({ kind: 'typeText', text });
       return out;
     },
     changes: true,
@@ -241,6 +243,14 @@ export const INSTANT_COMMANDS: InstantCommandDef[] = [
   { id: 'play-pause', summary: 'Play or pause', phrases: { en: ['(play|pause|resume) [the] [music|video|song|media]'] }, steps: () => [{ kind: 'key', combo: 'playpause' }], changes: true },
   { id: 'next-track', summary: 'Next track', phrases: { en: ['(next|skip) (track|song)', 'skip [this] [song|track]'] }, steps: () => [{ kind: 'key', combo: 'nexttrack' }], changes: true },
   { id: 'previous-track', summary: 'Previous track', phrases: { en: ['(previous|last) (track|song)'] }, steps: () => [{ kind: 'key', combo: 'previoustrack' }], changes: true },
+  // ---- single keys --------------------------------------------------------
+  // Before "click", so "hit enter" presses the key rather than looking for a button called Enter.
+  { id: 'key-enter', summary: 'Press Enter', phrases: { en: ['(press|hit|tap) [the] (enter|return) [key|button]', 'submit [it|that|this]'] }, steps: () => [{ kind: 'key', combo: 'enter' }], changes: true },
+  { id: 'key-escape', summary: 'Press Escape', phrases: { en: ['(press|hit|tap) [the] (escape|esc) [key|button]'] }, steps: () => [{ kind: 'key', combo: 'escape' }], changes: true },
+  { id: 'key-tab', summary: 'Press Tab', phrases: { en: ['(press|hit|tap) [the] tab key'] }, steps: () => [{ kind: 'key', combo: 'tab' }], changes: true },
+  { id: 'key-space', summary: 'Press Space', phrases: { en: ['(press|hit|tap) [the] (space|spacebar|space bar) [key]'] }, steps: () => [{ kind: 'key', combo: 'space' }], changes: true },
+  // The key marked delete on a Mac deletes backwards, as backspace does elsewhere.
+  { id: 'key-backspace', summary: 'Press Delete', phrases: { en: ['(press|hit|tap) [the] (delete|backspace) [key|button]'] }, steps: () => [{ kind: 'key', combo: 'backspace' }], changes: true },
   // ---- clicking by name --------------------------------------------------
   {
     id: 'click',

@@ -308,6 +308,8 @@ export interface DesktopDriver {
   capabilities(): Promise<DriverCapabilities>;
   permissions(): Promise<PermissionStatus>;
   apps(): Promise<AppInfo[]>;
+  /** Names of the apps that can be opened (running or not), when the platform can list them. */
+  installedApps?(): Promise<string[]>;
   windows(): Promise<WindowInfo[]>;
   snapshot(o: SnapshotOptions): Promise<Snapshot>;
   /** Never shows Bungee's own windows. */

@@ -121,6 +121,23 @@ describe('matching', () => {
     expect(id('   ')).toBeNull();
   });
 
+  it('presses a key that is named, rather than looking for a button with its name', () => {
+    expect(matchInstant('hit enter', mac)?.steps).toEqual([{ kind: 'key', combo: 'enter' }]);
+    expect(matchInstant('press the return key', mac)?.steps).toEqual([{ kind: 'key', combo: 'enter' }]);
+    expect(matchInstant('press esc', mac)?.steps).toEqual([{ kind: 'key', combo: 'escape' }]);
+    expect(matchInstant('hit the tab key', mac)?.steps).toEqual([{ kind: 'key', combo: 'tab' }]);
+    expect(matchInstant('press backspace', mac)?.steps).toEqual([{ kind: 'key', combo: 'backspace' }]);
+    // A button that happens to be called something else is still clicked by name.
+    expect(id('click the Enter Store button')).toBe('click');
+  });
+
+  it('leaves a search of the web or a website to the model', () => {
+    expect(id('search for cats')).toBeNull();
+    expect(id('search for the weather in Phoenix')).toBeNull();
+    expect(id('find cheap flights to Delhi')).toBeNull();
+    expect(matchInstant('find invoices on this page', mac)?.steps[1]).toEqual({ kind: 'typeText', text: 'invoices' });
+  });
+
   it('sends compound requests to the model instead of half-running them', () => {
     expect(id('open Safari and then search for cats')).toBeNull();
     expect(id('click Save and close the window')).toBeNull();
