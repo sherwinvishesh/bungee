@@ -17,6 +17,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from 'playwright-core';
+import type * as Electron from 'electron';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { matchInstant } from '@bungee/core';
 import { PARAKEET_TDT_V2 } from '@bungee/speech';
@@ -77,6 +78,13 @@ async function hold(page: Page, how: 'key' | 'button', ms: number): Promise<void
 }
 
 const voiceText = (page: Page) => page.evaluate(() => document.getElementById('voice-text')?.textContent ?? '');
+const face = (page: Page) => page.evaluate(() => document.getElementById('bar')?.dataset.face ?? '');
+const isOpen = (page: Page) => page.evaluate(() => document.getElementById('bar')?.classList.contains('open') ?? false);
+/** The panel, where the microphone button and the box are: a click on the pill opens it. */
+async function openPanel(page: Page): Promise<void> {
+  if (!(await isOpen(page))) await page.click('#pill-main');
+  await waitFor('the panel', () => isOpen(page));
+}
 
 describe.skipIf(!ENABLED || why !== '')('push-to-talk, in Bungee itself', () => {
   let server: Server;
@@ -119,6 +127,7 @@ describe.skipIf(!ENABLED || why !== '')('push-to-talk, in Bungee itself', () => 
     try {
       await b.theme('dark');
       const bar = await b.window('/bar/');
+      await openPanel(bar);
       await waitFor('the talk button', () => bar.isVisible('#talk'));
       expect(await bar.textContent('#hint')).toContain('Hold ⌥ to talk');
 
@@ -144,6 +153,7 @@ describe.skipIf(!ENABLED || why !== '')('push-to-talk, in Bungee itself', () => 
       const before = new Set(filesUnder(home));
 
       for (const how of ['key', 'button'] as const) {
+        await openPanel(bar);
         await bar.evaluate(() => {
           (document.getElementById('ask') as HTMLInputElement).value = '';
         });
@@ -165,6 +175,53 @@ describe.skipIf(!ENABLED || why !== '')('push-to-talk, in Bungee itself', () => 
       // And nothing tried to reach past this computer.
       const s = await b.status();
       expect(s.networkGuard?.refused ?? []).toEqual([]);
+    } finally {
+      await b.close();
+    }
+  });
+
+  it('hears the talk key held in any app, from the pill, without taking the keyboard until there is something to check', async () => {
+    // Needs the model the test above downloaded.
+    const mic = spokenWav(work, 'Scroll down.');
+    const b = await Bungee.launch(home, { testEnv: { BUNGEE_TEST_FAKE_MIC: mic, BUNGEE_TEST_SPEECH_URL: base, BUNGEE_TEST_TALK_KEY: '1' } });
+    try {
+      await b.theme('dark');
+      const bar = await b.window('/bar/');
+      await waitFor('the bar to know the model is here', async () => (await bar.getAttribute('#talk', 'title'))?.startsWith('Hold to talk') ?? false, 30_000);
+      await waitFor('the talk key heard in any app', () => bar.evaluate(() => document.body.dataset.talkKey === 'any-app'));
+      expect(await isOpen(bar)).toBe(false);
+      const focused = () => b.app.evaluate(({ BrowserWindow }: typeof Electron) => BrowserWindow.getAllWindows().some((w) => w.webContents.getURL().includes('/bar/') && w.isFocused()));
+
+      // The page's own key handling stands aside, so the key is never heard twice.
+      await hold(bar, 'key', 500);
+      await bar.waitForTimeout(300);
+      expect(await face(bar)).not.toBe('listen');
+
+      // Held, then something else pressed with it: dropped.
+      await b.call('test-talk-key', { state: 'down' });
+      await waitFor('the bars', async () => (await face(bar)) === 'listen');
+      expect(await focused()).toBe(false);
+      await b.call('test-talk-key', { state: 'cancel' });
+      await waitFor('the pill at rest again', async () => (await face(bar)) !== 'listen');
+      expect(await voiceText(bar)).not.toMatch(/^Heard /);
+
+      // Held and let go: the words go in the box to check, and only now does the bar take the keyboard.
+      await b.call('test-talk-key', { state: 'down' });
+      await waitFor('the bars', async () => (await face(bar)) === 'listen');
+      expect(await focused()).toBe(false);
+      await shot(bar, 'voice-pill-listening', shotFailures);
+      await bar.waitForTimeout(3600);
+      await b.call('test-talk-key', { state: 'up' });
+      const said = await waitFor('what was heard (any app)', async () => {
+        const t = await voiceText(bar);
+        return /^Heard /.test(t) ? t : /Bungee didn|couldn|Too short|isn’t allowed|No microphone|didn’t start/.test(t) ? `PROBLEM ${t}` : null;
+      }, 60_000);
+      expect(said).not.toMatch(/^PROBLEM/);
+      await waitFor('the panel open to check the words', () => isOpen(bar));
+      const text = await bar.inputValue('#ask');
+      expect(text.toLowerCase()).toContain('scroll down');
+      await waitFor('the bar to have the keyboard', focused);
+      await shot(bar, 'voice-bar-any-app', shotFailures);
     } finally {
       await b.close();
     }

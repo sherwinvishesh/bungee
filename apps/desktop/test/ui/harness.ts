@@ -89,6 +89,8 @@ export class Bungee {
     }
     env.BUNGEE_HOME = home;
     env.BUNGEE_TEST_NETWORK_GUARD = '1';
+    // The real keyboard is never listened to: the bar hears the talk key itself, or a test plays it (BUNGEE_TEST_TALK_KEY=1).
+    env.BUNGEE_TEST_TALK_KEY = '0';
     for (const [k, v] of Object.entries(o.testEnv ?? {})) if (k.startsWith('BUNGEE_TEST_')) env[k] = v;
     const executablePath = createRequire(__filename)('electron') as string;
     // A locked or covered screen must not stop the pages drawing.
@@ -118,6 +120,35 @@ export class Bungee {
     } finally {
       c.close();
     }
+  }
+
+  /** Calls a control method as the command line would. */
+  async call<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+    const dir = this.home;
+    await waitFor('the control token', () => existsSync(tokenPath(dir)), 15_000);
+    const c = await ControlClient.connect({ endpoint: controlEndpoint(dir), token: readToken(tokenPath(dir)), client: 'cli', timeoutMs: 10_000 });
+    try {
+      return await c.call<T>(method, params);
+    } finally {
+      c.close();
+    }
+  }
+
+  /** Sends the bar a view, as the main process would, to see how the bar draws it. */
+  async barView(v: unknown): Promise<void> {
+    await this.app.evaluate(({ BrowserWindow }: typeof Electron, view: unknown) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('/bar/'));
+      w?.webContents.send('bar:view', view);
+    }, v);
+  }
+
+  /** The bar window's place on the screen. */
+  async barBounds(): Promise<{ x: number; y: number; width: number; height: number; visible: boolean; focused: boolean }> {
+    return this.app.evaluate(({ BrowserWindow }: typeof Electron) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('/bar/'));
+      if (!w) throw new Error('No bar window.');
+      return { ...w.getBounds(), visible: w.isVisible(), focused: w.isFocused() };
+    });
   }
 
   async theme(t: 'light' | 'dark'): Promise<void> {

@@ -102,8 +102,11 @@ const TALK_KEY = process.platform === 'darwin' ? '⌥ Option' : 'Alt';
 let talkKeyGlobal = false;
 /** When the engine last came up, so one that keeps stopping is not started again and again for the talk key. */
 let engineUpAt = 0;
-/** Tests only, in a development build: the test plays the talk key through the control channel; the keyboard's is not heard. */
-const testTalkKey = !isRelease && process.env.BUNGEE_TEST_TALK_KEY === '1';
+/**
+ * Tests only, in a development build. BUNGEE_TEST_TALK_KEY=1: the test plays the talk key held in any app through the
+ * control channel. 0: the bar hears it itself, as when the helper can't. Either way the real keyboard is not listened to.
+ */
+const testTalkKey: 'any-app' | 'here' | null = isRelease ? null : process.env.BUNGEE_TEST_TALK_KEY === '1' ? 'any-app' : process.env.BUNGEE_TEST_TALK_KEY === '0' ? 'here' : null;
 /** The talk key held on its own, in any app: listening starts once it has been held a moment. */
 const talkHold = new TalkKeyHold({ start: talkStart, release: () => bar.talk('release'), cancel: talkCancel });
 
@@ -400,7 +403,7 @@ function voiceView(): VoiceView {
 async function armTalkKey(): Promise<void> {
   const on = settings.get().talk;
   let global: boolean;
-  if (testTalkKey) global = on;
+  if (testTalkKey) global = on && testTalkKey === 'any-app';
   else if (!on && !talkKeyGlobal) global = false;
   else global = (await engine.call<boolean>('talk-key', { on }, 5000).catch(() => false)) && on;
   if (global === talkKeyGlobal) return;
@@ -1521,7 +1524,7 @@ const handlers: Record<string, ControlHandler> = {
 };
 
 // Tests only, in a development build started with BUNGEE_TEST_TALK_KEY=1: the talk key, as the helper would report it.
-if (testTalkKey) {
+if (testTalkKey === 'any-app') {
   handlers['test-talk-key'] = (p) => {
     if (p.state !== 'down' && p.state !== 'up' && p.state !== 'cancel') throw new Error('test-talk-key needs a state: down, up or cancel.');
     talkHold.key(p.state);

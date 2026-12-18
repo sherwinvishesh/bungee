@@ -65,8 +65,8 @@ export class PushToTalk {
   private phase: 'idle' | 'starting' | 'listening' | 'hearing' = 'idle';
   private mic: Mic | null = null;
   private pending: 'send' | 'cancel' | null = null;
-  /** What started listening, so only the same thing stops it. */
-  by: 'key' | 'button' | null = null;
+  /** What started listening, so only the same thing stops it: the key in this page, the button, or the key held in any app. */
+  by: 'key' | 'button' | 'global' | null = null;
 
   constructor(
     private readonly bridge: VoiceBridge,
@@ -81,7 +81,7 @@ export class PushToTalk {
     return this.phase === 'starting' || this.phase === 'listening';
   }
 
-  async start(by: 'key' | 'button'): Promise<void> {
+  async start(by: 'key' | 'button' | 'global'): Promise<void> {
     if (this.phase !== 'idle') return;
     this.phase = 'starting';
     this.by = by;
@@ -96,6 +96,7 @@ export class PushToTalk {
     if (!r.ok) return this.stopWith(r.message);
     if (this.pending === 'cancel') {
       this.bridge.voiceCancel();
+      this.ui.hide();
       return this.idle();
     }
     try {

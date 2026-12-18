@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import { attention, hintWords, pillFace, pillWords } from '../src/renderer/bar/face';
+import type { BarView } from '../src/shared/ipc';
+
+function view(over: Partial<BarView> = {}): BarView {
+  return {
+    busy: false,
+    status: 'Ready',
+    step: '',
+    message: '',
+    tone: 'neutral',
+    mode: 'background',
+    from: null,
+    permissions: { accessibility: 'granted', screenRecording: 'granted' },
+    shortcut: '⌘⇧Space',
+    shortcutProblem: null,
+    model: { label: 'Claude', local: false, problem: null },
+    timeline: null,
+    voice: { on: true, ready: true, speakReplies: false, globalKey: true },
+    offer: null,
+    asking: false,
+    ...over,
+  };
+}
+
+describe('the pill', () => {
+  it('rests with nothing to show, and listens over everything else', () => {
+    expect(pillFace({ view: null, voice: 'none', result: false })).toBe('rest');
+    expect(pillFace({ view: view(), voice: 'none', result: false })).toBe('rest');
+    const busy = view({ busy: true, status: 'Working', step: 'Opening Chrome' });
+    expect(pillFace({ view: busy, voice: 'none', result: false })).toBe('work');
+    // Speaking while a task runs steers it: the bars show, not the step.
+    expect(pillFace({ view: busy, voice: 'starting', result: false })).toBe('listen');
+    expect(pillFace({ view: busy, voice: 'listening', result: false })).toBe('listen');
+    expect(pillFace({ view: busy, voice: 'hearing', result: false })).toBe('hear');
+    expect(pillFace({ view: busy, voice: 'heard', result: false })).toBe('heard');
+    expect(pillFace({ view: view(), voice: 'problem', result: false })).toBe('note');
+  });
+
+  it('shows a result for its few seconds, and one with a way to try again until it is seen', () => {
+    const done = view({ status: 'Done', tone: 'good', message: 'Opened a new tab.' });
+    expect(pillFace({ view: done, voice: 'none', result: true })).toBe('result');
+    expect(pillFace({ view: done, voice: 'none', result: false })).toBe('rest');
+    const failed = view({ status: 'Could not finish', tone: 'bad', message: 'No video was playing.', offer: { label: 'Try again in Drive', request: 'x' } });
+    expect(pillFace({ view: failed, voice: 'none', result: false })).toBe('result');
+    // Seen and let go: Ready, nothing said.
+    expect(pillFace({ view: view(), voice: 'none', result: true })).toBe('rest');
+  });
+
+  it('asks for the person when something needs them', () => {
+    expect(attention(view())).toBeNull();
+    expect(attention(view({ asking: true }))).toMatch(/question/);
+    expect(attention(view({ permissions: { accessibility: 'denied', screenRecording: 'granted' } }))).toMatch(/Accessibility/);
+    expect(attention(view({ model: { label: 'Claude', local: false, problem: 'Add a key for Claude in Settings' } }))).toBe('Add a key for Claude in Settings');
+    expect(attention(view({ shortcutProblem: 'Another app uses ⌘⇧Space' }))).toMatch(/shortcut/);
+    expect(pillFace({ view: view({ asking: true }), voice: 'none', result: false })).toBe('attention');
+    // Screen Recording is only nice to have: no call for attention.
+    expect(attention(view({ permissions: { accessibility: 'granted', screenRecording: 'denied' } }))).toBeNull();
+  });
+
+  it('says what it does in plain words', () => {
+    expect(hintWords(view(), true)).toBe('Hold ⌥ to talk · Click to type');
+    expect(hintWords(view(), false)).toBe('Hold Alt to talk · Click to type');
+    expect(hintWords(view({ voice: { on: false, ready: false, speakReplies: false, globalKey: false } }), true)).toBe('Click to type · ⌘⇧Space');
+    const o = { mac: true, heard: 'Go to 2:30 in this video', note: '' };
+    expect(pillWords('heard', view(), o).text).toBe('“Go to 2:30 in this video”');
+    const work = pillWords('work', view({ busy: true, status: 'Working', step: 'Clicking the play bar' }), o);
+    expect(work.text).toBe('Clicking the play bar');
+    expect(work.label).toMatch(/^Working: Clicking the play bar/);
+    expect(pillWords('work', view({ busy: true, status: 'Looking at the screen', step: '' }), o).text).toBe('Looking at the screen');
+    expect(pillWords('rest', view(), o).label).toBe('Bungee. Hold ⌥ to talk, or click to type.');
+    for (const f of ['rest', 'listen', 'hear', 'heard', 'note', 'work', 'result', 'attention'] as const) {
+      const w = pillWords(f, view({ status: 'Done', message: 'Opened it.' }), { ...o, note: 'Too short to hear.' });
+      expect(w.label).not.toMatch(/undefined|null/);
+    }
+  });
+
+  it('keeps a short status as a label and writes a long one out', () => {
+    const o = { mac: true, heard: '', note: '' };
+    const short = pillWords('result', view({ status: 'Done', message: 'Opened a new tab.' }), o);
+    expect(short).toMatchObject({ status: 'Done', text: 'Opened a new tab.' });
+    const long = pillWords('result', view({ status: 'Finished, but I could not confirm it', message: 'Typed the address.' }), o);
+    expect(long).toMatchObject({ status: '', text: 'Finished, but I could not confirm it. Typed the address.' });
+  });
+});

@@ -8,63 +8,90 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main id="bar" class="bar">
-  <div class="sweep" aria-hidden="true"></div>
-  <div class="row">
-    <svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><defs><mask id="mk"><rect width="100" height="100" fill="#fff"/><path class="m-cut" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></mask></defs><circle class="m-ring" cx="50" cy="45" r="28" mask="url(#mk)"/><path class="m-arrow" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></svg>
-    <label class="sr" for="ask">Tell Bungee what to do</label>
-    <input id="ask" type="text" autocomplete="off" spellcheck="false" maxlength="4000" placeholder="Tell Bungee what to do">
-    <label class="sr" for="mode">How Bungee acts</label>
-    <select id="mode">
-      <option value="background">Background</option>
-      <option value="drive">Drive</option>
-      <option value="preview">Preview</option>
-    </select>
-    <button id="talk" class="icon-btn talk" type="button" hidden aria-pressed="false">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2a2.2 2.2 0 0 1 2.2 2.2v3.2a2.2 2.2 0 0 1-4.4 0V4.4A2.2 2.2 0 0 1 8 2.2z"/><path d="M4.2 7.6a3.8 3.8 0 0 0 7.6 0"/><path d="M8 11.4v2.4"/></svg>
+<div id="shell" class="shell">
+<main id="bar" class="bar" data-face="rest">
+  <!-- The pill: Bungee at rest, listening, or at work, in a few words. -->
+  <div id="pill" class="pill">
+    <button id="pill-main" class="pill-main" type="button">
+      <span class="pm-mark" aria-hidden="true">
+        <svg class="mark" viewBox="0 0 100 100"><defs><mask id="mk-pill"><rect width="100" height="100" fill="#fff"/><path class="m-cut" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></mask></defs><circle class="m-ring" cx="50" cy="45" r="28" mask="url(#mk-pill)"/><path class="m-arrow" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></svg>
+        <svg class="orbit" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14.5"/></svg>
+      </span>
+      <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span id="pill-led" class="led" aria-hidden="true"></span>
+      <span id="pill-status" class="pill-status" aria-hidden="true"></span>
+      <span id="pill-text" class="pill-text" aria-hidden="true"></span>
+      <span id="pill-mode" class="pill-mode" aria-hidden="true"></span>
     </button>
-    <button id="stop" class="stop" type="button" hidden>Stop</button>
-    <button id="prefs" class="icon-btn" type="button" title="Settings" aria-label="Open Bungee settings">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h7M12 4h2M2 12h2M7 12h7"/><circle cx="10.5" cy="4" r="1.6"/><circle cx="5.5" cy="12" r="1.6"/></svg>
+    <button id="pill-stop" class="pill-stop" type="button" aria-label="Stop" title="Stop">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>
     </button>
   </div>
-  <section id="voice" class="voice" aria-live="polite" hidden>
-    <span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-    <p id="voice-text" class="voice-text"></p>
-  </section>
-  <section id="status" class="status" aria-live="polite" hidden>
-    <div class="line"><span id="dot" class="led" aria-hidden="true"></span><span id="state" class="state"></span><span id="from" class="from"></span></div>
-    <p id="step" class="step"></p>
-    <p id="message" class="message"></p>
-    <div class="actions"><button id="offer" class="btn" type="button" hidden></button></div>
-  </section>
-  <section id="timeline" class="timeline" aria-labelledby="tl-title" hidden>
-    <header class="tl-head">
-      <span id="tl-title" class="tag">Steps</span>
-      <span id="tl-request" class="tl-request"></span>
-      <button id="tl-step" class="btn quiet tl-btn" type="button" title="Put back only the last step Bungee took">Undo last step</button>
-      <button id="tl-snap" class="btn primary tl-btn snap" type="button" title="Put back everything this task changed, newest first">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5L2.5 6.5L5.5 9.5"/><path d="M2.8 6.5H9.5a3.5 3.5 0 0 1 0 7H7"/></svg>
-        <span id="tl-snap-text">Snap back</span>
+
+  <!-- The panel: typing, the steps with snap back, and anything that needs the person. It grows up from the pill. -->
+  <div id="panel" class="panel" hidden>
+    <div class="sweep" aria-hidden="true"></div>
+    <section id="timeline" class="timeline" aria-labelledby="tl-title" hidden>
+      <header class="tl-head">
+        <span id="tl-title" class="tag">Steps</span>
+        <span id="tl-request" class="tl-request"></span>
+        <button id="tl-step" class="btn quiet tl-btn" type="button" title="Put back only the last step Bungee took">Undo last step</button>
+        <button id="tl-snap" class="btn primary tl-btn snap" type="button" title="Put back everything this task changed, newest first">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5L2.5 6.5L5.5 9.5"/><path d="M2.8 6.5H9.5a3.5 3.5 0 0 1 0 7H7"/></svg>
+          <span id="tl-snap-text">Snap back</span>
+        </button>
+      </header>
+      <p id="tl-result" class="tl-result" role="status" aria-live="polite" hidden></p>
+      <ol id="tl-rows" class="tl-rows"></ol>
+      <p class="tl-legend" aria-hidden="true"><span class="lg can">can snap back</span><span class="lg cannot">can’t be undone</span><span class="lg may-not">may not snap back</span></p>
+    </section>
+    <section id="status" class="status" aria-live="polite" hidden>
+      <div class="line"><span id="dot" class="led" aria-hidden="true"></span><span id="state" class="state"></span><span id="from" class="from"></span></div>
+      <p id="step" class="step"></p>
+      <p id="message" class="message"></p>
+      <div class="actions"><button id="offer" class="btn" type="button" hidden></button></div>
+    </section>
+    <section id="perm" class="notice" hidden>
+      <p id="perm-text"></p>
+      <div class="actions">
+        <button id="perm-ax" class="btn" type="button">Open Accessibility settings</button>
+        <button id="perm-sr" class="btn" type="button">Open Screen Recording settings</button>
+      </div>
+    </section>
+    <section id="keys" class="notice" hidden><p id="keys-text"></p></section>
+    <section id="voice" class="voice" aria-live="polite" hidden>
+      <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
+      <p id="voice-text" class="voice-text"></p>
+    </section>
+    <div class="row">
+      <svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><defs><mask id="mk"><rect width="100" height="100" fill="#fff"/><path class="m-cut" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></mask></defs><circle class="m-ring" cx="50" cy="45" r="28" mask="url(#mk)"/><path class="m-arrow" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></svg>
+      <label class="sr" for="ask">Tell Bungee what to do</label>
+      <input id="ask" type="text" autocomplete="off" spellcheck="false" maxlength="4000" placeholder="Tell Bungee what to do">
+      <label class="sr" for="mode">How Bungee acts</label>
+      <select id="mode">
+        <option value="background">Background</option>
+        <option value="drive">Drive</option>
+        <option value="preview">Preview</option>
+      </select>
+      <button id="talk" class="icon-btn talk" type="button" hidden aria-pressed="false">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2a2.2 2.2 0 0 1 2.2 2.2v3.2a2.2 2.2 0 0 1-4.4 0V4.4A2.2 2.2 0 0 1 8 2.2z"/><path d="M4.2 7.6a3.8 3.8 0 0 0 7.6 0"/><path d="M8 11.4v2.4"/></svg>
       </button>
-    </header>
-    <p id="tl-result" class="tl-result" role="status" aria-live="polite" hidden></p>
-    <ol id="tl-rows" class="tl-rows"></ol>
-    <p class="tl-legend" aria-hidden="true"><span class="lg can">can snap back</span><span class="lg cannot">can’t be undone</span><span class="lg may-not">may not snap back</span></p>
-  </section>
-  <section id="perm" class="notice" hidden>
-    <p id="perm-text"></p>
-    <div class="actions">
-      <button id="perm-ax" class="btn" type="button">Open Accessibility settings</button>
-      <button id="perm-sr" class="btn" type="button">Open Screen Recording settings</button>
+      <button id="stop" class="stop" type="button" hidden>Stop</button>
+      <button id="prefs" class="icon-btn" type="button" title="Settings" aria-label="Open Bungee settings">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h7M12 4h2M2 12h2M7 12h7"/><circle cx="10.5" cy="4" r="1.6"/><circle cx="5.5" cy="12" r="1.6"/></svg>
+      </button>
+      <button id="collapse" class="icon-btn" type="button" title="Close (Esc)" aria-label="Close, back to the pill">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6.5l4 4 4-4"/></svg>
+      </button>
     </div>
-  </section>
-  <section id="keys" class="notice" hidden><p id="keys-text"></p></section>
-  <footer class="foot">
-    <span id="model" class="model"><span class="led" aria-hidden="true"></span><span id="model-text"></span></span>
-    <span id="hint" class="hint"></span>
-  </footer>
+    <footer class="foot">
+      <span id="model" class="model"><span class="led" aria-hidden="true"></span><span id="model-text"></span></span>
+      <span id="hint" class="hint"></span>
+    </footer>
+  </div>
 </main>
+</div>
+<p id="live" class="sr" role="status" aria-live="polite"></p>
 <script src="main.js"></script>
 </body>
 </html>

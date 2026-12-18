@@ -53,6 +53,8 @@ describe.skipIf(!ENABLED)('changing the shortcut, in Bungee itself', () => {
       await waitFor('the bar hint', async () => (await text(bar, '#hint')).includes('⌘⇧Space'));
       expect(await registered(b, DEFAULT)).toBe(true);
 
+      // Settings is in the panel: a click on the pill opens it.
+      await bar.click('#pill-main');
       await bar.click('#prefs');
       const st = await b.window('/settings/');
       await waitFor('the shortcut', async () => (await text(st, '#shortcut')) === '⌘⇧Space', 20_000);
@@ -127,6 +129,7 @@ describe.skipIf(!ENABLED)('changing the shortcut, in Bungee itself', () => {
       expect(await registered(b, MINE)).toBe(true);
       expect(await registered(b, DEFAULT)).toBe(false);
 
+      await bar.click('#pill-main');
       await bar.click('#prefs');
       const st = await b.window('/settings/');
       await waitFor('the saved shortcut', async () => (await text(st, '#shortcut')) === '⌘⌃⌥J', 20_000);
