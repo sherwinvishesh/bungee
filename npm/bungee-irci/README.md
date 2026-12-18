@@ -1,0 +1,45 @@
+# bungee-irci
+
+The command line for [Bungee](#what-bungee-is), an open-source desktop agent
+for macOS, Windows and Linux that can snap back what it did.
+
+This package is a small launcher. It has no dependencies, runs nothing when it
+is installed and never downloads anything without asking you first.
+
+```sh
+npx bungee-irci            # open Bungee, or offer to install it
+npm install -g bungee-irci # then: bungee
+```
+
+## What it does
+
+- `bungee` opens Bungee. If it is not installed, it offers to download this
+  system's build, shows its size and where it comes from, and asks before
+  downloading. The download is checked against the release's SHA-256 list and
+  refused if it does not match. It is installed for you only, without admin
+  rights: `~/Applications` on macOS, `%LOCALAPPDATA%\Programs\Bungee` on
+  Windows, `~/.local/share/bungee` on Linux. Bungee then opens as a normal app,
+  so the system's permissions belong to Bungee and not to your terminal.
+- `bungee install --release <address or folder>` installs from a release you
+  choose. There is no public release yet. Until there is, point it at a build
+  you made (`bungee install --from-source` shows how).
+- `bungee uninstall [--data]` removes the app, and with `--data` its settings,
+  journal and downloaded speech model.
+- `bungee doctor` checks this computer, permissions, models and speech, and
+  says how to fix what is missing.
+- `bungee run "<task>"`, `bungee stop`, `bungee snap-back`, `bungee mcp` and
+  more talk to a running Bungee. `bungee --help` lists them all.
+
+Approvals are never given from the command line. Bungee asks you in its own
+window.
+
+## What Bungee is
+
+Bungee reads the screen (the accessibility tree, and pictures when you allow
+it), then clicks and types for you, with a local model or a cloud model you
+choose. Every step is written to a journal so "snap back" can put things back.
+
+Bungee is an independent project and is not affiliated with OpenAI, Anthropic
+or Google.
+
+MIT licence.

@@ -1192,6 +1192,8 @@ async function statusReport(): Promise<Record<string, unknown>> {
   secureStorage: secretStoreLikely(),
   networkGuard: await networkGuardReport(),
   speech: speechState ? speechState.installed : null,
+  // What is waiting for the person's answer. Seeing it is not answering it: nothing here can approve.
+  asking: [...approvals.values()].map((w) => ({ action: w.view.action, target: w.view.target })),
   };
 }
 

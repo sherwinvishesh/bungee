@@ -29,8 +29,9 @@ describe('parseArgs', () => {
     expect(parseArgs(['run', '--', 'type', '--json']).command).toEqual({ cmd: 'run', task: 'type --json', preview: false, app: null });
   });
 
-  it('shows help with no command, and for --help anywhere', () => {
-    expect(parseArgs([]).command.cmd).toBe('help');
+  it('opens the app with no command, and shows help for --help anywhere', () => {
+    expect(parseArgs([]).command.cmd).toBe('open');
+    expect(parseArgs(['help']).command.cmd).toBe('help');
     expect(parseArgs(['run', 'x', '--help']).command.cmd).toBe('help');
   });
 

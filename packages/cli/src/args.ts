@@ -11,7 +11,11 @@ export type Command =
   | { cmd: 'model-test' }
   | { cmd: 'snap-back'; how: 'task' | 'step' | 'to'; step: number | null }
   | { cmd: 'steps' }
-  | { cmd: 'key'; kind: string; remove: boolean; session: boolean };
+  | { cmd: 'key'; kind: string; remove: boolean; session: boolean }
+  | { cmd: 'open'; release: string | null; yes: boolean }
+  | { cmd: 'install'; release: string | null; yes: boolean; fromSource: boolean }
+  | { cmd: 'uninstall'; data: boolean; yes: boolean }
+  | { cmd: 'models'; action: 'list' | 'probe' };
 
 export interface Parsed {
   command: Command;
@@ -35,6 +39,15 @@ export const EXIT = {
 export const HELP = `bungee: talk to Bungee from a terminal
 
 Usage:
+  bungee                       Open Bungee. If it is not installed, offer to install it
+  bungee install [--release <address or folder>] [--yes]
+                               Download this system's build, check its checksum and
+                               install it for you only, without admin rights
+      --from-source              Show how to build it yourself instead
+  bungee uninstall [--data] [--yes]
+                               Remove the app. --data also removes settings, the journal
+                               and downloaded speech models
+  bungee models list           Show local model servers here and the models they have
   bungee run <what to do>      Ask Bungee to do something and wait for the result
       --preview                  Only show what it would do
       --app <name>               Work in this app
@@ -67,12 +80,16 @@ Usage:
                                Every step goes through Bungee's rules; with Bungee closed,
                                steps are previews only
   bungee quit                  Quit Bungee
+  bungee help                  Show this help
 
 Options:
   --json        Print the answer as JSON
   --quiet       Print only the result
   --dev         Talk to the development build (Bungee Dev)
   --timeout <seconds>
+  --release <where>   Where releases are. Also BUNGEE_RELEASE_URL. https, a folder,
+                      or http on this computer only
+  -y, --yes     Say yes to the download or removal question
   -h, --help    Show this help
   --version
 
@@ -84,8 +101,9 @@ Approvals are never given from here. Bungee asks you in its own window.
 `;
 
 export function parseArgs(argv: string[]): Parsed {
-  const flags = { json: false, dev: false, quiet: false, preview: false, elements: false, session: false };
+  const flags = { json: false, dev: false, quiet: false, preview: false, elements: false, session: false, yes: false, data: false, fromSource: false };
   let app: string | null = null;
+  let release: string | null = null;
   let scene: string | null = null;
   let timeoutMs: number | null = null;
   const words: string[] = [];
@@ -111,6 +129,10 @@ export function parseArgs(argv: string[]): Parsed {
     else if (a === '--preview') flags.preview = true;
     else if (a === '--elements') flags.elements = true;
     else if (a === '--session') flags.session = true;
+    else if (a === '--yes' || a === '-y') flags.yes = true;
+    else if (a === '--data') flags.data = true;
+    else if (a === '--from-source') flags.fromSource = true;
+    else if (a === '--release') release = value();
     else if (a === '--app') app = value();
     else if (a === '--scene') scene = value();
     else if (a === '--timeout') {
@@ -124,7 +146,11 @@ export function parseArgs(argv: string[]): Parsed {
   const base = { json: flags.json, dev: flags.dev, quiet: flags.quiet, timeoutMs };
   if (version) return { ...base, command: { cmd: 'version' } };
   const [verb, ...rest] = words;
-  if (help || verb === undefined || verb === 'help') return { ...base, command: { cmd: 'help' } };
+  if (help || verb === 'help') return { ...base, command: { cmd: 'help' } };
+  if (verb === undefined || verb === 'open') {
+    if (rest.length) throw new UsageError('bungee open takes no words after it.');
+    return { ...base, command: { cmd: 'open', release, yes: flags.yes } };
+  }
 
   const PANES: Record<string, 'accessibility' | 'screenRecording'> = { accessibility: 'accessibility', 'screen-recording': 'screenRecording' };
   const noArgs = (cmd: 'stop' | 'status' | 'permissions' | 'show' | 'hide' | 'quit' | 'doctor' | 'mcp'): Parsed => {
@@ -184,6 +210,17 @@ export function parseArgs(argv: string[]): Parsed {
       if (rest.length < 2 || rest.length > 3) throw new UsageError('Use bungee model, bungee model test, or bungee model <provider> <model> [<address>].');
       const [kind, model, baseUrl] = rest as [string, string, string | undefined];
       return { ...base, command: { cmd: 'model', set: { kind, model, ...(baseUrl ? { baseUrl } : {}) } } };
+    }
+    case 'install':
+      if (rest.length) throw new UsageError('bungee install takes no words after it. Use --release <address or folder>.');
+      return { ...base, command: { cmd: 'install', release, yes: flags.yes, fromSource: flags.fromSource } };
+    case 'uninstall':
+      if (rest.length) throw new UsageError('bungee uninstall takes no words after it. Add --data to remove settings too.');
+      return { ...base, command: { cmd: 'uninstall', data: flags.data, yes: flags.yes } };
+    case 'models': {
+      const action = rest[0] ?? 'list';
+      if (rest.length > 1 || (action !== 'list' && action !== 'probe')) throw new UsageError('Use bungee models list. Pull a model in the app, or with your model server.');
+      return { ...base, command: { cmd: 'models', action } };
     }
     case 'key': {
       const [kind, what] = rest;

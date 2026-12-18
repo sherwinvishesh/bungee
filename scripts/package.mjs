@@ -157,6 +157,8 @@ if (existsSync(speech) && !existsSync(join(appPath, 'Contents', 'Resources', 'sp
 const zip = join(out, `Bungee-${version}-mac-${process.arch}.zip`);
 rmSync(zip, { force: true });
 run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', appPath, zip]);
+// The list bungee install checks downloads against.
+run(node, [join(root, 'scripts', 'release-manifest.mjs'), out]);
 const mb = (p) => (Number(run('du', ['-sk', p]).split('\t')[0]) / 1024).toFixed(0);
 console.log(`
 Packaged in ${((Date.now() - t) / 1000).toFixed(1)} s

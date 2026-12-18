@@ -1,12 +1,13 @@
 // The bungee command. It talks to a running Bungee over the local control
 // channel (a user-only socket with a token) and never approves anything.
 
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import type { Readable, Writable } from 'node:stream';
-import { appDataDir, ControlClient, ControlError, controlEndpoint, doctor, doctorText, osKind, readToken, tokenPath, type AppName, type DoctorProbes } from '@bungee/core';
+import { appDataDir, ControlClient, ControlError, controlEndpoint, doctor, doctorText, osKind, probeLmStudio, probeOllama, readToken, tokenPath, type AppName, type DoctorProbes } from '@bungee/core';
 import { serveMcp } from '@bungee/mcp';
 import { EXIT, exitForStatus, HELP, parseArgs, UsageError, type Command, type Parsed } from './args';
 import { nodeProbes } from './doctor';
+import { DEFAULT_RELEASE, describeLocation, exec, findApp, FROM_SOURCE, install, LauncherError, openApp, osWords, progressBar, releaseLocation, sizeWords, type Exec, type Place } from './launcher';
 
 export * from './args';
 
@@ -21,6 +22,12 @@ export interface Io {
   probes?: DoctorProbes;
   /** Standard input and output, for bungee mcp. */
   stdio?: { input: Readable; output: Writable };
+  /** Asks the person a yes-or-no question in the terminal. Absent when nobody can answer. */
+  ask?(question: string): Promise<string>;
+  /** Whether standard error is a terminal, for the progress bar. */
+  tty?: boolean;
+  /** Stand-ins for tests: where this is, how commands run, how the app opens. */
+  launcher?: { place?: Place; fetch?: typeof fetch; run?: Exec; open?(app: string): void };
 }
 
 type Outcome =
@@ -241,6 +248,14 @@ export async function main(argv: string[], io: Io): Promise<number> {
     print(p, io, { version: io.version, checks }, `bungee ${io.version}\n${doctorText(checks)}`);
     return checks.some((c) => c.state === 'bad') ? EXIT.failed : EXIT.ok;
   }
+  const c0 = p.command;
+  if (c0.cmd === 'open' || c0.cmd === 'install' || c0.cmd === 'uninstall') return launch(c0, p, io);
+  if (c0.cmd === 'models') {
+    const servers = (await Promise.all([probeOllama(), probeLmStudio()])).filter((x) => x !== null);
+    const lines = servers.map((s) => `${s.name ?? 'Ollama'} ${s.version} is running here.\n${s.models.map((m) => `  ${m}${s.seeing.includes(m) ? '  (can see)' : ''}`).join('\n') || '  No models yet.'}`);
+    print(p, io, { servers }, lines.join('\n') || 'No local model server is running here. Install Ollama or LM Studio, or pull a model from Bungee’s first-run window.');
+    return EXIT.ok;
+  }
   if (p.command.cmd === 'mcp') {
     if (!io.stdio) {
       io.err('bungee mcp needs standard input and output.\n');
@@ -276,5 +291,120 @@ export async function main(argv: string[], io: Io): Promise<number> {
     return e instanceof ControlError && e.code === 'closed' ? EXIT.notRunning : EXIT.failed;
   } finally {
     client.close();
+  }
+}
+
+function place(io: Io): Place {
+  if (io.launcher?.place) return io.launcher.place;
+  const os = process.platform === 'darwin' || process.platform === 'win32' ? process.platform : 'linux';
+  return { os, arch: process.arch === 'arm64' ? 'arm64' : 'x64', env: io.env };
+}
+
+async function yes(p: Parsed, io: Io, question: string): Promise<boolean | null> {
+  if ((p.command as { yes?: boolean }).yes) return true;
+  if (!io.ask) return null;
+  const a = (await io.ask(`${question} [y/N] `)).trim().toLowerCase();
+  return a === 'y' || a === 'yes';
+}
+
+/** bungee, bungee install and bungee uninstall: the app itself, not a running Bungee. */
+async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall' }>, p: Parsed, io: Io): Promise<number> {
+  const here = place(io);
+  const run = io.launcher?.run ?? exec;
+  const say = (value: unknown, text: string) => print(p, io, value, text);
+  const fail = (e: unknown): number => {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (p.json) io.out(`${JSON.stringify({ error: e instanceof LauncherError ? e.code : 'failed', message: msg })}\n`);
+    else io.err(`${msg}\n`);
+    return e instanceof LauncherError && (e.code === 'no-release' || e.code === 'needs-yes') ? EXIT.needsPerson : EXIT.failed;
+  };
+
+  if (c.cmd === 'uninstall') {
+    const app = await findApp(here, run);
+    const data = appDataDir('Bungee', io.env);
+    const what = [app, c.data && existsSync(data) ? data : null].filter((x): x is string => x !== null);
+    if (!what.length) {
+      say({ removed: [] }, 'Bungee is not installed here. Nothing to remove.');
+      return EXIT.ok;
+    }
+    const ok = await yes(p, io, `Remove ${what.join(' and ')}?`);
+    if (ok === null) {
+      io.err('Add --yes to remove it without a question.\n');
+      return EXIT.needsPerson;
+    }
+    if (!ok) return EXIT.stopped;
+    // A running Bungee is asked to quit first, so nothing is removed from under it.
+    const client = await connect({ ...p, timeoutMs: 3000 }, io).catch(() => null);
+    if (client) {
+      await client.call('quit').catch(() => undefined);
+      client.close();
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+    for (const x of what) rmSync(x, { recursive: true, force: true });
+    say({ removed: what }, `Removed ${what.join(' and ')}.${c.data ? '' : ' Your settings are kept; add --data to remove them too.'}`);
+    return EXIT.ok;
+  }
+
+  if (c.cmd === 'install' && c.fromSource) {
+    io.out(FROM_SOURCE);
+    return EXIT.ok;
+  }
+
+  if (c.cmd === 'open') {
+    // Already running: bring the bar up.
+    const client = await connect({ ...p, timeoutMs: 3000 }, io).catch(() => null);
+    if (client) {
+      try {
+        await client.call('show-bar');
+        say({ opened: 'running' }, 'Bungee is running. Its bar is up.');
+        return EXIT.ok;
+      } finally {
+        client.close();
+      }
+    }
+    const app = await findApp(here, run);
+    if (app) {
+      (io.launcher?.open ?? ((a: string) => openApp(a, here.os)))(app);
+      say({ opened: app }, `Opening ${app}`);
+      return EXIT.ok;
+    }
+  }
+
+  const where = c.release ?? io.env.BUNGEE_RELEASE_URL ?? DEFAULT_RELEASE;
+  if (!where) {
+    return fail(
+      new LauncherError(
+        'no-release',
+        `Bungee is not installed${c.cmd === 'open' ? '' : ' by this command yet'}, and there is no public release to download yet.\n` +
+          'If you have a release (a web address or a folder with bungee-release.json), run:\n  bungee install --release <address or folder>\n' +
+          'Or build it yourself: bungee install --from-source',
+      ),
+    );
+  }
+  try {
+    const l = releaseLocation(where);
+    let last = 0;
+    const result = await install(l, here, {
+      confirm: async (r, f) => {
+        const ok = await yes(p, io, `Download Bungee ${r.version} for ${osWords(here.os)} (${here.arch}), ${sizeWords(f.size)}, from ${describeLocation(l)}, and install it for you only?`);
+        if (ok === null) throw new LauncherError('needs-yes', 'Nobody is here to say yes. Add --yes to download and install without a question.');
+        return ok;
+      },
+      progress: (done, total) => {
+        if (!io.tty || p.json || p.quiet) return;
+        const now = Date.now();
+        if (done < total && now - last < 100) return;
+        last = now;
+        io.err(`\r${progressBar(done, total)}${done >= total ? '\n' : ''}`);
+      },
+      ...(io.launcher?.fetch ? { fetch: io.launcher.fetch } : {}),
+      run,
+    });
+    if (!result) return EXIT.stopped;
+    say({ installed: result.app, version: result.release.version, sha256: result.file.sha256 }, `Installed Bungee ${result.release.version} at ${result.app}. Its checksum matched.`);
+    if (c.cmd === 'open') (io.launcher?.open ?? ((a: string) => openApp(a, here.os)))(result.app);
+    return EXIT.ok;
+  } catch (e) {
+    return fail(e);
   }
 }

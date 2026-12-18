@@ -39,6 +39,25 @@ function readSecret(prompt: string): Promise<string> {
   });
 }
 
+/** One line from the person at the keyboard. With no keyboard there is nobody to ask. */
+function ask(question: string): Promise<string> {
+  if (!process.stdin.isTTY) return Promise.resolve('');
+  process.stderr.write(question);
+  return new Promise((resolve) => {
+    let line = '';
+    const onData = (c: Buffer) => {
+      line += c.toString('utf8');
+      const nl = line.indexOf('\n');
+      if (nl < 0) return;
+      process.stdin.off('data', onData);
+      process.stdin.pause();
+      resolve(line.slice(0, nl));
+    };
+    process.stdin.resume();
+    process.stdin.on('data', onData);
+  });
+}
+
 main(process.argv.slice(2), {
   out: (s) => process.stdout.write(s),
   err: (s) => process.stderr.write(s),
@@ -46,6 +65,8 @@ main(process.argv.slice(2), {
   version: typeof BUNGEE_VERSION === 'string' ? BUNGEE_VERSION : 'dev',
   readSecret,
   stdio: { input: process.stdin, output: process.stdout },
+  ...(process.stdin.isTTY ? { ask } : {}),
+  tty: Boolean(process.stderr.isTTY),
 }).then(
   (code) => {
     process.exitCode = code;

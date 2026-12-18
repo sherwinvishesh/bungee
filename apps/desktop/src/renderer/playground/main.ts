@@ -87,7 +87,8 @@ signup.addEventListener('submit', (e) => {
   const errors: string[] = [];
   if (!fName.value.trim()) errors.push('Enter your name.');
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(fEmail.value.trim())) errors.push('Enter an email address like name@example.com.');
-  if (fPassword.value.length < 8) errors.push('Use at least 8 characters for the password.');
+  // Optional, so the form can be finished without it: Bungee never types into a password field.
+  if (fPassword.value.length > 0 && fPassword.value.length < 8) errors.push('Use at least 8 characters for the password, or leave it empty.');
   if (!fCountry.value) errors.push('Choose a country.');
   if (!fAgree.checked) errors.push('Tick the box to agree to the pretend terms.');
   $('f-errors').textContent = errors.join('\n');
