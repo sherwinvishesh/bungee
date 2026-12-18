@@ -216,6 +216,26 @@ function onEvent(e: EngineEvent): void {
   send({ t: 'event', e });
 }
 
+/** Stops passing the talk key on, when it is being passed on. */
+let talkKeyOff: (() => void) | null = null;
+
+/**
+ * Passes the Option key, held or let go on its own in any app, to the main process
+ * for push-to-talk. Returns whether the helper may watch it (it needs Input
+ * Monitoring or Accessibility); when it may not, the bar listens for Option itself.
+ */
+async function talkKey(on: boolean): Promise<boolean> {
+  const d = driver;
+  if (!d) return false;
+  if (!on) {
+    talkKeyOff?.();
+    talkKeyOff = null;
+    return false;
+  }
+  talkKeyOff ??= d.onTalkKey((e) => send({ t: 'talk-key', state: e.state, at: e.at }));
+  return d.talkKeyWorks();
+}
+
 async function start(c: EngineConfig): Promise<void> {
   config = c;
   model.use(c.model);
@@ -537,6 +557,8 @@ async function call(m: string, p: Record<string, unknown>): Promise<unknown> {
     case 'cancel-pull':
       pulling?.abort();
       return true;
+    case 'talk-key':
+      return talkKey(p.on === true);
     default:
       throw new Error(`Unknown engine call ${m}.`);
   }

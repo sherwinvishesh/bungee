@@ -6,7 +6,7 @@ import type { ApprovalRequest, EngineEvent, TargetPicture } from '@bungee/core';
 import type { EngineConfig, EngineMethod, FromEngine, ToEngine } from '../shared/engine-protocol';
 import { engineEntry } from './paths';
 
-type Ready = Extract<FromEngine, { t: 'ready' }>;
+export type Ready = Extract<FromEngine, { t: 'ready' }>;
 
 export interface EngineHostEvents {
   onEvent(e: EngineEvent): void;
@@ -16,6 +16,12 @@ export interface EngineHostEvents {
   onProblem(text: string): void;
   onPullProgress?(model: string, fraction: number, status: string): void;
   onSpeechProgress?(doneBytes: number, totalBytes: number, fraction: number): void;
+  /** The engine is up, the first time or after a restart. */
+  onReady?(r: Ready): void;
+  /** The engine stopped; `unexpected` unless Bungee asked it to. */
+  onExit?(unexpected: boolean): void;
+  /** The talk key, held or let go on its own in any app. */
+  onTalkKey?(state: 'down' | 'up' | 'cancel', at: number): void;
 }
 
 export class EngineHost {
@@ -68,6 +74,7 @@ export class EngineHost {
             resolve(m);
           }
           if (!m.helper) this.events.onProblem(m.problem ?? 'The desktop helper did not start.');
+          this.events.onReady?.(m);
           return;
         }
         this.onMessage(m);
@@ -88,6 +95,7 @@ export class EngineHost {
         }
         if (!this.stopping && !this.helperDied) this.events.onProblem('Bungee’s engine stopped unexpectedly. It will restart on the next request.');
         this.helperDied = false;
+        this.events.onExit?.(!this.stopping);
       });
     });
     return this.starting;
@@ -169,6 +177,9 @@ export class EngineHost {
         return;
       case 'speech-progress':
         this.events.onSpeechProgress?.(m.doneBytes, m.totalBytes, m.fraction);
+        return;
+      case 'talk-key':
+        this.events.onTalkKey?.(m.state, m.at);
         return;
       case 'ready':
         return;

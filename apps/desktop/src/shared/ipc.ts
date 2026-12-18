@@ -54,6 +54,8 @@ export interface BarView {
   voice: VoiceView;
   /** A one-click way to try the last request again, shown with its result. Never taken without a click. */
   offer: { label: string; request: string } | null;
+  /** The last task ended with a question for the person: the panel opens for the answer. */
+  asking: boolean;
 }
 
 /** Push-to-talk, as the bar needs it. */
@@ -64,7 +66,22 @@ export interface VoiceView {
   ready: boolean;
   /** Read the result of a task aloud with the system's own voices. */
   speakReplies: boolean;
+  /** Bungee hears the talk key in any app and tells the bar (BAR.talk); the bar does not listen for it itself. */
+  globalKey: boolean;
 }
+
+/** The bar page's own size, as it measured it, and what it shows. Main places the window, anchored at the bottom centre. */
+export interface BarLayout {
+  width: number;
+  height: number;
+  /** The open panel, rather than the pill. */
+  panel: boolean;
+  /** The pill with nothing to show: hidden when the person turned the pill off. */
+  resting: boolean;
+}
+
+/** Main to the bar: the talk key, held in any app. */
+export type TalkAction = 'start' | 'release' | 'cancel';
 
 /** What the bar hears back when it asks to start listening. */
 export type VoiceStart = { ok: true } | { ok: false; message: string };
@@ -116,8 +133,14 @@ export interface ApprovalPicture {
 export const BAR = {
   submit: 'bar:submit',
   stop: 'bar:stop',
+  /** Esc or a click away: the panel folds back into the pill and the keyboard goes back to the person's app. */
   hide: 'bar:hide',
+  /** The page's measured size and what it shows (BarLayout). */
   resize: 'bar:resize',
+  /** The person clicked the pill to type: the bar takes the keyboard. */
+  expand: 'bar:expand',
+  /** Main to the bar: the talk key, held in any app (TalkAction). */
+  talk: 'bar:talk',
   setMode: 'bar:set-mode',
   openSettings: 'bar:open-settings',
   /** Bungee's own Settings window. */
@@ -205,6 +228,12 @@ export const SETTINGS = {
 
 export const LIMITS = {
   textMax: 4000,
-  heightMin: 56,
-  heightMax: 420,
+  /** The bar's window, in CSS pixels: from the smallest pill to the open panel. */
+  widthMin: 40,
+  widthMax: 680,
+  heightMin: 40,
+  heightMax: 680,
 } as const;
+
+/** Holding the talk key this long on its own starts listening; a tap or a chord is something else. The bar and the main process share it. */
+export const TALK_HOLD_MS = 180;

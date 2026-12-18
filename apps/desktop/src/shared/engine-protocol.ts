@@ -92,7 +92,7 @@ export type ToEngine =
 /** Snap back the last task, its last step ("undo that"), or back to just after a step. */
 export type SnapBackHow = { how: 'task' } | { how: 'step' } | { how: 'to'; step: number };
 
-export type EngineMethod = 'submit' | 'snap-back' | 'timeline' | 'stop' | 'steer' | 'status' | 'permissions' | 'request-permission' | 'open-settings' | 'set-own-pids' | 'look' | 'read-field' | 'agent-act' | 'agent-read' | 'agent-screenshot' | 'agent-apps' | 'set-files' | 'set-model' | 'model-status' | 'probe-model' | 'check-model' | 'local-models' | 'pull-model' | 'cancel-pull' | SpeechMethod;
+export type EngineMethod = 'submit' | 'snap-back' | 'timeline' | 'stop' | 'steer' | 'status' | 'permissions' | 'request-permission' | 'open-settings' | 'set-own-pids' | 'look' | 'read-field' | 'agent-act' | 'agent-read' | 'agent-screenshot' | 'agent-apps' | 'set-files' | 'set-model' | 'model-status' | 'probe-model' | 'check-model' | 'local-models' | 'pull-model' | 'cancel-pull' | 'talk-key' | SpeechMethod;
 
 export type SpeechMethod = 'speech-status' | 'speech-download' | 'speech-cancel-download' | 'speech-remove' | 'speech-prepare' | 'speech-transcribe';
 
@@ -109,5 +109,7 @@ export type FromEngine =
   /** A local model download, as Ollama reports it. */
   | { t: 'pull-progress'; model: string; fraction: number; status: string }
   /** The speech model download, a few times a second at most. */
-  | { t: 'speech-progress'; doneBytes: number; totalBytes: number; fraction: number };
+  | { t: 'speech-progress'; doneBytes: number; totalBytes: number; fraction: number }
+  /** The Option key held or let go on its own, in any app, for push-to-talk. Never which other key was pressed. */
+  | { t: 'talk-key'; state: 'down' | 'up' | 'cancel'; at: number };
 

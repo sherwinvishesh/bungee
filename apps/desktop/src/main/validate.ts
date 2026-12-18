@@ -3,7 +3,7 @@
 
 import type { ApprovalLevel } from '@bungee/core';
 import type { SnapBackHow } from '../shared/engine-protocol';
-import { LIMITS, type ModeName } from '../shared/ipc';
+import { LIMITS, type BarLayout, type ModeName } from '../shared/ipc';
 import { cleanKey, KINDS, parseChoice, type ModelChoice, type ModelKind, type ScreenshotSetting } from '../shared/models';
 
 export type Check<T> = (v: unknown) => T | null;
@@ -16,10 +16,14 @@ export const text: Check<string> = (v) => {
   return s.length > 0 && s.length <= LIMITS.textMax ? s : null;
 };
 
-export const height: Check<number> = (v) => {
+/** The bar's measured size and what it is showing. Main clamps the size; anything else malformed is dropped. */
+export const layout: Check<BarLayout> = (v) => {
   if (typeof v !== 'object' || v === null) return null;
-  const h = (v as { height?: unknown }).height;
-  return typeof h === 'number' && Number.isFinite(h) ? h : null;
+  const o = v as Record<string, unknown>;
+  const { width, height, panel, resting } = o;
+  if (typeof width !== 'number' || !Number.isFinite(width) || typeof height !== 'number' || !Number.isFinite(height)) return null;
+  if (typeof panel !== 'boolean' || typeof resting !== 'boolean') return null;
+  return { width, height, panel, resting };
 };
 
 export const mode: Check<ModeName> = (v) => {

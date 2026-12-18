@@ -22,6 +22,14 @@ describe('settings', () => {
     expect(parseSettings({ shortcut: 'x'.repeat(200) }).shortcut).toBe(DEFAULTS.shortcut);
   });
 
+  it('shows the pill unless the person turned it off', () => {
+    expect(DEFAULTS.showPill).toBe(true);
+    expect(parseSettings({}).showPill).toBe(true);
+    expect(parseSettings({ showPill: false }).showPill).toBe(false);
+    expect(parseSettings({ showPill: true }).showPill).toBe(true);
+    for (const bad of ['false', 0, null, 'no', {}]) expect(parseSettings({ showPill: bad }).showPill).toBe(true);
+  });
+
   it('approves only real folders, never the whole disk or the whole home folder', () => {
     const home = '/Users/someone';
     expect(folderProblem('/Users/someone/Projects/sorted', home)).toBeNull();
@@ -92,13 +100,17 @@ describe('window message checks', () => {
     expect(check.text({ text: 42 })).toBeNull();
   });
 
-  it('accepts only known modes, panes and finite heights', () => {
+  it('accepts only known modes, panes and finite sizes', () => {
     expect(check.mode({ mode: 'drive' })).toBe('drive');
     expect(check.mode({ mode: 'free' })).toBeNull();
     expect(check.pane({ pane: 'screenRecording' })).toBe('screenRecording');
     expect(check.pane({ pane: 'fullDiskAccess' })).toBeNull();
-    expect(check.height({ height: 120 })).toBe(120);
-    expect(check.height({ height: Number.NaN })).toBeNull();
+    expect(check.layout({ width: 52, height: 120, panel: false, resting: true })).toEqual({ width: 52, height: 120, panel: false, resting: true });
+    expect(check.layout({ width: 52, height: Number.NaN, panel: false, resting: true })).toBeNull();
+    expect(check.layout({ width: '52', height: 120, panel: false, resting: true })).toBeNull();
+    expect(check.layout({ width: 52, height: 120, panel: 'yes', resting: true })).toBeNull();
+    expect(check.layout({ height: 120 })).toBeNull();
+    expect(check.layout(null)).toBeNull();
   });
 
   it('reads approval answers strictly', () => {

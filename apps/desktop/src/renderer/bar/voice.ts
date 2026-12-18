@@ -3,14 +3,14 @@
 // turns them into text on this computer. Nothing is saved, and the microphone is
 // open only while the key or button is held.
 
-import type { VoiceResult, VoiceStart } from '../../shared/ipc';
+import { TALK_HOLD_MS, type VoiceResult, type VoiceStart } from '../../shared/ipc';
 
 export const RATE = 16_000;
 const MAX_MS = 20_000;
 const MAX_SAMPLES = (RATE * MAX_MS) / 1000;
 const MIN_SAMPLES = RATE / 4;
 /** Holding the talk key this long on its own starts listening; a tap or a chord is something else. */
-export const HOLD_MS = 180;
+export const HOLD_MS = TALK_HOLD_MS;
 /** People let go as the last word ends, so listening carries on a moment longer. */
 const TAIL_MS = 220;
 

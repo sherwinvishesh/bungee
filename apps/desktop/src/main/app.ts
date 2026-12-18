@@ -46,6 +46,7 @@ import { AskLog, buildId, ownBundleId, TCC_SERVICE, type Pane } from './permissi
 import { registerScheme } from './pages';
 import { ORIGIN } from './page-path';
 import { ApprovalWindow, Bar, hardenSessions, OnboardingWindow, Overlays, SettingsWindow } from './windows';
+import { TalkKeyHold, type TalkKeyState } from './talk-key';
 
 type From = NonNullable<BarView['from']>;
 
@@ -97,6 +98,14 @@ let micUntil = 0;
 /** Tests only, in a development build: Chromium's fake microphone, playing this WAV file. */
 let fakeMic: string | null = null;
 const TALK_KEY = process.platform === 'darwin' ? '⌥ Option' : 'Alt';
+/** The desktop helper hears the talk key in any app, so the bar does not listen for it itself. */
+let talkKeyGlobal = false;
+/** When the engine last came up, so one that keeps stopping is not started again and again for the talk key. */
+let engineUpAt = 0;
+/** Tests only, in a development build: the test plays the talk key through the control channel; the keyboard's is not heard. */
+const testTalkKey = !isRelease && process.env.BUNGEE_TEST_TALK_KEY === '1';
+/** The talk key held on its own, in any app: listening starts once it has been held a moment. */
+const talkHold = new TalkKeyHold({ start: talkStart, release: () => bar.talk('release'), cancel: talkCancel });
 
 const STATE_WORDS: Record<string, string> = {
   idle: 'Ready',
@@ -199,16 +208,26 @@ async function ready(): Promise<void> {
     shortcutProblem: null,
     model: { label: s.model.model || kindInfo(s.model.kind).label, local: s.model.kind === 'ollama', problem: null },
     timeline: null,
-    voice: { on: s.talk, ready: false, speakReplies: s.spokenReplies },
+    voice: { on: s.talk, ready: false, speakReplies: s.spokenReplies, globalKey: false },
     offer: null,
+    asking: false,
   };
   bar = new Bar();
+  bar.keepPill = s.showPill;
   overlays = new Overlays();
   registerIpc();
   makeTray();
   registerShortcut(s.shortcut);
   engine = new EngineHost(engineConfig, { onEvent, onApproval, onApprovalPicture, onApprovalClosed, onProblem, onPullProgress: (m, f, s) => pullListener?.(m, f, s),
     onSpeechProgress: (doneBytes, totalBytes, fraction) => settingsWin?.send(SETTINGS.speechProgress, { doneBytes, totalBytes, fraction }),
+    onReady: () => {
+      engineUpAt = Date.now();
+      void armTalkKey();
+    },
+    onExit: talkKeyLost,
+    onTalkKey: (state: TalkKeyState) => {
+      if (!testTalkKey) talkHold.key(state);
+    },
   });
   await startControl();
   mark('control');
@@ -233,8 +252,10 @@ async function ready(): Promise<void> {
   await bar.loaded.catch(() => undefined);
   mark('bar');
   startupMs = startup.bar ?? Math.round(process.uptime() * 1000);
-  // On first start, or when something is missing, show the bar so the person can see why.
-  if (process.argv.includes('--show-bar') || (!guiding && (!view.permissions || view.permissions.accessibility !== 'granted' || view.shortcutProblem))) void showBar(false);
+  // The pill is always there once Bungee is set up, unless the person turned it off. When
+  // something is missing it shows anyway, so the person can see why.
+  const missing = !view.permissions || view.permissions.accessibility !== 'granted' || Boolean(view.shortcutProblem);
+  if (process.argv.includes('--show-bar') || (!guiding && (settings.get().showPill || missing))) void showBar(false);
 }
 
 function engineConfig(): EngineConfig {
@@ -305,6 +326,8 @@ function permissionWord(s: PermissionState): PermissionView['accessibility'] {
 function setPermissions(p: PermissionStatus): void {
   setView({ permissions: { accessibility: permissionWord(p.accessibility), screenRecording: permissionWord(p.screenRecording) } });
   pushSettings();
+  // Allowed since the engine started: the talk key can now be heard in any app.
+  if (!talkKeyGlobal && engine.ready && settings.get().talk && view.permissions?.accessibility === 'granted') void armTalkKey();
 }
 
 let askLog: AskLog | null = null;
@@ -366,7 +389,50 @@ async function refreshPermissions(): Promise<void> {
 
 function voiceView(): VoiceView {
   const s = settings.get();
-  return { on: s.talk, ready: Boolean(speechState?.installed && !speechState.problem), speakReplies: s.spokenReplies };
+  return { on: s.talk, ready: Boolean(speechState?.installed && !speechState.problem), speakReplies: s.spokenReplies, globalKey: s.talk && talkKeyGlobal };
+}
+
+/**
+ * Asks the engine to hear the talk key in any app, or to stop when push-to-talk is off.
+ * Until it can (the system has not allowed Bungee to watch the keyboard yet), the bar
+ * listens for the key itself, while it has the keyboard.
+ */
+async function armTalkKey(): Promise<void> {
+  const on = settings.get().talk;
+  let global: boolean;
+  if (testTalkKey) global = on;
+  else if (!on && !talkKeyGlobal) global = false;
+  else global = (await engine.call<boolean>('talk-key', { on }, 5000).catch(() => false)) && on;
+  if (global === talkKeyGlobal) return;
+  talkKeyGlobal = global;
+  if (!global) talkHold.reset();
+  setView({ voice: voiceView() });
+}
+
+/** The engine stopped, and the helper with it: the bar listens for the key itself until the engine is back. */
+function talkKeyLost(unexpected: boolean): void {
+  talkHold.reset();
+  if (talkKeyGlobal) {
+    talkKeyGlobal = false;
+    setView({ voice: voiceView() });
+  }
+  // People hold the key without asking anything else first, so the engine comes back by itself
+  // for it. Not when it stopped soon after starting, so a broken one is not started over and over.
+  if (unexpected && !testTalkKey && settings.get().talk && Date.now() - engineUpAt > 30_000) setTimeout(() => void armTalkKey(), 3000);
+}
+
+/** The talk key has been held on its own for a moment, in any app: listen, without taking the keyboard from that app. */
+function talkStart(): void {
+  if (!settings.get().talk) return;
+  void bar.show(false);
+  bar.talk('start');
+}
+
+/** Another key or a click joined the talk key: it was a shortcut, not talk. Nothing heard is kept. */
+function talkCancel(): void {
+  bar.talk('cancel');
+  listening = false;
+  micUntil = 0;
 }
 
 async function refreshSpeech(): Promise<SpeechStatus | null> {
@@ -508,6 +574,7 @@ function onEvent(e: EngineEvent): void {
     case 'task-start':
       setView({
         busy: true,
+        asking: false,
         status: 'Starting',
         step: e.request,
         message: '',
@@ -553,11 +620,14 @@ function onEvent(e: EngineEvent): void {
       // Run again as asked the first time: words from the command line or an agent stay theirs, never the person's.
       offered = e.result.offer === 'drive' && lastRequest ? lastRequest : null;
       const offer = offered ? { label: offered.from === 'bar' ? 'Switch to Drive and try again' : `Switch to Drive and try again (asked from ${offered.from === 'command line' ? 'the command line' : 'a connected agent'})`, request: offered.text } : null;
-      setView({ busy: false, status: w.status, tone: w.tone, message: e.result.summary, offer });
+      // A question for the person: the bar opens for the answer, typed or spoken.
+      const asking = e.result.status === 'needs-person' && Boolean(e.result.question);
+      setView({ busy: false, status: w.status, tone: w.tone, message: e.result.summary, offer, asking });
       keepDisplayAwake(false);
       pendingFrom = null;
       overlays.clear(view.mode === 'preview' ? 4000 : 900);
       void refreshTimeline();
+      if (asking) void showBar(true);
       return;
     }
     case 'snap-step': {
@@ -756,13 +826,14 @@ function registerIpc(): void {
     snapBackNow(how, 'bar').catch(() => undefined);
   });
   ipcMain.on(BAR.hide, (e) => {
-    if (!fromBar(e)) return;
-    bar.hide();
-    if (!view.busy) setView({ message: '', step: '', status: 'Ready', tone: 'neutral' });
+    if (fromBar(e)) collapseBar();
+  });
+  ipcMain.on(BAR.expand, (e) => {
+    if (fromBar(e)) void showBar(true);
   });
   ipcMain.on(BAR.resize, (e, raw: unknown) => {
-    const h = check.height(raw);
-    if (fromBar(e) && h !== null) bar.resize(h);
+    const l = check.layout(raw);
+    if (fromBar(e) && l) bar.setLayout(l);
   });
   ipcMain.on(BAR.setMode, (e, raw: unknown) => {
     const m = check.mode(raw);
@@ -781,7 +852,7 @@ function registerIpc(): void {
   });
   ipcMain.on(BAR.showSettings, (e) => {
     if (!fromBar(e)) return;
-    if (!view.busy) bar.hide();
+    if (!view.busy) collapseBar();
     openSettingsWindow();
   });
   ipcMain.on(APPROVE.answer, onAnswer);
@@ -864,6 +935,8 @@ function openOnboarding(): void {
     if (onboardWin === w) onboardWin = null;
     if (!settings.get().onboarded) settings.update({ onboarded: true });
     void engine.call('cancel-pull', {}, 2000).catch(() => undefined);
+    // Set up: the pill takes its place at the bottom of the screen.
+    if (settings.get().showPill) void bar.show(false);
   });
   void refreshPermissions();
 }
@@ -955,6 +1028,7 @@ function registerSettingsIpc(): void {
     if (!own(e) || !v) return refuse();
     settings.update(v);
     await refreshSpeech();
+    if (v.talk !== undefined) await armTalkKey();
     return settingsView();
   });
   ipcMain.handle(SETTINGS.speechDownload, async (e) => {
@@ -1181,12 +1255,31 @@ function changeShortcut(keys: string | null): { ok: boolean; message: string } {
 }
 
 function onShortcut(): void {
-  if (bar.visible && bar.win.isFocused()) {
-    if (!view.busy) bar.hide();
+  if (bar.visible && bar.win.isFocused() && bar.panel) {
+    collapseBar();
     return;
   }
   shortcutAt = Date.now();
   void showBar(true);
+}
+
+/** The panel folds back into the pill, and the keyboard goes back to the app the person was in. */
+function collapseBar(): void {
+  if (!view.busy) {
+    // Esc or a click away: what was shown has been seen, and an offer or a question not taken is let go.
+    offered = null;
+    setView({ message: '', step: '', status: 'Ready', tone: 'neutral', offer: null, asking: false });
+  }
+  bar.letGo();
+}
+
+/** The pill at the bottom of the screen, kept there or only shown when there is something to see. */
+function setShowPill(on: boolean): void {
+  settings.update({ showPill: on });
+  bar.keepPill = on;
+  if (on) void bar.show(false);
+  else bar.letGo();
+  updateTray();
 }
 
 function makeTray(): void {
@@ -1205,6 +1298,7 @@ function updateTray(): void {
       { label: view.busy ? `Working: ${view.status}` : `${appName} is ready`, enabled: false },
       { type: 'separator' },
       { label: 'Show Bungee', accelerator: settings.get().shortcut, registerAccelerator: false, click: () => void showBar(true) },
+      { label: 'Keep the pill on screen', type: 'checkbox', checked: settings.get().showPill, click: (item) => setShowPill(item.checked) },
       { label: 'Stop', enabled: view.busy, click: () => void stopAll() },
       { label: 'Snap back the last task', enabled: !view.busy && view.timeline?.canSnapBack !== false, click: () => void snapBackNow({ how: 'task' }, 'bar').catch(() => undefined) },
       { label: 'Undo the last step', enabled: !view.busy && view.timeline?.canSnapBack !== false, click: () => void snapBackNow({ how: 'step' }, 'bar').catch(() => undefined) },
@@ -1415,6 +1509,7 @@ const handlers: Record<string, ControlHandler> = {
     bar.hide();
     return true;
   },
+
   'read-field': (p) => {
     if (typeof p.snapshotId !== 'string' || typeof p.ref !== 'string') throw new Error('read-field needs a snapshotId and a ref from bungee look.');
     return engine.call('read-field', { target: { snapshotId: p.snapshotId, ref: p.ref } });
@@ -1424,6 +1519,15 @@ const handlers: Record<string, ControlHandler> = {
     return true;
   },
 };
+
+// Tests only, in a development build started with BUNGEE_TEST_TALK_KEY=1: the talk key, as the helper would report it.
+if (testTalkKey) {
+  handlers['test-talk-key'] = (p) => {
+    if (p.state !== 'down' && p.state !== 'up' && p.state !== 'cancel') throw new Error('test-talk-key needs a state: down, up or cancel.');
+    talkHold.key(p.state);
+    return true;
+  };
+}
 
 /** The person's settings, for what a connected agent or the command line may see and do. Never the person's own words. */
 function agentOptions(preview = false): SubmitOptions {

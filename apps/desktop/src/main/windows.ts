@@ -3,7 +3,8 @@
 // (bungee://app/), and can't navigate or open new windows.
 
 import { BrowserWindow, screen, session, type Display, type WebContents } from 'electron';
-import { APPROVE, BAR, LIMITS, OVERLAY, SETTINGS, type ApprovalPicture, type ApprovalView, type BarView, type OverlayMark } from '../shared/ipc';
+import { APPROVE, BAR, LIMITS, OVERLAY, SETTINGS, type ApprovalPicture, type ApprovalView, type BarLayout, type BarView, type OverlayMark, type TalkAction } from '../shared/ipc';
+import { anchorIn, barBounds, type Anchor } from './bar-place';
 import type { SettingsView } from '../shared/models';
 import { CSP, ORIGIN, pageUrl } from './page-path';
 import { servePages } from './pages';
@@ -59,32 +60,35 @@ export function secure(name: string) {
 }
 
 // ---------------------------------------------------------------------------
-// The bar
-
-export const BAR_WIDTH = 600;
+// The bar: a small pill at the bottom centre of the screen that opens into a panel.
 
 export class Bar {
   readonly win: BrowserWindow;
   /** Settles when the bar's page has loaded and it can be shown. */
   readonly loaded: Promise<void>;
   private view: BarView | null = null;
+  /** What the page last said about itself. */
+  private layout: BarLayout = { width: LIMITS.widthMin, height: LIMITS.heightMin, panel: false, resting: true };
+  private anchor: Anchor | null = null;
   shownAt = 0;
+  /** The person's choice: keep the pill on screen when it has nothing to show. */
+  keepPill = true;
 
   constructor() {
     this.win = new BrowserWindow({
-      width: BAR_WIDTH,
+      width: LIMITS.widthMin,
       height: LIMITS.heightMin,
       show: false,
       frame: false,
       transparent: true,
       resizable: false,
-      movable: true,
+      movable: false,
       minimizable: false,
       maximizable: false,
       fullscreenable: false,
       skipTaskbar: true,
-      // The panel draws its own border and shadow. A system shadow or rounded frame here would
-      // outline the whole transparent window and show as a second border around the panel.
+      // The pill draws its own border and shadow. A system shadow or rounded frame here would
+      // outline the whole transparent window and show as a second border around it.
       hasShadow: false,
       roundedCorners: false,
       alwaysOnTop: true,
@@ -92,25 +96,44 @@ export class Bar {
       type: process.platform === 'darwin' ? 'panel' : 'toolbar',
       title: 'Bungee',
       backgroundColor: '#00000000',
-      webPreferences: secure('bar'),
+      // A click on the pill while another app has the keyboard does what it says (Stop, or open to type), not only focus it.
+      acceptFirstMouse: true,
+      // Holding the talk key in another app starts the microphone with no click in this page.
+      webPreferences: { ...secure('bar'), autoplayPolicy: 'no-user-gesture-required' },
     });
     this.win.setAlwaysOnTop(true, 'floating');
     this.win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     this.win.setContentProtection(true);
     lockDown(this.win.webContents);
     this.loaded = this.win.loadURL(pageUrl('bar'));
-    this.win.on('blur', () => {
-      if (this.view && !this.view.busy && !this.view.message) this.hide();
-    });
+    // A display that changed or went away takes the pill's place with it.
+    const moved = () => {
+      const a = this.anchor;
+      if (!a) return;
+      const d = screen.getAllDisplays().find((x) => x.id === a.display);
+      this.anchor = d ? anchorIn(d.id, d.workArea) : null;
+      this.place();
+    };
+    screen.on('display-metrics-changed', moved);
+    screen.on('display-removed', moved);
   }
 
   get visible(): boolean {
     return this.win.isVisible();
   }
 
+  /** Showing the panel rather than the pill. */
+  get panel(): boolean {
+    return this.layout.panel;
+  }
+
+  /** Shows the bar. Only `focus` takes the keyboard, for typing; otherwise the app the person is in keeps it. */
   async show(focus: boolean): Promise<void> {
     await this.loaded;
-    if (!this.win.isVisible()) this.place();
+    if (!this.win.isVisible()) {
+      this.anchorAtPointer();
+      this.place();
+    }
     if (focus) {
       this.win.show();
       this.win.focus();
@@ -125,24 +148,50 @@ export class Bar {
     if (this.win.isVisible()) this.win.hide();
   }
 
+  /** Gives the keyboard back to the app the person was in, and keeps the pill on screen when it should stay. */
+  letGo(): void {
+    const stays = this.keepPill || !this.layout.resting || Boolean(this.view?.busy);
+    if (!this.win.isVisible()) return;
+    if (!this.win.isFocused()) {
+      if (!stays) this.win.hide();
+      return;
+    }
+    this.win.hide();
+    if (stays) this.win.showInactive();
+  }
+
   update(v: BarView): void {
     this.view = v;
     void this.loaded.then(() => this.win.webContents.send(BAR.view, v));
   }
 
-  resize(height: number): void {
-    const h = Math.round(Math.min(LIMITS.heightMax, Math.max(LIMITS.heightMin, height)));
-    const b = this.win.getBounds();
-    if (b.height !== h) this.win.setBounds({ ...b, height: h });
+  /** The talk key, held in any app: start, send or drop. */
+  talk(action: TalkAction): void {
+    void this.loaded.then(() => this.win.webContents.send(BAR.talk, action));
   }
 
-  /** Near the top of the display the pointer is on, like a search field. */
-  private place(): void {
+  /** The page measured itself. The window follows it exactly, standing on the anchor. */
+  setLayout(l: BarLayout): void {
+    const woke = this.layout.resting && !l.resting;
+    this.layout = l;
+    // Something to show after resting: it appears on the display the person is using.
+    if (woke && this.win.isVisible()) this.anchorAtPointer();
+    this.place();
+    if (l.resting && !this.keepPill && !this.view?.busy && this.win.isVisible() && !this.win.isFocused()) this.win.hide();
+  }
+
+  private anchorAtPointer(): void {
     const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-    const wa = d.workArea;
-    const x = Math.round(wa.x + (wa.width - BAR_WIDTH) / 2);
-    const y = Math.round(wa.y + wa.height * 0.18);
-    this.win.setBounds({ x, y, width: BAR_WIDTH, height: this.win.getBounds().height });
+    this.anchor = anchorIn(d.id, d.workArea);
+  }
+
+  private place(): void {
+    if (!this.anchor) this.anchorAtPointer();
+    const a = this.anchor!;
+    const d = screen.getAllDisplays().find((x) => x.id === a.display) ?? screen.getPrimaryDisplay();
+    const r = barBounds(a, this.layout, d.workArea);
+    const b = this.win.getBounds();
+    if (b.x !== r.x || b.y !== r.y || b.width !== r.width || b.height !== r.height) this.win.setBounds(r);
   }
 }
 
