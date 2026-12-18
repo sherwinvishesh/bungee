@@ -67,8 +67,10 @@ let pullListener: ((model: string, fraction: number, status: string) => void) | 
 let modelStatus: ModelStatus | null = null;
 let view: BarView;
 let pendingFrom: From | null = null;
-/** The words of the task now running or last run, for the offer to try again. */
-let lastRequest = '';
+/** The words of the task now running or last run, and who asked, for the offer to try again. */
+let lastRequest: { text: string; from: From } | null = null;
+/** What the offer in the bar would run again. Kept here, not in the view, so the source can't be changed from the bar. */
+let offered: { text: string; from: From } | null = null;
 const approvals = new Map<string, ApprovalWindow>();
 let playground: ChildProcess | null = null;
 let shortcutAt = 0;
@@ -548,7 +550,9 @@ function onEvent(e: EngineEvent): void {
     case 'task-end': {
       const w = END_WORDS[e.result.status];
       // Drive is offered, never switched to: the person chooses it with a click.
-      const offer = e.result.offer === 'drive' && lastRequest ? { label: 'Switch to Drive and try again', request: lastRequest } : null;
+      // Run again as asked the first time: words from the command line or an agent stay theirs, never the person's.
+      offered = e.result.offer === 'drive' && lastRequest ? lastRequest : null;
+      const offer = offered ? { label: offered.from === 'bar' ? 'Switch to Drive and try again' : `Switch to Drive and try again (asked from ${offered.from === 'command line' ? 'the command line' : 'a connected agent'})`, request: offered.text } : null;
       setView({ busy: false, status: w.status, tone: w.tone, message: e.result.summary, offer });
       keepDisplayAwake(false);
       pendingFrom = null;
@@ -597,7 +601,8 @@ async function submit(text: string, from: From, o: { preview?: boolean; app?: st
   const s = settings.get();
   if (!view.busy) {
     pendingFrom = from;
-    lastRequest = text;
+    lastRequest = { text, from };
+    offered = null;
     if (view.offer) setView({ offer: null });
   }
   const options: SubmitOptions = {
@@ -734,12 +739,13 @@ function registerIpc(): void {
     submit(t, 'bar').catch((err: unknown) => setView({ message: (err as Error).message, tone: 'bad', busy: false }));
   });
   ipcMain.on(BAR.acceptOffer, (e) => {
-    const o = view.offer;
-    if (!fromBar(e) || !o || view.busy) return;
+    const o = offered;
+    if (!fromBar(e) || !o || !view.offer || view.busy) return;
+    offered = null;
     // The mode changes where the person can see it, in the bar's mode menu, and stays until they change it back.
     settings.update({ mode: 'drive' });
     setView({ mode: 'drive', offer: null });
-    submit(o.request, 'bar').catch((err: unknown) => setView({ message: (err as Error).message, tone: 'bad', busy: false }));
+    submit(o.text, o.from).catch((err: unknown) => setView({ message: (err as Error).message, tone: 'bad', busy: false }));
   });
   ipcMain.on(BAR.stop, (e) => {
     if (fromBar(e)) void stopAll();
