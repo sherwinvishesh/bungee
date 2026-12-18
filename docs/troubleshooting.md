@@ -1,0 +1,67 @@
+# Troubleshooting
+
+Start with `bungee doctor`. It checks the common causes below and prints a fix for each problem it finds. Add `--json` for a machine-readable answer.
+
+## Bungee does not open, or opens after a long wait
+
+- **"Bungee cannot be opened" / "cannot verify the developer".** The app is signed ad hoc. Control-click it in Finder and choose Open, or click Open Anyway in System Settings › Privacy & Security. See `docs/setup/macos.md`.
+- **Nothing for about 30 seconds on the first launch.** macOS checks a new app bundle before starting it. This was measured at 33.7–34.0 s after each new package on the build Mac; later launches took under half a second.
+- **"Bungee can’t use its data folder".** Another program made the folder, or made it readable by others. The dialog names the folder. Bungee needs it to be yours with mode `0700`: `chmod 700 "<folder>"`.
+
+## The shortcut does nothing
+
+- Another app may already use the same keys. macOS does not tell an app when another one holds a shortcut, so Bungee cannot detect this. Pick another shortcut in Settings › Behaviour.
+- The tray menu and `bungee show` always open the bar.
+
+## Bungee says it cannot see or act
+
+- **"Accessibility is off."** Run `bungee permissions open accessibility` and turn on Bungee in the pane. A rebuilt or reinstalled app with a different signature needs the switch again: turn it off and on.
+- **It works from names only and misses things drawn in a picture.** Screen Recording is off, or Settings › What leaves › Screenshots is set to Never. Small local models also cannot click from a picture alone; a larger or cloud model can.
+- **"The screen is locked."** Bungee refuses every action while the screen is locked, so typed keys can never reach the lock screen. Unlock it and ask again.
+- **A shortcut "needs Drive mode".** An app in the background often ignores key presses, and its document commands (Undo, Select All) are greyed out until it is in front. Switch to Drive mode for that task, or bring the app forward.
+
+## The model
+
+- **"No model yet."** Choose one in Settings › Model or onboarding.
+- **Local model not found.** Bungee looks for Ollama on 127.0.0.1:11434 and LM Studio on 127.0.0.1:1234. Start the server, then run `bungee models list`. Pull a small vision model with `ollama pull qwen3-vl:2b-instruct`.
+- **A small local model fills in one field per turn, or asks for help.** That is the limit of a 2-billion-parameter model. A larger local model (4B or 8B) or a cloud model does better; see `docs/bench/RESULTS.md`.
+- **"The key was refused."** The provider rejected it. Bungee does not retry with a rejected key. Paste a new one in Settings › Model or with `bungee key <provider>`.
+- **"Stopped because this task reached its cost limit".** The task hit the spending limit per task in Settings › Behaviour. Raise it or split the task.
+- `bungee model test` checks that the current model can see, follows the action format, and how fast it answers.
+
+## Approvals
+
+- **The approval button does not respond at once.** It arms a moment after it appears, so a click meant for something else cannot approve. Clicks from before it appeared are dropped.
+- **An approved action was cancelled.** Bungee looks again after your yes. If the target, the fields in the window or the dialog text changed while you decided, it cancels rather than act on something you did not see.
+- **The terminal or another agent cannot approve.** This is on purpose. Only your click in Bungee's approval window counts.
+
+## Snap back
+
+- **"This can't be undone".** Sending, paying, publishing and deleting for good cannot be reversed. Bungee says so before it happens.
+- **"You changed this after Bungee did".** Snap back leaves your own later changes alone and says which steps it skipped.
+- **A window Bungee opened was left open.** Snap back closes only windows with nothing typed into them. Close it yourself after saving what you need.
+- **A file was not put back.** It changed after Bungee touched it, or its copy in the vault was trimmed (7 days or 2 GB by default, adjustable in Settings › Files).
+
+## Push-to-talk
+
+- **Nothing happens when holding the talk key.** The speech model is not downloaded (Settings › Voice), or macOS has not allowed the microphone for Bungee (System Settings › Privacy & Security › Microphone).
+- **The download stopped.** It resumes where it left off; each file is checked against its checksum.
+
+## The command line
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Done |
+| 1 | Could not finish |
+| 2 | Wrong usage |
+| 3 | Bungee is not running |
+| 4 | Stopped or refused |
+| 5 | Needs you: a question, a limit, or a result it could not confirm |
+
+- **"Bungee is not running" while it is.** The CLI talks to the app through a socket in the data folder. `bungee --dev` talks to Bungee Dev instead. `BUNGEE_HOME` must be the same for both, if set.
+- **`npx bungee-irci` says there is no release.** No public release exists yet. Use `--release <folder or https address>` with a release you built, or `--from-source`.
+- **"does not match its checksum … Refused".** The download was changed or damaged on the way. Nothing was installed. Try again, or check the release.
+
+## Reporting a problem
+
+Include the output of `bungee doctor --json` (it holds no keys and no screen content), your macOS version and what you asked Bungee to do. For security problems, see `SECURITY.md`.
