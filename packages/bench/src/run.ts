@@ -99,6 +99,8 @@ export async function runTask(m: ModelUnderTest, task: BenchTask, run: number, o
     stage = await task.setup();
     const st = stage;
     model = m.make(task, run);
+    // BUNGEE_BENCH_TRACE=2 also prints what the model is shown each turn.
+    if (process.env.BUNGEE_BENCH_TRACE === '2') model = showsRequests(model);
     const approver: Approver = {
       async request(r) {
         const answer = task.answer(r, st);
@@ -117,7 +119,7 @@ export async function runTask(m: ModelUnderTest, task: BenchTask, run: number, o
       onEvent: (e) => {
         if (e.type === 'acting' && first === null) first = now() - started;
         // BUNGEE_BENCH_TRACE=1 prints each step, for finding out why a run failed.
-        if (process.env.BUNGEE_BENCH_TRACE === '1' && (e.type === 'step' || e.type === 'note')) process.stderr.write(`  · ${e.type === 'step' ? `${e.status} ${e.described}${e.target ? ` [${e.target.name}]` : ''}${e.reason ? `: ${e.reason}` : ''}` : e.text}\n`);
+        if (process.env.BUNGEE_BENCH_TRACE === '1' && (e.type === 'step' || e.type === 'note' || e.type === 'thought')) process.stderr.write(`  ${e.type === 'thought' ? '→' : '·'} ${e.type === 'step' ? `${e.status} ${e.described}${e.target ? ` [${e.target.name}]` : ''}${e.reason ? `: ${e.reason}` : ''}` : e.text}\n`);
       },
     });
     const opts: Partial<TaskOptions> = { source: 'person', maxMs: o.timeLimitMs, ...(st.folder ? { fileFolders: [st.folder] } : {}), ...o.taskOptions };
@@ -151,6 +153,26 @@ export async function runTask(m: ModelUnderTest, task: BenchTask, run: number, o
     await model?.close?.().catch(() => undefined);
     await stage?.cleanup?.().catch(() => undefined);
   }
+}
+
+/** The same model, printing the newest message of each request it is sent. */
+function showsRequests<T extends ModelProvider>(model: T): T {
+  const stream = model.stream.bind(model);
+  return Object.assign(Object.create(Object.getPrototypeOf(model) as object) as T, model, {
+    stream: (req: Parameters<T['stream']>[0], signal: AbortSignal) => {
+      const last = req.messages.at(-1);
+      const text = last?.content.map((p) => (p.type === 'text' ? p.text : '[image]')).join('\n') ?? '';
+      process.stderr.write(`\n----- turn request -----\n${text}\n`);
+      return (async function* () {
+        let reply = '';
+        for await (const ev of stream(req, signal)) {
+          if (ev.type === 'text') reply += ev.delta;
+          yield ev;
+        }
+        process.stderr.write(`----- reply -----\n${reply}\n`);
+      })();
+    },
+  });
 }
 
 /** A check that cannot read the scene (say the app was quit) is a failed run, not a crash. */

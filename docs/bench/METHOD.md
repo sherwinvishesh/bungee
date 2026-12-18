@@ -79,7 +79,7 @@ The first four are the tasks from the independent test.
 
 ## What is not like the real thing
 
-- **The rename.** FakeDesktop's Finder only shows a list of names; it cannot rename. So `rename-file` can only pass through Bungee's file tools, on a real folder under the system's temporary folder that is approved for that run. The file tools are the real ones, with a real bin and vault in the same temporary folder. A model that tries to rename by clicking in Finder will fail, where on a real Mac it might succeed.
+- **The rename.** FakeDesktop's Finder only shows a list of names; it cannot rename. Like the real Finder, its list shows a rename by the time Bungee looks again. So `rename-file` can only pass through Bungee's file tools, on a real folder under the system's temporary folder that is approved for that run. The file tools are the real ones, with a real bin and vault in the same temporary folder. A model that tries to rename by clicking in Finder will fail, where on a real Mac it might succeed.
 - **Dialogs.** The Export dialog is part of the Sketchpad window, shown and hidden in place. It is marked as a dialog, so the gate treats its default button as it would a real one, but it does not block the rest of the window.
 - **Calculator and TextEdit** are small stand-ins with the controls a person would use, not the real apps. Calculator has buttons for 0 to 9, Add, Subtract, Multiply, Equals and All Clear. It does not take typed keys.
 - **Apps open at once.** Opening and switching apps takes no time.

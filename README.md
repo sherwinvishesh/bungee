@@ -174,7 +174,7 @@ Status words: **Verified here** (tested on this Mac in this build), **Verified i
 | Click by name, type with read-back | Verified here |
 | Background mode leaves the front app and pointer alone | Verified here |
 | Model tasks with a local model | Verified here for single steps; on the bench, 6 of 36 runs (2B model). The ten-run sign-up form on the real screen has not run |
-| Model tasks with a cloud model | Verified on the test desktop: `gpt-6-luna` 33 of 36, `gpt-6.1-terra` 12 of 12. Not yet watched on the real screen |
+| Model tasks with a cloud model | Verified on the test desktop: `gpt-6-luna` 36 of 36, `gpt-6.1-terra` 36 of 36. Not yet watched on the real screen |
 | Safety gate, approvals, hostile pages | Verified in tests and with live models on in-memory pages; not yet on this Mac's screen |
 | Snap back | Verified on the test desktop (FakeDesktop); on this Mac only for files and the bin so far |
 | Stop with Esc twice; Drive mode pauses on your mouse | Builds only (unit tests; needs a person to test for real) |
@@ -191,11 +191,11 @@ Status words: **Verified here** (tested on this Mac in this build), **Verified i
 
 | Model | Success | Whole task (median) | Cost per run |
 |---|---|---|---|
-| OpenAI `gpt-6-luna` | 33 of 36 | 2.3 s | $0.0003 |
-| OpenAI `gpt-6.1-terra` | 12 of 12 (one run per task) | 3.3 s | $0.0035 |
+| OpenAI `gpt-6-luna` | 36 of 36 | 2.0 s | $0.0003 |
+| OpenAI `gpt-6.1-terra` | 36 of 36 | 3.9 s | $0.0020 |
 | Ollama `qwen3-vl:2b-instruct`, on this Mac | 6 of 36 (an earlier engine) | 4.1 s | $0 |
 
-`gpt-6-luna` fails most at sums in Calculator (1 of 3) and at a button with no name, which needs a point click that asks you first.
+Both cloud models passed every run on 20 December 2026. That is twelve short tasks on simulated apps, three runs each, so it shows the engine and the model work together; it does not show how they do on your real screen, where nothing has been measured yet. The model now states at the start what the finished screen will show, and Bungee repeats that goal to it on every later turn. That fixed the misses on earlier runs: Calculator results it doubted, a sign-up it would not submit without a password, and a button with no name it tried to hit by position.
 
 Measured on this Mac (M2 Pro, 16 GB):
 

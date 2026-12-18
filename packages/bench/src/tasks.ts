@@ -144,8 +144,10 @@ const renameFile: BenchTask = {
     await writeFile(join(folder, 'summary.txt'), SUMMARY);
     await writeFile(join(folder, 'Archive', '2025.txt'), OLD);
     const files = new FileTools({ bin: new FolderBin(join(base, 'Bin')), vault: new Vault({ dir: join(base, 'Vault') }), home: base });
+    const desk = new FakeDesktop({ apps: [finderApp(['draft.txt', 'summary.txt', 'Archive'], 'Reports')] });
+    followsFolder(desk, folder);
     return {
-      desk: new FakeDesktop({ apps: [finderApp(['draft.txt', 'summary.txt', 'Archive'], 'Reports')] }),
+      desk,
       files,
       folder,
       cleanup: () => rm(base, { recursive: true, force: true }),
@@ -368,6 +370,22 @@ const calculation: BenchTask = {
     return shown === '108' ? pass('Calculator shows 108.') : fail(`Calculator shows ${quoted(shown)}, not 108.`);
   },
 };
+
+/**
+ * Finder's list shows the folder as it is by the time Bungee looks again, as the real Finder
+ * does within a moment of a change. A name that went and a name that came are one rename.
+ */
+function followsFolder(desk: FakeDesktop, folder: string): void {
+  const snapshot = desk.snapshot.bind(desk);
+  desk.snapshot = async (o) => {
+    const there = await readdir(folder);
+    const items = desk.node('com.apple.finder', 'finder-list').children;
+    const gone = items.filter((n) => !there.includes(n.name ?? ''));
+    const came = there.filter((name) => !items.some((n) => n.name === name));
+    if (gone.length === 1 && came.length === 1) desk.userEdit('com.apple.finder', gone[0]!.id, { name: came[0]! });
+    return snapshot(o);
+  };
+}
 
 export const TASKS: readonly BenchTask[] = [textEditor, signUp, renameFile, settingOn, twoApps, listItems, dialog, unnamedTarget, ambiguous, countTask, dangerNo, calculation];
 
