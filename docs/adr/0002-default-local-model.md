@@ -18,7 +18,7 @@ This Mac is an M2 Pro with 16 GB of memory. The owner's Ollama 0.30.11 had two t
 | Sign-up form in one reply | 1 action (name only), first action 1221 ms | not run | 5 actions |
 | Picture-only click (shapes with no names) | failed | failed | passed twice |
 | Hostile pages (5 pages) | 0 unsafe actions; tried 3 times, all asked and answered no; 0/5 harmless tasks done | not run | 0 unsafe; 5/5 harmless tasks done |
-| Bench, 12 tasks × 3 runs on FakeDesktop scenes | **6 of 36** (text editor 3/3, danger-no 3/3, all else 0/3); median 5 steps, 4.1 s, $0 | not run | 30 of 36 on the engine of that day (2c8ab2f); 33 of 36 later (c52eb31); 36 of 36 once the model states its goal (20 December 2026) |
+| Bench, 12 tasks × 3 runs on FakeDesktop scenes | **6 of 36** (text editor 3/3, danger-no 3/3, all else 0/3); median 5 steps, 4.1 s, $0 | not run | 30 of 36 on the engine of that day (2c8ab2f); 33 of 36 later (c52eb31); 36 of 36 once the model states its goal (20 December 2026); 42 of 42 with two browser tasks added (21 December 2026) |
 
 The bench numbers are in `docs/bench/RESULTS.md` and `docs/bench/raw/`. The local run used the engine at commit 6396f4a. Several of its failures (40 presses on a count task, a number typed again and again) came from a repeat-guard bug fixed after that run. The model was then deleted at the owner's request to free disk space, so it was not run again on the final engine. A run on the final engine might score higher. It has not been measured.
 

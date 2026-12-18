@@ -35,10 +35,15 @@ The first version. What works, and how well it was checked, is in `STATUS.md`; t
 
 ### Checks
 
-- `npm run bench` and `bungee bench`: twelve tasks on the test desktop, with results in `docs/bench/RESULTS.md` and the places where Bungee fails.
+- `npm run bench` and `bungee bench`: fourteen tasks on the test desktop, two of them in a stand-in Chrome, with results in `docs/bench/RESULTS.md` and the places where Bungee fails. Requests take the bar's route, so a short command runs without the model only when its target is on screen.
 - `npm run clean-room`: compares Bungee's code, names, comments, wording and file hashes with the reference projects studied during design.
 - `npm run test:screen`: every test that drives the real screen, after one hands-off notice, with a summary at the end. It includes a snap-back test with a whole model task when a cloud key is set.
 - The engine checks a sum the request asks for is on the screen before it says done, and says which buttons it pressed when the result is wrong.
+- The model states the task's goal on its first turn, and Bungee shows it that goal on every turn after.
+- When the model fills a field and presses Enter in one reply, the key goes to that field and the safety check judges that field, not whatever had focus before. Filling a field also gives it keyboard focus, as a click would.
+- Enter in a browser's own address or find bar runs without asking. Enter in a one-line field on a web page or in another app still asks in Smart.
+- Opening an app matches the words of its name against installed and running apps ("chrome" finds Google Chrome), with no list of nicknames. A request that is not an app name ("open new chrome tab") goes to the model.
+- The bar and its overlay no longer get a system shadow or rounded frame around their transparent windows, and the idle top line is gone, so the panel has one border.
 
 ### Not in this version
 

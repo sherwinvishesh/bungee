@@ -115,7 +115,7 @@ Bungee never falls back to another provider. `bungee model test` checks the chos
 
 ### Local models, honestly
 
-- A **2B vision model** (`qwen3-vl:2b-instruct`, about 2 GB) runs on a 16 GB Mac and does simple tasks from the list of controls. It gives one action per reply, so it is slow on long forms, and it cannot click things it can only see in a picture. On the bench it finished **6 of 36** runs (typing into an editor, and saying no to Delete), against 33 of 36 for OpenAI's `gpt-6-luna`. It did not fill in the sign-up form. Numbers: [docs/bench/RESULTS.md](docs/bench/RESULTS.md), [ADR 0002](docs/adr/0002-default-local-model.md).
+- A **2B vision model** (`qwen3-vl:2b-instruct`, about 2 GB) runs on a 16 GB Mac and does simple tasks from the list of controls. It gives one action per reply, so it is slow on long forms, and it cannot click things it can only see in a picture. On the bench it finished **6 of 36** runs (typing into an editor, and saying no to Delete), against 42 of 42 for OpenAI's `gpt-6-luna` on today's engine (33 of 36 on the engine the 2B model ran on). It did not fill in the sign-up form. Numbers: [docs/bench/RESULTS.md](docs/bench/RESULTS.md), [ADR 0002](docs/adr/0002-default-local-model.md).
 - With more memory, try `qwen3-vl:4b-instruct` or `qwen3-vl:8b-instruct`. These were not tested here.
 - Instant commands need no model at all.
 - With a local model, a test-mode network guard checked a live task: every connection went to 127.0.0.1.
@@ -174,7 +174,7 @@ Status words: **Verified here** (tested on this Mac in this build), **Verified i
 | Click by name, type with read-back | Verified here |
 | Background mode leaves the front app and pointer alone | Verified here |
 | Model tasks with a local model | Verified here for single steps; on the bench, 6 of 36 runs (2B model). The ten-run sign-up form on the real screen has not run |
-| Model tasks with a cloud model | Verified on the test desktop: `gpt-6-luna` 36 of 36, `gpt-6.1-terra` 36 of 36. Not yet watched on the real screen |
+| Model tasks with a cloud model | Verified on the test desktop: `gpt-6-luna` 42 of 42, `gpt-6.1-terra` 42 of 42. Not yet watched on the real screen |
 | Safety gate, approvals, hostile pages | Verified in tests and with live models on in-memory pages; not yet on this Mac's screen |
 | Snap back | Verified on the test desktop (FakeDesktop); on this Mac only for files and the bin so far |
 | Stop with Esc twice; Drive mode pauses on your mouse | Builds only (unit tests; needs a person to test for real) |
@@ -187,15 +187,15 @@ Status words: **Verified here** (tested on this Mac in this build), **Verified i
 
 ## Benchmark
 
-`npm run bench` (or `bungee bench` in a source checkout) runs twelve tasks several times per model on Bungee's test desktop and writes [docs/bench/RESULTS.md](docs/bench/RESULTS.md), with success rate, steps, time to first action, total time, tokens and cost. That file has a section called [**Where Bungee fails**](docs/bench/RESULTS.md#where-bungee-fails); read it. The test desktop is not the real screen: [METHOD.md](docs/bench/METHOD.md) says what that does and does not tell you.
+`npm run bench` (or `bungee bench` in a source checkout) runs fourteen tasks several times per model on Bungee's test desktop and writes [docs/bench/RESULTS.md](docs/bench/RESULTS.md), with success rate, steps, time to first action, total time, tokens and cost. That file has a section called [**Where Bungee fails**](docs/bench/RESULTS.md#where-bungee-fails); read it. The test desktop is not the real screen: [METHOD.md](docs/bench/METHOD.md) says what that does and does not tell you.
 
 | Model | Success | Whole task (median) | Cost per run |
 |---|---|---|---|
-| OpenAI `gpt-6-luna` | 36 of 36 | 2.0 s | $0.0003 |
-| OpenAI `gpt-6.1-terra` | 36 of 36 | 3.9 s | $0.0020 |
-| Ollama `qwen3-vl:2b-instruct`, on this Mac | 6 of 36 (an earlier engine) | 4.1 s | $0 |
+| OpenAI `gpt-6-luna` | 42 of 42 | 2.6 s | $0.0003 |
+| OpenAI `gpt-6.1-terra` | 42 of 42 | 4.6 s | $0.0018 |
+| Ollama `qwen3-vl:2b-instruct`, on this Mac | 6 of 36 (an earlier engine, twelve tasks) | 4.1 s | $0 |
 
-Both cloud models passed every run on 20 December 2026. That is twelve short tasks on simulated apps, three runs each, so it shows the engine and the model work together; it does not show how they do on your real screen, where nothing has been measured yet. The model now states at the start what the finished screen will show, and Bungee repeats that goal to it on every later turn. That fixed the misses on earlier runs: Calculator results it doubted, a sign-up it would not submit without a password, and a button with no name it tried to hit by position.
+Both cloud models passed every run on 21 December 2026. That is fourteen short tasks on simulated apps, three runs each, two of them in a stand-in Chrome ("go to youtube", and opening Chrome to search YouTube), so it shows the engine and the model work together; it does not show how they do on your real screen, where nothing has been measured yet. The model now states at the start what the finished screen will show, and Bungee repeats that goal to it on every later turn. That fixed the misses on earlier runs: Calculator results it doubted, a sign-up it would not submit without a password, and a button with no name it tried to hit by position.
 
 Measured on this Mac (M2 Pro, 16 GB):
 
