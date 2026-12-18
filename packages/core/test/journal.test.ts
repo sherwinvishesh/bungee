@@ -52,6 +52,18 @@ describe('journal', () => {
     expect(j.lastTask()!.status).toBe('stopped');
   });
 
+  it('numbers each task from 1 and forgets the count once a task ends', () => {
+    const j = new Journal(new MemoryJournalStore());
+    const counts = (j as unknown as { nextStep: Map<string, number> }).nextStep;
+    for (const t of ['a', 'b', 'c']) {
+      j.startTask(t, { request: 'r', provider: 'p', level: 'smart', mode: 'background' });
+      expect([j.intent(t, intent), j.intent(t, intent)]).toEqual([1, 2]);
+      j.endTask(t, 'done', 'done');
+    }
+    expect(counts.size).toBe(0);
+    expect(j.tasks().map((t) => t.steps.map((s) => s.step))).toEqual([[1, 2], [1, 2], [1, 2]]);
+  });
+
   it('keeps only what snap back needs from the state before a step', () => {
     const j = new Journal(new MemoryJournalStore());
     j.startTask('t', { request: 'r', provider: 'p', level: 'smart', mode: 'background' });

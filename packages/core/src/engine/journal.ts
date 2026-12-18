@@ -276,6 +276,8 @@ export class Journal {
 
   endTask(task: string, status: string, summary: string): void {
     this.store.append({ v: JOURNAL_VERSION, type: 'task-end', task, at: this.now(), status, summary });
+    // An ended task takes no more steps, so its counter goes; kept, one per task would pile up for as long as the app runs.
+    this.nextStep.delete(task);
   }
 
   tasks(): TaskView[] {
