@@ -5,7 +5,8 @@
 //   2. its bungee --version and bungee doctor work,
 //   3. bungee install fetches the real Mac build from a release server on this
 //      computer, checks it and installs it into a throwaway folder,
-//   4. the same build with one byte changed is refused and nothing is installed.
+//   4. the same build with one byte changed is refused and nothing is installed,
+//   5. a launcher packed with a release address installs from it with no options.
 //
 //   node scripts/check-release.mjs
 //
@@ -61,6 +62,7 @@ try {
 
   // 2. Its commands work. HOME-like folders point into the throwaway folder.
   const env = { ...process.env, BUNGEE_HOME: join(tmp, 'home'), BUNGEE_INSTALL_DIR: join(tmp, 'Applications') };
+  delete env.BUNGEE_RELEASE_URL;
   mkdirSync(env.BUNGEE_HOME, { mode: 0o700 });
   const v = spawnSync(bin, ['--version'], { encoding: 'utf8', env });
   ok('bungee --version', v.status === 0 && v.stdout.trim() === version, v.stdout.trim());
@@ -97,10 +99,10 @@ try {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   // Asynchronous, so this script's own server can answer while the command downloads.
-  const run = (args) =>
+  const run = (args, exe = bin) =>
     new Promise((done) => {
       const out = [];
-      const child = spawn(bin, args, { env });
+      const child = spawn(exe, args, { env });
       child.stdout.on('data', (c) => out.push(c));
       child.stderr.on('data', (c) => out.push(c));
       child.on('close', (code) => done({ code, out: Buffer.concat(out).toString('utf8') }));
@@ -119,6 +121,16 @@ try {
   const left = readdirSync(env.BUNGEE_INSTALL_DIR).filter((n) => n !== 'Bungee.app');
   ok('no download or staging folder is left behind', left.length === 0, left.join(', '));
 
+  rmSync(env.BUNGEE_INSTALL_DIR, { recursive: true, force: true });
+
+  // 5. The same launcher packed for a release knows where to download from.
+  const baked = join(tmp, 'baked');
+  execFileSync(process.execPath, [join(root, 'scripts', 'pack-npm.mjs'), '--release', `${base}/good/`, '--dest', baked], { stdio: 'ignore' });
+  const prefix2 = join(tmp, 'prefix2');
+  mkdirSync(prefix2);
+  const inst2 = spawnSync('npm', ['install', '--prefix', prefix2, '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', join(baked, `bungee-irci-${version}.tgz`)], { encoding: 'utf8', env: { ...process.env, npm_config_cache: join(tmp, 'npm-cache') } });
+  const plain = inst2.status === 0 ? await run(['install', '--yes', '--json'], join(prefix2, 'node_modules', '.bin', 'bungee')) : { code: -1, out: inst2.stderr };
+  ok('a launcher packed with --release installs from that release with no options', plain.code === 0 && existsSync(app), plain.out.trim().split('\n').slice(-1)[0]);
   rmSync(env.BUNGEE_INSTALL_DIR, { recursive: true, force: true });
   const tampered = await run(['install', '--release', `${base}/bad`, '--yes', '--json']);
   let msg = '';

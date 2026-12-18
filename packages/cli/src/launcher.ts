@@ -14,8 +14,10 @@ import { fileURLToPath } from 'node:url';
 /** The list of files in a release, next to them at the release location. */
 export const MANIFEST = 'bungee-release.json';
 export const APP_ID = 'app.bungee.desktop';
-/** There is no public release yet. When there is, its address goes here. */
-export const DEFAULT_RELEASE: string | null = null;
+/** Filled in by `scripts/pack-npm.mjs --release <address>` when the npm package is packed for a release. */
+declare const BUNGEE_DEFAULT_RELEASE: string | undefined;
+/** Where `bungee install` downloads from without --release: the release the npm package was packed for. None in a source build. */
+export const DEFAULT_RELEASE: string | null = typeof BUNGEE_DEFAULT_RELEASE === 'string' && BUNGEE_DEFAULT_RELEASE ? BUNGEE_DEFAULT_RELEASE : null;
 
 export type Os = 'darwin' | 'linux' | 'win32';
 export type CpuArch = 'arm64' | 'x64';
