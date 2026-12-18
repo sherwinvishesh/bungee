@@ -56,21 +56,28 @@ export class Desk {
     private readonly startedHere: boolean,
   ) {}
 
-  /** Connects to Bungee Dev with its network guard on, starting it if it is not running. */
-  static async open(): Promise<Desk> {
+  /**
+   * Connects to Bungee Dev, starting it if it is not running. Its network guard is on,
+   * so nothing leaves this computer, unless a test runs a cloud model (`cloud: true`).
+   */
+  static async open(o: { cloud?: boolean } = {}): Promise<Desk> {
     let started = false;
     let client = await Desk.connect().catch(() => null);
     if (!client) {
       if (!existsSync(APP)) throw new Error('Build the dev app first: npm run setup, then npm run dev.');
-      spawnSync('open', ['--env', 'BUNGEE_TEST_NETWORK_GUARD=1', '--env', 'BUNGEE_SKIP_ONBOARDING=1', APP]);
+      spawnSync('open', [...(o.cloud ? [] : ['--env', 'BUNGEE_TEST_NETWORK_GUARD=1']), '--env', 'BUNGEE_SKIP_ONBOARDING=1', APP]);
       started = true;
       client = await waitFor('Bungee Dev to start', () => Desk.connect().catch(() => null), 15_000);
     }
     const desk = new Desk(client, started);
     const s = await desk.status();
-    if (!s.networkGuard) {
+    if (!o.cloud && !s.networkGuard) {
       client.close();
       throw new Error('Bungee Dev is running without its test network guard. Quit it and run the tests again; they start it with the guard on.');
+    }
+    if (o.cloud && s.networkGuard) {
+      client.close();
+      throw new Error('Bungee Dev is running with its test network guard, which refuses a cloud model. Quit it and run this test again.');
     }
     return desk;
   }

@@ -12,7 +12,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { activate, Desk, ENABLED, frontApp, type LogEvent, type RunResult, waitFor } from './harness';
 
 const PLAYGROUND = 'app.bungee.playground';
-const LOCAL = { kind: 'ollama', model: 'qwen3-vl:2b-instruct' };
+// BUNGEE_FORM_MODEL=openai:gpt-6-luna runs the same check with a cloud model (acceptance 10).
+// The key comes from OPENAI_API_KEY (or ANTHROPIC_API_KEY, GEMINI_API_KEY) and is given to
+// Bungee Dev for this session only, so it is held in memory and never stored.
+const PICKED = process.env.BUNGEE_FORM_MODEL?.match(/^([a-z-]+):(.+)$/);
+const LOCAL = PICKED ? { kind: PICKED[1]!, model: PICKED[2]! } : { kind: 'ollama', model: 'qwen3-vl:2b-instruct' };
+const CLOUD = LOCAL.kind !== 'ollama' && LOCAL.kind !== 'openai-compatible';
+const KEY_VAR: Record<string, string> = { openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY', gemini: 'GEMINI_API_KEY' };
 const RUNS = Number(process.env.BUNGEE_FORM_RUNS ?? 10);
 const PEOPLE = [
   { name: 'Ada Lovelace', email: 'ada@example.com', country: 'Norway' },
@@ -56,10 +62,13 @@ describe.skipIf(!ENABLED)('the local model and the sign-up form', () => {
 
   beforeAll(async () => {
     frontBefore = frontApp();
-    desk = await Desk.open();
+    desk = await Desk.open({ cloud: CLOUD });
     modeBefore = await desk.mode();
     await desk.mode('background');
     choiceBefore = (await desk.client.call<{ choice: Record<string, unknown> }>('model')).choice;
+    const key = CLOUD ? process.env[KEY_VAR[LOCAL.kind] ?? ''] : undefined;
+    if (CLOUD && !key) throw new Error(`Set ${KEY_VAR[LOCAL.kind] ?? 'the key'} to run the form with ${LOCAL.kind}.`);
+    if (key) await desk.client.call('key', { kind: LOCAL.kind, key, session: true });
     await desk.client.call('model', LOCAL);
   }, 60_000);
 
@@ -71,7 +80,7 @@ describe.skipIf(!ENABLED)('the local model and the sign-up form', () => {
     if (modeBefore === 'preview' || modeBefore === 'background' || modeBefore === 'drive') await desk.mode(modeBefore).catch(() => undefined);
     const dir = join(__dirname, '..', '..', '..', '..', 'test-results');
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'e2e-form.json'), JSON.stringify({ when: new Date().toISOString(), model: LOCAL.model, runs: rows.length, right: rows.filter((r) => r.right).length, rows }, null, 2));
+    writeFileSync(join(dir, CLOUD ? `e2e-form-${LOCAL.kind}.json` : 'e2e-form.json'), JSON.stringify({ when: new Date().toISOString(), model: `${LOCAL.kind}:${LOCAL.model}`, runs: rows.length, right: rows.filter((r) => r.right).length, rows }, null, 2));
     await desk.close();
     activate(frontBefore);
   }, 60_000);

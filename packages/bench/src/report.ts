@@ -201,8 +201,13 @@ export function resultsMarkdown(entries: readonly { file: RawFile; name: string 
       ),
       '',
     );
-    const settings = [...new Set(files.map((f) => `${f.settings.runs} runs of each task, at most ${Math.round(f.settings.timeLimitMs / 1000)} s each, ${f.settings.mode} mode, the ${f.settings.level.charAt(0).toUpperCase()}${f.settings.level.slice(1)} approval level, the engine told it is on ${f.settings.os === 'mac' ? 'a Mac' : f.settings.os}`))];
-    out.push(`Settings: ${settings.join('; ')}.`, '');
+    const describe = (f: RawFile) =>
+      `${f.settings.runs} run${f.settings.runs === 1 ? '' : 's'} of each task, at most ${Math.round(f.settings.timeLimitMs / 1000)} s each, ${f.settings.mode} mode, the ${f.settings.level.charAt(0).toUpperCase()}${f.settings.level.slice(1)} approval level, the engine told it is on ${f.settings.os === 'mac' ? 'a Mac' : f.settings.os}`;
+    const settings = new Map<string, string[]>();
+    for (const f of files) settings.set(describe(f), [...(settings.get(describe(f)) ?? []), `\`${f.model.spec}\``]);
+    // One line when every model ran the same way; otherwise say which model ran how.
+    const lines = [...settings].map(([how, models]) => (settings.size === 1 ? how : `${models.join(', ')}: ${how}`));
+    out.push(`Settings: ${lines.join('; ')}.`, '');
   } else out.push('Nothing to show yet.', '');
 
   out.push('## Summary', '');

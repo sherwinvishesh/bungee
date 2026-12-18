@@ -477,6 +477,19 @@ describe('the results files', () => {
     expect(md).toContain('not known');
   });
 
+  it('says which model ran how when their settings differ', () => {
+    const run = { task: 'list', run: 1, ok: true, why: 'ok', status: 'done' as const, summary: 'x', steps: 1, turns: 2, frames: 0, firstActionMs: 5, totalMs: 10, inputTokens: 100, outputTokens: 20, cachedInputTokens: 0, costUsd: 0, asked: [] };
+    const a = raw('ollama:a', [run]);
+    const b = raw('ollama:b', [run]);
+    const same = resultsMarkdown([{ file: a, name: 'a.json' }, { file: b, name: 'b.json' }], [], new Date('2026-12-20T00:00:00Z'));
+    expect(same).toMatch(/^Settings: \d+ runs? of each task/m);
+    b.settings = { ...b.settings, runs: 1 };
+    a.settings = { ...a.settings, runs: 3 };
+    const differ = resultsMarkdown([{ file: a, name: 'a.json' }, { file: b, name: 'b.json' }], [], new Date('2026-12-20T00:00:00Z'));
+    expect(differ).toContain('Settings: `ollama:a`: 3 runs of each task');
+    expect(differ).toContain('; `ollama:b`: 1 run of each task,');
+  });
+
   it('makes file names from model names', () => {
     expect(slugOf('ollama:qwen3-vl:2b-instruct')).toBe('ollama-qwen3-vl-2b-instruct');
     expect(slugOf('openai-compatible:Some/Model 7B')).toBe('openai-compatible-some-model-7b');
