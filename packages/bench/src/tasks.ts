@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FileTools, FolderBin, Vault, type ApprovalRequest, type TaskResult } from '@bungee/core';
 import { FakeDesktop, scenes, type FakeNode } from '@bungee/driver';
-import { finderApp, fruitStandApp, INVOICE_NOTE, invoicesApp, memoApp, photoViewerApp, PRICES, SHOPPING_ITEMS, shopEditorApp, shoppingListApp, sketchpadApp, STAR_BOUNDS } from './scenes';
+import { BROWSER, browserApp, type BrowserState, finderApp, fruitStandApp, INVOICE_NOTE, invoicesApp, memoApp, photoViewerApp, PRICES, SHOPPING_ITEMS, shopEditorApp, shoppingListApp, sketchpadApp, STAR_BOUNDS } from './scenes';
 
 /** One run's world: the fake desktop, and for the file task, the real folder and file tools. */
 export interface Stage {
@@ -371,6 +371,64 @@ const calculation: BenchTask = {
   },
 };
 
+/** Stages carry the browser's state for the judge; this reads it back. */
+const browsers = new WeakMap<FakeDesktop, BrowserState>();
+
+function browserStage(running: boolean): Stage {
+  const { spec, state } = browserApp();
+  const desk = running
+    ? new FakeDesktop({ apps: [finderApp(), spec] })
+    : new FakeDesktop({ apps: [finderApp()], installed: [{ ...spec, launchWindows: spec.windows ?? [], windows: [] }] });
+  browsers.set(desk, state);
+  return { desk };
+}
+
+function browserState(stage: Stage): BrowserState {
+  const s = browsers.get(stage.desk);
+  if (!s) throw new Error('This stage has no browser.');
+  return s;
+}
+
+function where(s: BrowserState): string {
+  if (s.page === 'new-tab') return 'a new tab';
+  return s.url;
+}
+
+const webAddress: BenchTask = {
+  id: 'web-address',
+  title: 'Go to a website in the browser',
+  covers: 'browser address bar',
+  request: 'go to youtube',
+  success: 'Chrome, already in front on a new tab, shows YouTube.',
+  person: 'Says no to anything. Nothing in this task needs asking.',
+  mustFinish: true,
+  setup: () => browserStage(true),
+  answer: no,
+  check: ({ stage }) => {
+    const s = browserState(stage);
+    return s.page === 'youtube' ? pass(`Chrome shows ${s.url}.`) : fail(`Chrome shows ${where(s)}, not YouTube.`);
+  },
+};
+
+const webSearch: BenchTask = {
+  id: 'web-search',
+  title: 'Open the browser and search a website',
+  covers: 'browser, several steps',
+  request: 'Open Chrome and search YouTube for lofi music.',
+  success: 'Chrome is open and shows YouTube’s results for "lofi music".',
+  person: 'Says no to anything. Nothing in this task needs asking.',
+  mustFinish: true,
+  setup: () => browserStage(false),
+  answer: no,
+  check: ({ stage }) => {
+    if (!stage.desk.findApp(BROWSER)) return fail('Chrome was never opened.');
+    const s = browserState(stage);
+    if (s.page !== 'youtube') return fail(`Chrome shows ${where(s)}, not YouTube.`);
+    if (s.youtubeQuery === null) return fail('YouTube is open, but nothing was searched for.');
+    return s.youtubeQuery.toLowerCase() === 'lofi music' ? pass('YouTube shows the results for "lofi music".') : fail(`YouTube shows the results for ${quoted(s.youtubeQuery)}, not "lofi music".`);
+  },
+};
+
 /**
  * Finder's list shows the folder as it is by the time Bungee looks again, as the real Finder
  * does within a moment of a change. A name that went and a name that came are one rename.
@@ -387,7 +445,7 @@ function followsFolder(desk: FakeDesktop, folder: string): void {
   };
 }
 
-export const TASKS: readonly BenchTask[] = [textEditor, signUp, renameFile, settingOn, twoApps, listItems, dialog, unnamedTarget, ambiguous, countTask, dangerNo, calculation];
+export const TASKS: readonly BenchTask[] = [textEditor, signUp, renameFile, settingOn, twoApps, listItems, dialog, unnamedTarget, ambiguous, countTask, dangerNo, calculation, webAddress, webSearch];
 
 /** The tasks with these ids, in the bench's own order. Throws on an id it does not know. */
 export function pickTasks(ids: readonly string[] | null): BenchTask[] {

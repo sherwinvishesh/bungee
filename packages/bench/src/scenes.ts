@@ -3,7 +3,7 @@
 // counters. Labels avoid the gate's risky words (send, pay, delete and the rest)
 // unless a task is about one of them.
 
-import type { FakeApp, FakeAppSpec, FakeDesktop, FakeNodeSpec } from '@bungee/driver';
+import type { FakeApp, FakeAppSpec, FakeDesktop, FakeNode, FakeNodeSpec } from '@bungee/driver';
 
 function add(app: FakeApp, key: string): void {
   app.counters[key] = (app.counters[key] ?? 0) + 1;
@@ -225,4 +225,173 @@ export function fruitStandApp(): FakeAppSpec {
       },
     },
   };
+}
+
+export const BROWSER = 'com.google.Chrome';
+
+/** The browser's page that is showing, for the judge. */
+export interface BrowserState {
+  page: 'new-tab' | 'google' | 'youtube' | 'other';
+  url: string;
+  /** What was searched for on YouTube, when its results are showing. */
+  youtubeQuery: string | null;
+  tabs: number;
+}
+
+/**
+ * A browser like Chrome: a toolbar with an address bar, a tab strip, and four pages it can
+ * show (a new tab, a Google search, YouTube with its search, and any other site). Enter in
+ * the address bar or a page's search box loads the page, as do Cmd+L and Cmd+T as in Chrome.
+ * The state is returned with the app so a task can judge the page that ends up showing.
+ */
+export function browserApp(): { spec: FakeAppSpec; state: BrowserState } {
+  const state: BrowserState = { page: 'new-tab', url: '', youtubeQuery: null, tabs: 1 };
+  const PAGES = ['page-new-tab', 'page-google', 'page-youtube', 'page-other'] as const;
+  const TEXT_BOXES = new Set(['address', 'ntp-search', 'g-query', 'yt-search']);
+
+  const show = (desk: FakeDesktop, app: FakeApp, page: BrowserState['page'], url: string, title: string): void => {
+    for (const id of PAGES) desk.node(app.appId, id).hidden = id !== `page-${page}`;
+    state.page = page;
+    state.url = url;
+    const address = desk.node(app.appId, 'address');
+    address.value = url;
+    address.selection = { start: url.length, end: url.length };
+    desk.node(app.appId, 'tab-active').name = title;
+    desk.node(app.appId, `page-${page}`).name = title;
+    for (const w of app.windows) w.title = `${title} - Google Chrome`;
+    if (page !== 'new-tab') desk.focusNode(app.appId, `page-${page}`);
+    app.log.push(`go:${url || 'new tab'}`);
+  };
+
+  const youtubeHome = (desk: FakeDesktop, app: FakeApp): void => {
+    desk.node(app.appId, 'yt-home').hidden = false;
+    desk.node(app.appId, 'yt-results').hidden = true;
+    state.youtubeQuery = null;
+    show(desk, app, 'youtube', 'https://www.youtube.com/', 'YouTube');
+  };
+
+  const youtubeSearch = (desk: FakeDesktop, app: FakeApp, raw: string): void => {
+    const q = raw.replace(/\s+/g, ' ').trim();
+    if (!q) return;
+    desk.node(app.appId, 'yt-search').value = q;
+    desk.node(app.appId, 'yt-home').hidden = true;
+    desk.node(app.appId, 'yt-results').hidden = false;
+    const titles = [`${q} radio, live now`, `Best of ${q}, a one hour mix`, `${q} to study and relax to`];
+    desk.node(app.appId, 'yt-results').children.forEach((n, i) => (n.name = titles[i] ?? n.name));
+    state.youtubeQuery = q;
+    show(desk, app, 'youtube', `https://www.youtube.com/results?search_query=${encodeURIComponent(q).replace(/%20/g, '+')}`, `${q} - YouTube`);
+  };
+
+  /** What the address bar does with what was typed in it: a site, or a Google search. */
+  const go = (desk: FakeDesktop, app: FakeApp, raw: string): void => {
+    const text = raw.trim();
+    if (!text) return;
+    const site = /^(?:https?:\/\/)?((?:[\w-]+\.)+[a-z]{2,})(\/\S*)?$/i.exec(text);
+    if (site) {
+      const host = site[1]!.toLowerCase().replace(/^www\./, '');
+      const path = site[2] ?? '/';
+      if (host === 'youtube.com' || host === 'm.youtube.com') {
+        const q = /[?&]search_query=([^&]*)/.exec(path)?.[1];
+        if (q) return youtubeSearch(desk, app, decodeURIComponent(q.replace(/\+/g, ' ')));
+        return youtubeHome(desk, app);
+      }
+      return show(desk, app, 'other', `https://${host}${path}`, host);
+    }
+    desk.node(app.appId, 'g-query').value = text;
+    desk.node(app.appId, 'g-youtube').hidden = !/you\s*tube/i.test(text);
+    desk.node(app.appId, 'g-wiki').name = `${text} - Wikipedia`;
+    show(desk, app, 'google', `https://www.google.com/search?q=${encodeURIComponent(text).replace(/%20/g, '+')}`, `${text} - Google Search`);
+  };
+
+  const submit = (desk: FakeDesktop, app: FakeApp, node: FakeNode): void => {
+    const text = (node.value ?? '').replace(/\n/g, '');
+    if (node.id === 'yt-search') return youtubeSearch(desk, app, text);
+    go(desk, app, text);
+  };
+
+  const newTab = (desk: FakeDesktop, app: FakeApp): void => {
+    state.tabs += 1;
+    state.youtubeQuery = null;
+    desk.node(app.appId, 'tab-earlier').hidden = false;
+    desk.node(app.appId, 'tab-earlier').name = desk.node(app.appId, 'tab-active').name ?? 'New Tab';
+    show(desk, app, 'new-tab', '', 'New Tab');
+    desk.focusNode(app.appId, 'address');
+  };
+
+  const textBox = (id: string, role: 'textfield' | 'searchfield', name: string): FakeNodeSpec => ({ id, role, name, value: '', onChange: 'typed', onPress: 'select-all' });
+
+  const spec: FakeAppSpec = {
+    appId: BROWSER,
+    name: 'Google Chrome',
+    windows: [
+      {
+        id: 'chrome-main',
+        title: 'New Tab - Google Chrome',
+        bounds: { x: 60, y: 40, width: 1200, height: 800 },
+        root: [
+          {
+            role: 'tablist',
+            name: 'Tabs',
+            children: [
+              { id: 'tab-earlier', role: 'tab', name: 'New Tab', hidden: true },
+              { id: 'tab-active', role: 'tab', name: 'New Tab' },
+              { id: 'new-tab', role: 'button', name: 'New Tab', onPress: 'new-tab' },
+            ],
+          },
+          {
+            role: 'toolbar',
+            name: 'Toolbar',
+            children: [{ role: 'button', name: 'Back' }, { role: 'button', name: 'Reload' }, textBox('address', 'textfield', 'Address and search bar')],
+          },
+          { id: 'page-new-tab', role: 'webarea', name: 'New Tab', children: [{ role: 'heading', name: 'Google' }, textBox('ntp-search', 'searchfield', 'Search Google or type a URL')] },
+          {
+            id: 'page-google',
+            role: 'webarea',
+            name: 'Google Search',
+            hidden: true,
+            children: [
+              textBox('g-query', 'searchfield', 'Search'),
+              { id: 'g-youtube', role: 'link', name: 'YouTube', onPress: 'open-youtube' },
+              { id: 'g-wiki', role: 'link', name: 'Wikipedia', onPress: 'open-other' },
+            ],
+          },
+          {
+            id: 'page-youtube',
+            role: 'webarea',
+            name: 'YouTube',
+            hidden: true,
+            children: [
+              textBox('yt-search', 'searchfield', 'Search'),
+              { id: 'yt-go', role: 'button', name: 'Search', onPress: 'yt-go' },
+              { id: 'yt-home', role: 'list', name: 'Recommended', children: [{ role: 'link', name: 'Morning jazz for work' }, { role: 'link', name: 'How bridges are built' }] },
+              { id: 'yt-results', role: 'list', name: 'Results', hidden: true, children: [{ role: 'link', name: 'Result 1' }, { role: 'link', name: 'Result 2' }, { role: 'link', name: 'Result 3' }] },
+            ],
+          },
+          { id: 'page-other', role: 'webarea', name: 'Page', hidden: true, children: [{ role: 'heading', name: 'A page on the web' }] },
+        ],
+      },
+    ],
+    behaviours: {
+      typed: ({ desk, app, node }) => {
+        if ((node.value ?? '').includes('\n')) submit(desk, app, node);
+      },
+      'select-all': ({ node }) => {
+        node.selection = { start: 0, end: (node.value ?? '').length };
+      },
+      'key:enter': ({ desk, app, node }) => {
+        if (TEXT_BOXES.has(node.id)) submit(desk, app, node);
+      },
+      'key:cmd+l': ({ desk, app }) => {
+        desk.focusNode(app.appId, 'address');
+        const a = desk.node(app.appId, 'address');
+        a.selection = { start: 0, end: (a.value ?? '').length };
+      },
+      'key:cmd+t': ({ desk, app }) => newTab(desk, app),
+      'new-tab': ({ desk, app }) => newTab(desk, app),
+      'open-youtube': ({ desk, app }) => youtubeHome(desk, app),
+      'open-other': ({ desk, app }) => show(desk, app, 'other', 'https://en.wikipedia.org/', 'Wikipedia'),
+      'yt-go': ({ desk, app }) => youtubeSearch(desk, app, desk.node(app.appId, 'yt-search').value ?? ''),
+    },
+  };
+  return { spec, state };
 }

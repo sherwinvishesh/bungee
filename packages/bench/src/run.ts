@@ -2,7 +2,7 @@
 // fresh scene with a fresh engine and a fresh model adapter, and records what
 // happened. A run that fails or throws is recorded and the bench goes on.
 
-import { Engine, Journal, MemoryJournalStore, type Approver, type ModelProvider, type TaskOptions, type TaskResult, type TaskStatus } from '@bungee/core';
+import { Engine, Journal, matchInstant, MemoryJournalStore, type Approver, type ModelProvider, type TaskOptions, type TaskResult, type TaskStatus } from '@bungee/core';
 import { costFor, type PriceInfo } from './prices';
 import type { Asked, BenchTask, Judgement, Stage } from './tasks';
 
@@ -124,7 +124,12 @@ export async function runTask(m: ModelUnderTest, task: BenchTask, run: number, o
     });
     const opts: Partial<TaskOptions> = { source: 'person', maxMs: o.timeLimitMs, ...(st.folder ? { fileFolders: [st.folder] } : {}), ...o.taskOptions };
     started = now();
-    const result = await stopsInTime(engine.run(task.request, opts), o.timeLimitMs + STOP_GRACE_MS, () => engine.stop('time'));
+    // The bar's own choice: a short command whose app or control is on screen runs without the
+    // model ("hit enter"); one that names nothing there ("go to youtube") goes to the model.
+    const short = matchInstant(task.request, { os: BENCH_OS });
+    const instant = short && !short.steps.some((x) => x.kind === 'control') && (await engine.instantFits(short.steps, opts)) ? short.steps : null;
+    const running = instant ? engine.runInstant(task.request, instant, opts) : engine.run(task.request, opts);
+    const result = await stopsInTime(running, o.timeLimitMs + STOP_GRACE_MS, () => engine.stop('time'));
     const totalMs = now() - started;
     const judged = await judge(task, st, result, asked);
     const finished = FINISHED.has(result.status);

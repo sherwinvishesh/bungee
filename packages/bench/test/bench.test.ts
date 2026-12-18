@@ -150,7 +150,21 @@ const SOLVERS: Record<string, () => ScriptedModel> = {
       return done('27 times 4 is 108.', [s.ref('text', 'Result')]);
     };
   }),
+  'web-address': () => webSolver(null)(),
+  'web-search': () => webSolver('lofi music')(),
 };
+
+/** Types into the address bar or YouTube's search box, then presses Enter, as a person would. */
+function webSolver(query: string | null): () => ScriptedModel {
+  return solver(() => (s) => {
+    if (!s.ref('textfield', 'Address and search bar')) return [{ do: 'open', app: 'Google Chrome' }];
+    if (query === null && s.ref('webarea', 'YouTube')) return done('Chrome shows YouTube.', [s.ref('webarea', 'YouTube')]);
+    const results = s.ref('webarea', `${query} - YouTube`);
+    if (query !== null && results) return done(`YouTube shows the results for ${query}.`, [results]);
+    if (query !== null && s.ref('webarea', 'YouTube')) return [{ do: 'fill', ref: s.must('searchfield', 'Search'), text: query }, { do: 'key', keys: 'enter' }];
+    return [{ do: 'fill', ref: s.must('textfield', 'Address and search bar'), text: 'youtube.com' }, { do: 'key', keys: 'enter' }];
+  });
+}
 
 function modelOf(make: (task: BenchTask) => ScriptedModel): ModelUnderTest {
   return { spec: 'scripted:test', price: { kind: 'local' }, make: (task) => make(task) };
