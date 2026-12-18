@@ -591,7 +591,7 @@ export class Engine {
       // 1. Look.
       this.setState(r.task, 'looking');
       const snap = await this.observe(r);
-      if (!history.length) history.push({ role: 'user', text: `Task: ${r.request}\n\n${await this.taskContext(r.o, this.hidden(snap, r.o) ? snap.app?.name : undefined)}` });
+      if (!history.length) history.push({ role: 'user', text: `Task: ${r.request}\n\n${await this.taskContext(r.o, snap)}` });
       if (r.steering.length) {
         const words = r.steering.splice(0);
         history.push({ role: 'user', text: words.join('\n') });
@@ -1294,13 +1294,26 @@ export class Engine {
     return names.filter((name) => !appMatches({ name }, excluded));
   }
 
-  /** The time and the apps, told to the model once at the start of a task. */
-  /** What the model needs to know before the first step. `hide` is an app whose window in front is private: not even its name goes out. */
-  private async taskContext(o: TaskOptions, hide?: string): Promise<string> {
-    const running = (await this.d.driver.apps().catch(() => [] as AppInfo[])).filter((x) => !x.isOwn && !this.isExcluded(x, o) && x.name !== hide);
+  /**
+   * What the model needs to know before the first step: the time, the apps, and the app and
+   * window the person was using (the first look is of that window). An app whose window in front
+   * is private or excluded is left out entirely: not even its name goes out.
+   */
+  private async taskContext(o: TaskOptions, first: Snapshot): Promise<string> {
+    const hide = this.hidden(first, o) ? first.app?.name : undefined;
+    const all = (await this.d.driver.apps().catch(() => [] as AppInfo[])).filter((x) => !x.isOwn && !this.isExcluded(x, o) && x.name !== hide);
     const caps = await this.d.driver.capabilities().catch(() => null);
     const os = caps?.platform === 'darwin' ? 'a Mac (macOS)' : caps?.platform === 'win32' ? 'Windows' : caps?.platform === 'linux' ? 'Linux' : 'a computer';
-    return contextBlock({ now: new Date(this.now()), os, running: running.map((x) => ({ name: x.name, front: x.frontmost })), installed: (await this.installedApps(o)).filter((n) => n !== hide) });
+    // While the person types in Bungee's bar, Bungee itself is in front; the app they were using is the one the first look saw.
+    const using = !hide && first.app && !first.app.isOwn ? first.app : null;
+    const front = all.some((x) => x.frontmost) ? null : using?.appId;
+    return contextBlock({
+      now: new Date(this.now()),
+      os,
+      running: all.map((x) => ({ name: x.name, front: x.frontmost || x.appId === front })),
+      installed: (await this.installedApps(o)).filter((n) => n !== hide),
+      using: using ? { app: using.name, ...(first.window?.title ? { window: first.window.title } : {}) } : null,
+    });
   }
 
   /** An app Bungee does not look inside, built in or added by the person. */

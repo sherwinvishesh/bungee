@@ -35,6 +35,7 @@ import {
   type UserInputEvent,
   type WindowInfo,
 } from '../types';
+import { looksPrivate, privateTitle } from './private-window';
 
 export type SpawnFn = (command: string, args: string[]) => ChildProcessWithoutNullStreams;
 
@@ -297,12 +298,15 @@ export class HelperDriver implements DesktopDriver {
     return names;
   }
 
-  windows(): Promise<WindowInfo[]> {
-    return this.call<WindowInfo[]>('windows', {});
+  async windows(): Promise<WindowInfo[]> {
+    const list = await this.call<WindowInfo[]>('windows', {});
+    return list.map((w) => (w.isPrivate || !privateTitle(w.title) ? w : { ...w, isPrivate: true }));
   }
 
   async snapshot(o: SnapshotOptions): Promise<Snapshot> {
     const s = await this.call<Snapshot>('snapshot', { ...o }, o.timeoutMs + this.grace);
+    // The system has no flag for a private browser window; the browser's own marks are read here.
+    if (s.window && !s.window.isPrivate && looksPrivate(s.window, s.elements)) s.window = { ...s.window, isPrivate: true };
     this.secureRects = s.elements.filter((e) => e.secure && e.bounds).map((e) => e.bounds!);
     return s;
   }

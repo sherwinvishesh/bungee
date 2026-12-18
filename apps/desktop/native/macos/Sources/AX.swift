@@ -377,6 +377,8 @@ func frontApp() -> NSRunningApplication? {
         return NSRunningApplication(processIdentifier: pid)
     }
     if let app = NSWorkspace.shared.frontmostApplication, !own.contains(app.processIdentifier) { return app }
+    // Bungee is in front (the person is typing in its bar): the app they were using just before.
+    if let app = RecentApps.shared.lastOther() { return app }
     if let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] {
         for w in list where (w[kCGWindowLayer as String] as? NSNumber)?.intValue == 0 {
             guard let pid = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value, !own.contains(pid),

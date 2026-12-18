@@ -243,6 +243,8 @@ export class FakeDesktop implements DesktopDriver {
   private failNextWith: ActionReceipt['reason'] | null = null;
   private snapshotCounter = 0;
   private quietEvents = 0;
+  /** What was in front when Bungee's own window came forward: the app the person was using. */
+  private beforeOwn: { appId: string; windowId: string | null; nodeId: string | null } | null = null;
   private closed = false;
 
   constructor(opts: FakeDesktopOptions = {}) {
@@ -412,8 +414,9 @@ export class FakeDesktop implements DesktopDriver {
         }
       }
     } else {
-      app = o.appId ? this.findApp(o.appId) : this.apps_.find((a) => a.appId === this.frontmost);
-      win = app ? (app.windows.find((w) => w.id === this.focusedWindow) ?? app.windows.find((w) => !w.minimized)) : undefined;
+      const t = this.target();
+      app = o.appId ? this.findApp(o.appId) : t.app;
+      win = app ? (app.windows.find((w) => w.id === (o.appId ? this.focusedWindow : t.windowId)) ?? app.windows.find((w) => !w.minimized)) : undefined;
     }
     const id = `s${++this.snapshotCounter}`;
     const refs = new Map<string, string>();
@@ -644,10 +647,25 @@ export class FakeDesktop implements DesktopDriver {
   }
 
   private bringToFront(app: FakeApp): void {
+    const was = this.frontmost ? this.findApp(this.frontmost) : undefined;
+    if (app.isOwn && was && !was.isOwn) this.beforeOwn = { appId: was.appId, windowId: this.focusedWindow, nodeId: this.focusedNode };
     this.frontmost = app.appId;
-    const w = app.windows.find((x) => !x.minimized);
+    // An app that comes back to the front keeps the window and field it had, as real apps do.
+    const back = was?.isOwn && this.beforeOwn?.appId === app.appId ? this.beforeOwn : null;
+    const w = (back && app.windows.find((x) => x.id === back.windowId && !x.minimized)) || app.windows.find((x) => !x.minimized);
     this.focusedWindow = w?.id ?? null;
-    this.focusedNode = null;
+    this.focusedNode = back && w?.id === back.windowId ? back.nodeId : null;
+  }
+
+  /**
+   * The app an action without a target goes to, as the helper decides it: the app in front, or,
+   * while Bungee's own window is in front (the person typing in its bar), the app they were using.
+   */
+  private target(): { app: FakeApp | undefined; windowId: string | null; nodeId: string | null } {
+    const front = this.frontmost ? this.findApp(this.frontmost) : undefined;
+    const prev = front?.isOwn && this.beforeOwn ? this.findApp(this.beforeOwn.appId) : undefined;
+    if (prev && this.beforeOwn) return { app: prev, windowId: this.beforeOwn.windowId, nodeId: this.beforeOwn.nodeId };
+    return { app: front, windowId: this.focusedWindow, nodeId: this.focusedNode };
   }
 
   private findWindow(id: string): { app: FakeApp; win: FakeWindow } | undefined {
@@ -777,9 +795,10 @@ export class FakeDesktop implements DesktopDriver {
           this.focusedNode = node.id;
           this.focusedWindow = win.id;
         } else {
-          app = this.frontmost ? this.findApp(this.frontmost) : undefined;
-          win = app?.windows.find((w) => w.id === this.focusedWindow);
-          if (win) for (const n of walkNodes(win.root)) if (n.id === this.focusedNode) node = n;
+          const t = this.target();
+          app = t.app;
+          win = app?.windows.find((w) => w.id === t.windowId);
+          if (win) for (const n of walkNodes(win.root)) if (n.id === t.nodeId) node = n;
           if (app) {
             const fp = this.needsFocus(o, app);
             if (fp) return fp;
@@ -801,7 +820,7 @@ export class FakeDesktop implements DesktopDriver {
         return { ok: true, delivered: o.mode === 'drive' ? 'event-global' : 'event-to-app' };
       }
       case 'key': {
-        const app = this.findApp(a.appId ?? this.frontmost ?? '');
+        const app = a.appId ? this.findApp(a.appId) : this.target().app;
         if (!app) return { ok: false, delivered: 'none', reason: 'target-gone', detail: 'no app to receive keys' };
         if (app.isOwn) return { ok: false, delivered: 'none', reason: 'own-window' };
         const fp = this.needsFocus(o, app);
@@ -810,7 +829,8 @@ export class FakeDesktop implements DesktopDriver {
       }
       case 'scroll': {
         const app = a.target ? this.resolve(a.target) : undefined;
-        const win = app && !('error' in app) ? app.win : this.findApp(this.frontmost ?? '')?.windows.find((w) => w.id === this.focusedWindow);
+        const t = this.target();
+        const win = app && !('error' in app) ? app.win : t.app?.windows.find((w) => w.id === t.windowId);
         if (!win) return { ok: false, delivered: 'none', reason: 'target-gone' };
         const d = a.amount * 40;
         if (a.direction === 'down') win.scroll.y += d;
@@ -975,8 +995,10 @@ export class FakeDesktop implements DesktopDriver {
   private key(app: FakeApp, combo: string): Omit<ActionReceipt, 'elapsedMs'> {
     const c = combo.toLowerCase().replace(/\s+/g, '');
     app.log.push(`key:${c}`);
-    const win = app.windows.find((w) => w.id === this.focusedWindow) ?? app.windows[0];
-    const focused = win ? [...walkNodes(win.root)].find((n) => n.id === this.focusedNode) : undefined;
+    const t = this.target();
+    const at = t.app === app ? t : { windowId: this.focusedWindow, nodeId: this.focusedNode };
+    const win = app.windows.find((w) => w.id === at.windowId) ?? app.windows[0];
+    const focused = win ? [...walkNodes(win.root)].find((n) => n.id === at.nodeId) : undefined;
     // An app's own shortcut (a browser's Cmd+T, Enter in its address bar) runs first, with what has focus.
     const own = app.behaviours[`key:${c === 'return' ? 'enter' : c}`];
     if (win && own) {

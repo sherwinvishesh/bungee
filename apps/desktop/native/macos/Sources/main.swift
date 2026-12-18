@@ -125,5 +125,6 @@ let reader = Thread {
 reader.name = "bungee.stdin"
 reader.start()
 
+RecentApps.shared.start()
 emit(["ev": "ready", "version": HELPER_VERSION, "pid": Int(getpid())])
 CFRunLoopRun()

@@ -52,10 +52,15 @@ Rules:
  * What the model is told about the computer once, at the start of a task. Names of apps the
  * person excluded are left out by the caller.
  */
-export function contextBlock(c: { now: Date; os: string; running: readonly { name: string; front: boolean }[]; installed: readonly string[] }): string {
+export function contextBlock(c: { now: Date; os: string; running: readonly { name: string; front: boolean }[]; installed: readonly string[]; using?: { app: string; window?: string } | null }): string {
   const when = c.now.toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   const running = c.running.map((a) => (a.front ? `${a.name} (in front)` : a.name));
-  const lines = [`Computer: ${c.os}. Now: ${when}.`, `Apps open: ${running.length ? running.join(', ') : '(none listed)'}.`];
+  const lines = [`Computer: ${c.os}. Now: ${when}.`];
+  if (c.using) {
+    const win = c.using.window?.trim().replace(/\s+/g, ' ').slice(0, 120);
+    lines.push(`The person was using: ${c.using.app}${win ? `, window ${JSON.stringify(win)}` : ''}. "This", "here", "the page", "the video" and the like mean this window unless they name another.`);
+  }
+  lines.push(`Apps open: ${running.length ? running.join(', ') : '(none listed)'}.`);
   if (c.installed.length) lines.push(`Apps on this computer: ${[...c.installed].sort((a, b) => a.localeCompare(b)).join(', ')}.`);
   return `<context>\n${lines.join('\n')}\n</context>`;
 }

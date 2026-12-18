@@ -62,19 +62,26 @@ func pointBelongs(_ p: CGPoint, to pid: pid_t?) -> Receipt? {
 
 func perform(_ el: AXUIElement, _ action: String) -> AXError { AXUIElementPerformAction(el, action as CFString) }
 
+/// The app that has the keyboard right now, Bungee included. Unlike frontApp(), this never
+/// stands in the app the person was using for Bungee, so "already in front" means it.
+func activePid() -> pid_t? {
+    if AXIsProcessTrusted(), let el = axEl(AXUIElementCreateSystemWide(), "AXFocusedApplication"), let pid = axPid(el) { return pid }
+    return NSWorkspace.shared.frontmostApplication?.processIdentifier
+}
+
 /// Brings an app to the front: through accessibility first, then by asking the workspace.
 func activate(pid: pid_t) -> Bool {
-    if frontApp()?.processIdentifier == pid { return true }
+    if activePid() == pid { return true }
     let appEl = AXUIElementCreateApplication(pid)
     _ = AXUIElementSetAttributeValue(appEl, "AXFrontmost" as CFString, kCFBooleanTrue)
     for _ in 0..<15 {
-        if frontApp()?.processIdentifier == pid { return true }
+        if activePid() == pid { return true }
         usleep(20_000)
     }
     guard let app = NSRunningApplication(processIdentifier: pid) else { return false }
     _ = app.activate(options: [])
     for _ in 0..<15 {
-        if frontApp()?.processIdentifier == pid { return true }
+        if activePid() == pid { return true }
         usleep(20_000)
     }
     if let url = app.bundleURL {
@@ -84,7 +91,7 @@ func activate(pid: pid_t) -> Bool {
         NSWorkspace.shared.openApplication(at: url, configuration: cfg) { _, _ in sem.signal() }
         _ = sem.wait(timeout: .now() + 2)
     }
-    return frontApp()?.processIdentifier == pid
+    return activePid() == pid
 }
 
 func typingBlocked(_ el: AXUIElement?) -> Bool {

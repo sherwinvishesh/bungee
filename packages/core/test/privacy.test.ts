@@ -254,6 +254,27 @@ describe("acceptance 22: system prompts and Bungee's own windows are never click
     expect(r.asked).toEqual([]);
   });
 
+  it("Bungee's bar in front: the model is told the app and window the person was using, and sees that window", async () => {
+    const tube: FakeAppSpec = {
+      appId: 'com.google.Chrome',
+      name: 'Google Chrome',
+      windows: [{ id: 'yt', title: 'lofi hip hop radio - YouTube', bounds: { x: 0, y: 30, width: 1200, height: 800 }, root: [{ id: 'play', role: 'button', name: 'Pause (k)', bounds: { x: 40, y: 700, width: 30, height: 30 } }] }],
+    };
+    const other: FakeAppSpec = {
+      appId: 'com.brave.Browser',
+      name: 'Brave Browser',
+      windows: [{ id: 'b', title: 'Another video - YouTube', bounds: { x: 100, y: 60, width: 900, height: 600 }, root: [] }],
+    };
+    const bar: FakeAppSpec = { appId: 'app.bungee.desktop', name: 'Bungee', isOwn: true, windows: [{ id: 'bar', title: 'Bungee', bounds: { x: 400, y: 100, width: 600, height: 60 }, root: [] }] };
+    const r = rig([other, tube, bar], [GIVE_UP]);
+    await r.engine.run('Go to 2:30 in this video.', FAST);
+    const first = sent(r.model);
+    expect(first).toContain('The person was using: Google Chrome, window "lofi hip hop radio - YouTube"');
+    expect(first).toContain('Google Chrome (in front)');
+    expect(first).not.toContain('Brave Browser (in front)');
+    expect(first).toContain('Pause (k)');
+  });
+
   it("Bungee's own window in front: not described, not pictured, not touched", async () => {
     const own: FakeAppSpec = {
       appId: 'app.bungee.desktop',
