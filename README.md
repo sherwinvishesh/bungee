@@ -36,7 +36,7 @@ npm run dev                  # builds and starts "Bungee Dev"
 npx bungee-irci              # opens Bungee, or offers to download and install it
 ```
 
-The `bungee-irci` package is a 37 KB launcher with no dependencies. It runs nothing when installed and downloads nothing without asking. When you say yes, it checks the download's size and SHA-256 against the release list, refuses anything that doesn't match, and installs for your user only. `bungee install --from-source` explains the source route.
+The `bungee-irci` package is a 38 KB launcher with no dependencies. It runs nothing when installed and downloads nothing without asking. When you say yes, it checks the download's size and SHA-256 against the release list, refuses anything that doesn't match, and installs for your user only. `bungee install --from-source` explains the source route.
 
 macOS will ask you to allow **Accessibility** (to read and press controls) and **Screen Recording** (only for pictures of the window Bungee is working in). The first-run window opens the right settings pane; you flip the switch.
 

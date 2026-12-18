@@ -51,7 +51,7 @@ The release list and the file come from the same place, so the checksum proves t
 ## 4. Publishing `bungee-irci` to npm (checkpoint F)
 
 1. Decide the default release location. Set `DEFAULT_RELEASE` in `packages/cli/src/launcher.ts` to the location from step 3.5, or to a stable address that always points at the latest release. Until it is set, `npx bungee-irci` explains that there is no release and offers `--from-source`.
-2. Rebuild and check: `node scripts/pack-npm.mjs` refuses to pack if the launcher bundles anything from `node_modules` or is larger than 1 MB. Today it is 37 KB packed, 4 files.
+2. Rebuild and check: `node scripts/pack-npm.mjs` refuses to pack if the launcher bundles anything from `node_modules` or is larger than 1 MB. Today it is 38 KB packed, 4 files.
 3. Look inside the tarball: `tar -tzf release/bungee-irci-<version>.tgz` should list only `package.json`, `bungee.cjs`, `README.md` and `LICENSE`.
 4. Log in to npm with two-factor authentication on, then publish the tarball:
    ```sh
