@@ -257,8 +257,11 @@ export async function installFrom(archive: string, file: ReleaseFile, p: Place, 
     renameSync(archive, built);
     chmodSync(built, 0o755);
   } else {
-    // Windows 10 and later ship bsdtar, which reads zip archives.
-    await run('tar', ['-xf', archive, '-C', unpacked]);
+    // Windows 10 and later ship bsdtar, which reads zip archives. It is named by its full path:
+    // a bare 'tar' would be looked for in the current folder first, where anyone could plant one.
+    const tar = join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'tar.exe');
+    if (!existsSync(tar)) throw new LauncherError('failed', `Windows' own tar.exe was not found at ${tar}, so the download cannot be unpacked.`);
+    await run(tar, ['-xf', archive, '-C', unpacked]);
     if (!existsSync(join(unpacked, 'Bungee.exe'))) throw new LauncherError('refused', `${file.name} has no Bungee.exe. Refused.`);
     built = unpacked;
   }
