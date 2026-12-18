@@ -79,6 +79,21 @@ export class KeyStore {
     return this.fromEnv(kind);
   }
 
+  /**
+   * Opens the secret store once, if a key is saved. On macOS the first use after an update
+   * can wait on a Keychain prompt, and that wait blocks the app. Doing it at start, before
+   * any helper process exists, means nothing else is waiting while the person answers it.
+   */
+  unlock(): void {
+    const enc = Object.values(this.readFile()).find((v) => typeof v === 'string' && v.length > 0);
+    if (!enc) return;
+    try {
+      this.cipher.decryptString(Buffer.from(enc, 'base64'));
+    } catch {
+      // A key that can no longer be read counts as missing; get() says so when it is needed.
+    }
+  }
+
   /** Saves the key encrypted, or throws NoSecretStore. */
   set(kind: ModelKind, key: string): void {
     if (!this.secure()) throw new NoSecretStore();

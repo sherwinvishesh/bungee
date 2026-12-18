@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('bungee', {
   openSettings: (pane: string) => ipcRenderer.send(BAR.openSettings, { pane: String(pane) }),
   showSettings: () => ipcRenderer.send(BAR.showSettings),
   painted: () => ipcRenderer.send(BAR.painted),
+  acceptOffer: () => ipcRenderer.send(BAR.acceptOffer),
   snapBack: (how: string, step?: number) => ipcRenderer.send(BAR.snapBack, { how: String(how), ...(typeof step === 'number' ? { step: Number(step) } : {}) }),
   voiceBegin: (): Promise<VoiceStart> => ipcRenderer.invoke(BAR.voiceBegin),
   // Only a Float32Array of samples crosses, never anything else from the page.

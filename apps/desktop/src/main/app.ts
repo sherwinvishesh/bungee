@@ -67,6 +67,8 @@ let pullListener: ((model: string, fraction: number, status: string) => void) | 
 let modelStatus: ModelStatus | null = null;
 let view: BarView;
 let pendingFrom: From | null = null;
+/** The words of the task now running or last run, for the offer to try again. */
+let lastRequest = '';
 const approvals = new Map<string, ApprovalWindow>();
 let playground: ChildProcess | null = null;
 let shortcutAt = 0;
@@ -178,6 +180,9 @@ async function ready(): Promise<void> {
   // A development build started with BUNGEE_DEV_ENV_KEYS=1 may use keys from its environment (tests);
   // they are never written anywhere. A packaged app only uses keys the person saved.
   keys = new KeyStore(dataDir(), safeStorage, !app.isPackaged && process.env.BUNGEE_DEV_ENV_KEYS === '1' ? process.env : null);
+  // Any Keychain prompt is answered now, before the engine starts: Electron stops a helper
+  // process whose app stays blocked for about 15 seconds, and a prompt can easily take that long.
+  keys.unlock();
   const s = settings.get();
   view = {
     busy: false,
@@ -193,6 +198,7 @@ async function ready(): Promise<void> {
     model: { label: s.model.model || kindInfo(s.model.kind).label, local: s.model.kind === 'ollama', problem: null },
     timeline: null,
     voice: { on: s.talk, ready: false, speakReplies: s.spokenReplies },
+    offer: null,
   };
   bar = new Bar();
   overlays = new Overlays();
@@ -205,7 +211,11 @@ async function ready(): Promise<void> {
   await startControl();
   mark('control');
   try {
-    const r = await engine.start();
+    // One more try if the engine stopped while starting, for example after the computer slept.
+    const r = await engine.start().catch((e: unknown) => {
+      if (e instanceof Error && /stopped before it was ready/.test(e.message)) return engine.start();
+      throw e;
+    });
     mark('engine');
     if (r.helper) setPermissions(r.helper.permissions);
     void refreshModelStatus();
@@ -531,9 +541,15 @@ function onEvent(e: EngineEvent): void {
     case 'note':
       setView({ message: e.text });
       return;
+    case 'thought':
+      // The model's plan, under the step it is on, until the task ends.
+      if (view.busy) setView({ message: e.text });
+      return;
     case 'task-end': {
       const w = END_WORDS[e.result.status];
-      setView({ busy: false, status: w.status, tone: w.tone, message: e.result.summary });
+      // Drive is offered, never switched to: the person chooses it with a click.
+      const offer = e.result.offer === 'drive' && lastRequest ? { label: 'Switch to Drive and try again', request: lastRequest } : null;
+      setView({ busy: false, status: w.status, tone: w.tone, message: e.result.summary, offer });
       keepDisplayAwake(false);
       pendingFrom = null;
       overlays.clear(view.mode === 'preview' ? 4000 : 900);
@@ -579,7 +595,11 @@ function onProblem(text: string): void {
 
 async function submit(text: string, from: From, o: { preview?: boolean; app?: string; instantOnly?: boolean } = {}): Promise<SubmitOutcome> {
   const s = settings.get();
-  if (!view.busy) pendingFrom = from;
+  if (!view.busy) {
+    pendingFrom = from;
+    lastRequest = text;
+    if (view.offer) setView({ offer: null });
+  }
   const options: SubmitOptions = {
     // Only words typed into Bungee's own bar are the person's own words.
     source: from === 'bar' ? 'person' : 'agent',
@@ -712,6 +732,14 @@ function registerIpc(): void {
     const t = check.text(raw);
     if (!fromBar(e) || !t) return;
     submit(t, 'bar').catch((err: unknown) => setView({ message: (err as Error).message, tone: 'bad', busy: false }));
+  });
+  ipcMain.on(BAR.acceptOffer, (e) => {
+    const o = view.offer;
+    if (!fromBar(e) || !o || view.busy) return;
+    // The mode changes where the person can see it, in the bar's mode menu, and stays until they change it back.
+    settings.update({ mode: 'drive' });
+    setView({ mode: 'drive', offer: null });
+    submit(o.request, 'bar').catch((err: unknown) => setView({ message: (err as Error).message, tone: 'bad', busy: false }));
   });
   ipcMain.on(BAR.stop, (e) => {
     if (fromBar(e)) void stopAll();
@@ -980,6 +1008,10 @@ function registerSettingsIpc(): void {
     if (settings.get().model.kind === k && !view.busy) await applyModel().catch(() => undefined);
     pushSettings();
     return settingsView();
+  });
+  ipcMain.handle(SETTINGS.check, async (e) => {
+    if (!own(e)) return refuse();
+    return engine.call<{ ok: boolean; message: string }>('check-model', {}, 35_000).catch(() => ({ ok: true, message: '' }));
   });
   ipcMain.handle(SETTINGS.test, async (e) => {
     if (!own(e)) return refuse();

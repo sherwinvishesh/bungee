@@ -52,6 +52,8 @@ export interface BarView {
   model: { label: string; local: boolean; problem: string | null };
   timeline: TimelineView | null;
   voice: VoiceView;
+  /** A one-click way to try the last request again, shown with its result. Never taken without a click. */
+  offer: { label: string; request: string } | null;
 }
 
 /** Push-to-talk, as the bar needs it. */
@@ -126,6 +128,8 @@ export const BAR = {
   painted: 'bar:painted',
   /** Snap back the last task, its last step, or back to just after a step. */
   snapBack: 'bar:snap-back',
+  /** The person clicked the offer under a result, such as trying again in Drive mode. */
+  acceptOffer: 'bar:accept-offer',
   /** The person started holding the talk key. Main checks voice can work and lets the bar open the microphone. */
   voiceBegin: 'bar:voice-begin',
   /** The recording, 16 kHz mono, when the key is let go. Main turns it into text on this computer. */
@@ -165,6 +169,8 @@ export const SETTINGS = {
   setKey: 'settings:set-key',
   clearKey: 'settings:clear-key',
   test: 'settings:test',
+  /** One tiny request to the model in use, right after a key is saved. */
+  check: 'settings:check',
   localModels: 'settings:local-models',
   setBehaviour: 'settings:set-behaviour',
   openPermission: 'settings:open-permission',

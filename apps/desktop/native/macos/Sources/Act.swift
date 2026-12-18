@@ -483,6 +483,13 @@ func appURL(_ name: String) -> URL? {
         guard let items = try? fm.contentsOfDirectory(atPath: dir) else { continue }
         if let hit = items.first(where: { $0.lowercased() == want }) { return URL(fileURLWithPath: dir).appendingPathComponent(hit) }
     }
+    // Some suites install each app in its own folder ("/Applications/Adobe Photoshop 2025/").
+    guard let top = try? fm.contentsOfDirectory(atPath: APP_FOLDERS[0]) else { return nil }
+    for sub in top where !sub.lowercased().hasSuffix(".app") && !sub.hasPrefix(".") {
+        let dir = APP_FOLDERS[0] + "/" + sub
+        guard let items = try? fm.contentsOfDirectory(atPath: dir) else { continue }
+        if let hit = items.first(where: { $0.lowercased() == want }) { return URL(fileURLWithPath: dir).appendingPathComponent(hit) }
+    }
     return nil
 }
 
@@ -500,7 +507,8 @@ func openApp(_ name: String, activate: Bool) -> Receipt {
         box.err = err
         sem.signal()
     }
-    if sem.wait(timeout: .now() + 10) == .timedOut { return .bad("timeout", "The app took too long to open.") }
+    // Large apps can take a while to start; the engine allows 30 seconds for this step.
+    if sem.wait(timeout: .now() + 25) == .timedOut { return .bad("timeout", "The app took too long to open.") }
     guard let app = box.app else { return .bad("driver-error", "The app could not be opened.") }
     // Wait for a window, so the next step has something to act on.
     let appEl = AXUIElementCreateApplication(app.processIdentifier)

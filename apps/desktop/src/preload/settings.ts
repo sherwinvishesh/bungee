@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('bungee', {
     ipcRenderer.invoke(SETTINGS.setKey, { kind: String(kind), key: String(key), session: session === true }),
   clearKey: (kind: string): Promise<SettingsView> => ipcRenderer.invoke(SETTINGS.clearKey, { kind: String(kind) }),
   test: (): Promise<ProbeView> => ipcRenderer.invoke(SETTINGS.test),
+  check: (): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke(SETTINGS.check),
   localModels: (baseUrl: string): Promise<{ name: string; bytes: number }[]> => ipcRenderer.invoke(SETTINGS.localModels, { baseUrl: String(baseUrl ?? '') }),
   setBehaviour: (b: { mode?: string; level?: string; screenshots?: string }): Promise<SettingsView> => ipcRenderer.invoke(SETTINGS.setBehaviour, { mode: b.mode, level: b.level, screenshots: b.screenshots }),
   openPermission: (pane: string) => ipcRenderer.send(SETTINGS.openPermission, { pane: String(pane) }),

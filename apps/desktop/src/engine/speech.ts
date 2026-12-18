@@ -16,6 +16,7 @@ import {
   nothingSaid,
   Recognizer,
   removeSpeechModel,
+  onlyFiller,
   resolveSpoken,
   SAMPLE_RATE,
   SpeechDownloadError,
@@ -164,7 +165,10 @@ export class SpeechService {
     if (nothingSaid(samples, sampleRate)) return { heard: '', text: '', corrected: false, run: false, ms: Date.now() - started };
     if (!(await isInstalled(this.model, this.dir))) throw new Error('Push-to-talk needs the speech model. Download it in Settings, under Voice.');
     const rec = await this.ready();
-    const heard = await rec.transcribe(samples, sampleRate);
+    const raw = await rec.transcribe(samples, sampleRate);
+    // "Um", "okay" or a recogniser's "Thank you." on a breath: nothing was asked.
+    const heard = onlyFiller(raw) ? '' : raw;
+    if (!heard) return { heard: '', text: '', corrected: false, run: false, ms: Date.now() - started };
     this.snapper ??= new CommandSnapper({ os: this.o.os });
     const s = resolveSpoken(heard, this.snapper, this.o.os);
     return { heard, text: s.text, corrected: s.corrected, run: s.run, ms: Date.now() - started };

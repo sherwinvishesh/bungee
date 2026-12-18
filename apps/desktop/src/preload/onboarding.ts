@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('bungee', {
   setKey: (kind: string, key: string, session: boolean): Promise<{ ok: boolean; message: string; view: SettingsView }> =>
     ipcRenderer.invoke(SETTINGS.setKey, { kind: String(kind), key: String(key), session: session === true }),
   test: (): Promise<ProbeView> => ipcRenderer.invoke(SETTINGS.test),
+  check: (): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke(SETTINGS.check),
   pull: (model: string): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke(ONBOARD.pull, { model: String(model) }),
   cancelPull: () => ipcRenderer.send(ONBOARD.cancelPull),
   permissions: (): Promise<PermissionView | null> => ipcRenderer.invoke(ONBOARD.permissions),

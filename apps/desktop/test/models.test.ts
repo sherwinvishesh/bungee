@@ -81,6 +81,23 @@ describe('keys', () => {
     expect(cipher.calls).toBe(0);
   });
 
+  it('opens the secret store once at start only when a key is saved, and never throws', () => {
+    fresh();
+    let decrypts = 0;
+    const counting = (broken = false): Cipher => {
+      const c = fakeCipher({ broken });
+      const inner = c.decryptString;
+      return { ...c, decryptString: (b: Buffer) => (decrypts++, inner(b)) };
+    };
+    new KeyStore(dir, counting()).unlock();
+    expect(decrypts).toBe(0);
+    new KeyStore(dir, fakeCipher()).set('openai', KEY);
+    new KeyStore(dir, counting()).unlock();
+    expect(decrypts).toBe(1);
+    expect(() => new KeyStore(dir, counting(true)).unlock()).not.toThrow();
+    expect(decrypts).toBe(2);
+  });
+
   it('treats a key that no longer decrypts as missing', () => {
     fresh();
     new KeyStore(dir, fakeCipher()).set('gemini', KEY);

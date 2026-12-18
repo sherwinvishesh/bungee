@@ -83,7 +83,10 @@ export class Bar {
       maximizable: false,
       fullscreenable: false,
       skipTaskbar: true,
-      hasShadow: true,
+      // The panel draws its own border and shadow. A system shadow or rounded frame here would
+      // outline the whole transparent window and show as a second border around the panel.
+      hasShadow: false,
+      roundedCorners: false,
       alwaysOnTop: true,
       // A non-activating panel on macOS: typing here does not make Bungee the active app.
       type: process.platform === 'darwin' ? 'panel' : 'toolbar',
@@ -273,7 +276,10 @@ export class ApprovalWindow {
       fullscreenable: false,
       skipTaskbar: true,
       alwaysOnTop: true,
-      hasShadow: true,
+      // The panel draws its own border and shadow. A system shadow or rounded frame here would
+      // outline the whole transparent window and show as a second border around the panel.
+      hasShadow: false,
+      roundedCorners: false,
       title: 'Bungee needs your answer',
       backgroundColor: '#00000000',
       webPreferences: secure('approve'),

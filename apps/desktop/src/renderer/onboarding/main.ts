@@ -10,6 +10,7 @@ interface Bridge {
   setModel(choice: ModelChoice): Promise<SettingsView>;
   setKey(kind: string, key: string, session: boolean): Promise<{ ok: boolean; message: string; view: SettingsView }>;
   test(): Promise<ProbeView>;
+  check(): Promise<{ ok: boolean; message: string }>;
   pull(model: string): Promise<{ ok: boolean; message: string }>;
   cancelPull(): void;
   permissions(): Promise<PermissionView | null>;
@@ -364,7 +365,17 @@ async function saveKey(): Promise<boolean> {
     }
     const v = await bungee.setModel({ kind, model: kindInfo(kind).defaultModel });
     accept(v, keyMsg);
-    if (!v.model.problem) say(keyMsg, `${r.message} Bungee will use ${v.model.label}.`, 'good');
+    if (!v.model.problem) {
+      say(keyMsg, 'Checking the key…');
+      const c = await bungee.check();
+      if (!c.ok) {
+        say(keyMsg, `${c.message} Paste the key again.`, 'bad');
+        renderKeyHelp();
+        keyInput.focus();
+        return false;
+      }
+      say(keyMsg, `${r.message} It works: Bungee will use ${v.model.label}.`, 'good');
+    }
     renderKeyHelp();
     reveal(keyMsg);
     return true;

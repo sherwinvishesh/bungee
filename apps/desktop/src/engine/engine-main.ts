@@ -289,7 +289,9 @@ async function submit(text: string, o: SubmitOptions): Promise<SubmitOutcome> {
     e.steer(text, o.source);
     return { kind: 'steered' };
   }
-  if (m) return { kind: 'instant', result: await e.runInstant(text, m.steps, taskOptions(o)) };
+  // A short command whose app or control is not there ("open new chrome tab", "go to youtube")
+  // is a request for the model, when there is one, rather than a failure.
+  if (m && (o.instantOnly || !model.usable || (await e.instantFits(m.steps, taskOptions(o))))) return { kind: 'instant', result: await e.runInstant(text, m.steps, taskOptions(o)) };
   if (!model.usable) return { kind: 'refused', message: `${model.status().problem ?? 'No model is set up.'} Until then Bungee can run short commands such as "scroll down" or "open TextEdit".` };
   return { kind: 'model', result: await e.run(text, taskOptions(o)) };
 }
@@ -309,6 +311,23 @@ async function snapBackNow(h: SnapBackHow): Promise<SubmitOutcome> {
 }
 
 /** A short test of the chosen model: can it see, use tools, follow a schema, and how fast is it. */
+/**
+ * One tiny request, so a key that is wrong, out of credit or not allowed the model shows up
+ * when it is saved rather than in the middle of a task. Only those problems count: being
+ * offline for a moment is not the key's fault.
+ */
+async function checkModel(): Promise<{ ok: boolean; message: string }> {
+  if (!model.usable) return { ok: false, message: model.status().problem ?? 'No model is set up.' };
+  try {
+    const req = { system: 'Answer with one word.', messages: [{ role: 'user' as const, content: [{ type: 'text' as const, text: 'Say ok.' }] }], maxOutputTokens: 16, temperature: 0, thinking: 'off' as const };
+    for await (const ev of model.stream(req, AbortSignal.timeout(30_000))) if (ev.type === 'done') break;
+    return { ok: true, message: '' };
+  } catch (e) {
+    const keyProblem = e instanceof ProviderError && (e.code === 'auth' || e.code === 'quota' || e.code === 'model-missing');
+    return { ok: !keyProblem, message: keyProblem ? e.message : '' };
+  }
+}
+
 async function probe(): Promise<ProbeView> {
   const signal = AbortSignal.timeout(60_000);
   try {
@@ -509,6 +528,8 @@ async function call(m: string, p: Record<string, unknown>): Promise<unknown> {
       return model.status();
     case 'probe-model':
       return probe();
+    case 'check-model':
+      return checkModel();
     case 'local-models':
       return localModels(typeof p.baseUrl === 'string' ? p.baseUrl : undefined);
     case 'pull-model':

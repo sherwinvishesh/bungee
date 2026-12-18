@@ -92,7 +92,7 @@ export type ToEngine =
 /** Snap back the last task, its last step ("undo that"), or back to just after a step. */
 export type SnapBackHow = { how: 'task' } | { how: 'step' } | { how: 'to'; step: number };
 
-export type EngineMethod = 'submit' | 'snap-back' | 'timeline' | 'stop' | 'steer' | 'status' | 'permissions' | 'request-permission' | 'open-settings' | 'set-own-pids' | 'look' | 'read-field' | 'agent-act' | 'agent-read' | 'agent-screenshot' | 'agent-apps' | 'set-files' | 'set-model' | 'model-status' | 'probe-model' | 'local-models' | 'pull-model' | 'cancel-pull' | SpeechMethod;
+export type EngineMethod = 'submit' | 'snap-back' | 'timeline' | 'stop' | 'steer' | 'status' | 'permissions' | 'request-permission' | 'open-settings' | 'set-own-pids' | 'look' | 'read-field' | 'agent-act' | 'agent-read' | 'agent-screenshot' | 'agent-apps' | 'set-files' | 'set-model' | 'model-status' | 'probe-model' | 'check-model' | 'local-models' | 'pull-model' | 'cancel-pull' | SpeechMethod;
 
 export type SpeechMethod = 'speech-status' | 'speech-download' | 'speech-cancel-download' | 'speech-remove' | 'speech-prepare' | 'speech-transcribe';
 

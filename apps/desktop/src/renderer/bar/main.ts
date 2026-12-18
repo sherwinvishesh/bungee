@@ -13,6 +13,7 @@ interface Bridge extends VoiceBridge {
   showSettings(): void;
   painted(): void;
   snapBack(how: 'task' | 'step' | 'to', step?: number): void;
+  acceptOffer(): void;
   onView(cb: (v: BarView) => void): void;
   onFocus(cb: () => void): void;
 }
@@ -29,6 +30,7 @@ const state = $<HTMLElement>('state');
 const from = $<HTMLElement>('from');
 const step = $<HTMLElement>('step');
 const message = $<HTMLElement>('message');
+const offer = $<HTMLButtonElement>('offer');
 const perm = $<HTMLElement>('perm');
 const permText = $<HTMLElement>('perm-text');
 const permAx = $<HTMLButtonElement>('perm-ax');
@@ -99,6 +101,8 @@ function render(v: BarView): void {
   from.textContent = v.busy && v.from === 'command line' ? 'Asked from the command line' : v.busy && v.from === 'connected agent' ? 'Asked by a connected agent' : '';
   step.textContent = v.step;
   message.textContent = v.message;
+  offer.hidden = v.busy || !v.offer;
+  offer.textContent = v.offer?.label ?? '';
 
   const p = v.permissions;
   const needAx = p?.accessibility === 'denied';
@@ -380,6 +384,7 @@ window.addEventListener('keydown', (e) => {
 
 mode.addEventListener('change', () => bungee.setMode(mode.value as ModeName));
 stop.addEventListener('click', () => bungee.stop());
+offer.addEventListener('click', () => bungee.acceptOffer());
 permAx.addEventListener('click', () => bungee.openSettings('accessibility'));
 permSr.addEventListener('click', () => bungee.openSettings('screenRecording'));
 prefs.addEventListener('click', () => bungee.showSettings());

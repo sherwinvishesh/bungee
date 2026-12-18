@@ -10,6 +10,7 @@ interface Bridge {
   setKey(kind: string, key: string, session: boolean): Promise<{ ok: boolean; message: string; view: SettingsView }>;
   clearKey(kind: string): Promise<SettingsView>;
   test(): Promise<ProbeView>;
+  check(): Promise<{ ok: boolean; message: string }>;
   localModels(baseUrl: string): Promise<{ name: string; bytes: number }[]>;
   setBehaviour(b: { mode?: string; level?: string; screenshots?: string }): Promise<SettingsView>;
   openPermission(pane: 'accessibility' | 'screenRecording'): void;
@@ -224,6 +225,15 @@ async function saveKey(session: boolean): Promise<boolean> {
     return false;
   }
   say(r.message, 'good');
+  // Only the model in use can be checked; a key for another provider is checked once it is chosen.
+  if (r.view.choice.kind === draft && !r.view.model.problem) {
+    const c = await bungee.check();
+    if (!c.ok) {
+      say(c.message, 'bad');
+      return false;
+    }
+    say(`${r.message} It works.`, 'good');
+  }
   return true;
 }
 
