@@ -8,7 +8,7 @@
 import { DriverError, modelToDesktop, type ActionReceipt, type AppInfo, type DesktopDriver, type DriverAction, type ElementState, type Frame, type FrameGeometry, type InputMode, type ModelCoordinateSpace, type Rect, type Snapshot, type SnapshotElement, type Target, type UserInputEvent } from '@bungee/driver';
 import { changesSomething, describeAction, endsBatch, type ModelAction } from '../actions/types';
 import { REPLY_SCHEMA } from '../actions/schema';
-import { readThought } from '../actions/stream-parser';
+import { readGoal, readThought } from '../actions/stream-parser';
 import { matchAppName, appNameCloseness } from './app-names';
 import { evaluate, type ApprovalLevel, type Verdict } from '../gate/gate';
 import { appMatches, DEFAULT_EXCLUDED_APPS, type AppEntry } from '../gate/apps';
@@ -243,6 +243,8 @@ interface Running {
   done: string[];
   /** Names of the last things clicked, so a wrong result can be traced to a wrong button. */
   pressed: string[];
+  /** What the model said, on its first turn, the screen will show when the task is done. */
+  goal: string | null;
   steering: string[];
   /** The request and later words from the person. The gate's recipient and personal-data rules read only these. */
   personWords: string[];
@@ -521,6 +523,7 @@ export class Engine {
       usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
       done: [],
       pressed: [],
+      goal: null,
       steering: [],
       personWords: o.source === 'person' ? [request] : [],
       appPin: o.appId ?? null,
@@ -605,7 +608,7 @@ export class Engine {
       const seenApp = this.hidden(snap, r.o) ? undefined : snap.app?.name;
       history.push({ role: 'user', text: feedback.trim() || 'Here is the screen now.', screen, ...(frame ? { image: frame.part } : {}), ...(seenApp ? { app: seenApp } : {}) });
       notes = [];
-      const req = this.buildRequest(history, r.o);
+      const req = this.buildRequest(history, r.o, r.goal);
       const gen = ++this.generation;
       r.turns += 1;
       const turnAc = new AbortController();
@@ -638,6 +641,7 @@ export class Engine {
               thought = readThought(textSeen);
               if (thought) this.emit({ type: 'thought', task: r.task, text: thought });
             }
+            if (r.goal === null && r.turns === 1) r.goal = readGoal(textSeen);
             continue;
           }
           if (ev.type === 'usage') {
@@ -672,7 +676,8 @@ export class Engine {
             if (slip && rejectedDone < 2) {
               rejectedDone += 1;
               if (slip === noEvidence) askedEvidence = true;
-              notes.push(r.pressed.length ? `${slip} The last buttons pressed were, in order: ${r.pressed.map((n) => JSON.stringify(n)).join(', ')}.` : slip);
+              // The buttons pressed help only with a wrong result, not with missing evidence.
+              notes.push(r.pressed.length && slip !== noEvidence ? `${slip} The last buttons pressed were, in order: ${r.pressed.map((n) => JSON.stringify(n)).join(', ')}.` : slip);
               break;
             }
             endTurn = this.finish(r, a, snap);
@@ -1019,7 +1024,9 @@ export class Engine {
     this.d.journal.outcome(r.task, step, { ok: true, confirmed: done.confirmed, undo: done.undo });
     r.done.push(described);
     this.emit({ type: 'step', task: r.task, step, described, label, status: 'done', reversibility: 'can', target: targetInfo });
-    return { kind: 'acted', ...(done.confirmed ? {} : { note: `After ${described}, Bungee could not confirm the result. Check with list before going on.` }), endBatch: approved || verdict.decision === 'ask' };
+    // A file manager window can take a moment to show a change; the check on disk is what counts.
+    const note = done.confirmed ? `Done and checked on disk: ${described}. A file manager window may not show it yet; trust this check over the window.` : `After ${described}, Bungee could not confirm the result. Check with list before going on.`;
+    return { kind: 'acted', note, endBatch: approved || verdict.decision === 'ask' };
   }
 
   /** Opens a folder for an instant command. Harmless, but still journaled so snap back can close the window. */
@@ -1374,7 +1381,7 @@ export class Engine {
     return { part: { type: 'image', png: f.png, width: f.width, height: f.height }, geometry: { region: f.region, width: f.width, height: f.height } };
   }
 
-  private buildRequest(history: Turn[], o: TaskOptions): TurnRequest {
+  private buildRequest(history: Turn[], o: TaskOptions, goal: string | null = null): TurnRequest {
     const first = history[0]!;
     const rest = history.slice(1).slice(-o.historyTurns * 2);
     const turns = [first, ...rest];
@@ -1385,7 +1392,9 @@ export class Engine {
     const messages: ChatMessage[] = [];
     turns.forEach((t, i) => {
       const earlier = i === otherApp && t.app ? rememberedScreen(t.screen!, t.app) : '(Earlier screen not repeated.)';
-      const text = t.screen ? (i === lastScreen ? `${t.text}\n\n${t.screen}` : `${t.text}\n\n${earlier}`) : t.text;
+      // The goal goes on the newest turn only: the model compares that screen with it.
+      const said = goal && i === turns.length - 1 && i > 0 ? `${t.text}\n\nYour goal, from your first turn: ${goal}` : t.text;
+      const text = t.screen ? (i === lastScreen ? `${said}\n\n${t.screen}` : `${said}\n\n${earlier}`) : said;
       // Only the latest screenshot is sent; earlier ones are dropped with their screens.
       const parts: ContentPart[] = [{ type: 'text', text }, ...(i === lastScreen && t.image ? [t.image] : [])];
       const prev = messages.at(-1);

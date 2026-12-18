@@ -294,11 +294,21 @@ export function parseReply(text: string, truncated = false): { items: ParsedItem
 
 /** The plan a reply gives before its actions, once that string is complete; null until then or if there is none. */
 export function readThought(text: string): string | null {
-  const m = /"thought"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(text);
+  return readText(text, 'thought', 400);
+}
+
+/** What the model says the screen will show once the whole task is done; null if the reply sets none. */
+export function readGoal(text: string): string | null {
+  return readText(text, 'goal', 300);
+}
+
+/** A top-level string of the reply, once it is complete, on one line and cut to `max` characters. */
+function readText(text: string, key: string, max: number): string | null {
+  const m = new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`).exec(text);
   if (!m) return null;
   try {
     const t = (JSON.parse(`"${m[1]}"`) as string).replace(/\s+/g, ' ').trim();
-    return t ? t.slice(0, 400) : null;
+    return t ? t.slice(0, max) : null;
   } catch {
     return null;
   }

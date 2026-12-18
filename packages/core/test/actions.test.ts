@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
-import { ActionStreamParser, INSTRUCTIONS, REPLY_SCHEMA, normaliseRef, parseReply, readThought, repairJsonText, validateAction, type ModelAction } from '../src/index';
+import { ActionStreamParser, INSTRUCTIONS, REPLY_SCHEMA, normaliseRef, parseReply, readGoal, readThought, repairJsonText, validateAction, type ModelAction } from '../src/index';
 
 const actionsOf = (text: string, truncated = false) => {
   const r = parseReply(text, truncated);
@@ -178,9 +178,10 @@ describe('reply schema', () => {
     // Field names quoted in the instructions' action list, e.g. "double":true.
     const offered = new Set([...INSTRUCTIONS.matchAll(/"([a-z]+)":/g)].map((m) => m[1]!));
     offered.delete('actions');
-    // The plan the model writes before its actions sits beside them, not in an action.
+    // The plan and the goal the model writes before its actions sit beside them, not in an action.
     offered.delete('thought');
-    expect(Object.keys(REPLY_SCHEMA.properties)).toContain('thought');
+    offered.delete('goal');
+    expect(Object.keys(REPLY_SCHEMA.properties)).toEqual(expect.arrayContaining(['thought', 'goal']));
     const allowed = Object.keys(REPLY_SCHEMA.properties.actions.items.properties);
     expect([...offered].filter((f) => !allowed.includes(f))).toEqual([]);
     expect(offered.size).toBeGreaterThan(10);
@@ -200,5 +201,13 @@ describe('the plan before the actions', () => {
     expect(readThought('{"thought":"Open Chr')).toBeNull();
     expect(readThought('{"actions":[]}')).toBeNull();
     expect(readThought('{"thought":"  ","actions":[]}')).toBeNull();
+  });
+
+  it('reads the goal the model sets on its first turn, and still reads its actions', () => {
+    const reply = '{"thought":"Open Calculator, then work out 27 x 4.","goal":"Calculator\'s display shows 108.","actions":[{"do":"open","app":"Calculator"}]}';
+    expect(readGoal(reply)).toBe("Calculator's display shows 108.");
+    expect(readThought(reply)).toBe('Open Calculator, then work out 27 x 4.');
+    expect(parseReply(reply).items.map((i) => (i.ok ? i.action.do : 'bad'))).toEqual(['open']);
+    expect(readGoal('{"thought":"x","actions":[]}')).toBeNull();
   });
 });

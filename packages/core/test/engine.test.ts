@@ -832,6 +832,24 @@ describe('instant commands and the network guard', () => {
     expect(r.desk.app('app.bungee.playground.danger').counters['en-send']).toBeUndefined();
   });
 
+  it('repeats the goal the model set on its first turn, so it can tell when the screen matches it', async () => {
+    const r0 = await rig([scenes.togglesApp()], []);
+    const dark = r0.ref('Dark mode');
+    const r = await rig(
+      [scenes.togglesApp()],
+      [
+        { text: JSON.stringify({ thought: 'Turn on dark mode.', goal: 'The Dark mode switch is on.', actions: [{ do: 'check', ref: dark, on: true }] }) },
+        { actions: [{ do: 'done', summary: 'Dark mode is on.', evidence: [dark] }] },
+      ],
+    );
+    const res = await r.engine.run('turn on dark mode', FAST);
+    expect(res.status).toBe('done');
+    expect(told(r.model.requests[0])).not.toContain('Your goal');
+    // Only the newest turn carries it, so it is not repeated down the history.
+    const last = r.model.requests[1]!.messages.at(-1)!;
+    expect(last.content.map((c) => ('text' in c ? c.text : '')).join('\n')).toContain('Your goal, from your first turn: The Dark mode switch is on.');
+  });
+
   it('says when a short command does not fit the screen, so the words can go to the model', async () => {
     const r = await rig([scenes.togglesApp()], []);
     // "open new chrome tab" or "go to youtube" name no app here; "click enter" names no control.

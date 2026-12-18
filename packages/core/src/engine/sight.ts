@@ -84,10 +84,10 @@ export function decideFrame(i: SightInput): { send: boolean; why: string } {
 export function frameNote(f: FrameGeometry, points: ModelCoordinateSpace = 'frame-pixels'): string {
   switch (points) {
     case 'normalized-1000':
-      return 'A screenshot of this window is attached. For a click on something the list does not name, give x and y from 0 to 1000 across the screenshot: 0,0 is the top left corner and 1000,1000 the bottom right.';
+      return 'A screenshot of this window is attached. Click an element of the list by its reference, even one shown as (no name): the list follows the order of the window itself, which in most apps runs top to bottom and left to right. Only for something missing from the list, give x and y from 0 to 1000 across the screenshot: 0,0 is the top left corner and 1000,1000 the bottom right.';
     case 'normalized-1':
-      return 'A screenshot of this window is attached. For a click on something the list does not name, give x and y from 0 to 1 across the screenshot: 0,0 is the top left corner and 1,1 the bottom right.';
+      return 'A screenshot of this window is attached. Click an element of the list by its reference, even one shown as (no name): the list follows the order of the window itself, which in most apps runs top to bottom and left to right. Only for something missing from the list, give x and y from 0 to 1 across the screenshot: 0,0 is the top left corner and 1,1 the bottom right.';
     case 'frame-pixels':
-      return `A screenshot of this window is attached, ${f.width}×${f.height} pixels. For a click on something the list does not name, give x and y in pixels of that screenshot.`;
+      return `A screenshot of this window is attached, ${f.width}×${f.height} pixels. Click an element of the list by its reference, even one shown as (no name): the list follows the order of the window itself, which in most apps runs top to bottom and left to right. Only for something missing from the list, give x and y in pixels of that screenshot.`;
   }
 }

@@ -484,6 +484,10 @@ describe('file tools in the engine', () => {
     expect(existsSync(join(root, 'plan.md'))).toBe(true);
     // The listing went back to the model as data.
     expect(JSON.stringify(r.model.requests.map((q) => q.messages))).toContain('- notes.txt (12 B)');
+    // A change checked on disk is reported as such, so a file manager that has not caught up yet does not mislead the model.
+    const afterRename = JSON.stringify(r.model.requests[2]!.messages.at(-1));
+    expect(afterRename).toContain('Done and checked on disk: rename');
+    expect(afterRename).toContain('trust this check');
     // The system prompt names the approved folder.
     expect(r.model.requests[0]!.system).toContain(JSON.stringify(root));
     // Only the bin asked, at the default level.
