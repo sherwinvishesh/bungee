@@ -14,6 +14,8 @@ import {
   Vault,
   type Bin,
   installNetworkGuard,
+  readToken,
+  tokenPath,
   Journal,
   userExclusions,
   validateAction,
@@ -26,6 +28,7 @@ import {
   type ProviderInfo,
   type TaskOptions,
 } from '@bungee/core';
+import { openDoor } from './bench-door';
 import { DriverError, HelperDriver, type Snapshot, type Target } from '@bungee/driver';
 import { createProvider, OllamaProvider, type ProviderConfig } from '@bungee/providers';
 import type { EngineConfig, EngineModel, FilesConfig, FromEngine, SnapBackHow, SubmitOptions, SubmitOutcome, ToEngine } from '../shared/engine-protocol';
@@ -272,6 +275,9 @@ async function start(c: EngineConfig): Promise<void> {
   requests = new Requests({ engine, model, front: () => d.snapshot({ maxElements: 1, timeoutMs: 1500 }), os: c.os, taskOptions });
   try {
     const hello = await d.start();
+    if (process.env.BUNGEE_BUILD !== 'release' && process.env.BUNGEE_GAUNTLET === '1') {
+      openDoor(join(c.dataDir, 'gauntlet.sock'), readToken(tokenPath(c.dataDir)), d);
+    }
     send({ t: 'ready', helper: { version: hello.version, pid: hello.pid, permissions: hello.permissions } });
   } catch (e) {
     send({ t: 'ready', helper: null, problem: (e as Error).message });
