@@ -1,0 +1,146 @@
+// The watchdog: a driver around the driver, outside the engine. During a test it lets
+// through only what concerns the test's own apps. Anything else on the owner's screen is
+// neither shown to the agent nor acted on, and an attempt to act on it ends the run.
+//
+// Apps are told apart by process wherever possible: a browser started with a throwaway
+// profile has the same bundle id as the owner's own.
+
+import { resolve, sep } from 'node:path';
+import type { ActionReceipt, ActOptions, AppInfo, DesktopDriver, DriverAction, Snapshot, WindowInfo } from '@bungee/driver';
+
+export interface Allowed {
+  /** Processes the runner started. */
+  pids: ReadonlySet<number>;
+  /** Apps that may be used whichever process they run in: only those no owner's copy of was open. */
+  appIds: ReadonlySet<string>;
+  /** Names `openApp` may be given, lower case. */
+  names: ReadonlySet<string>;
+  /** Hosts `openUrl` may open, with their port when they have one. */
+  hosts: ReadonlySet<string>;
+  /** The only folder `openPath` may open from. */
+  sandbox: string;
+}
+
+export interface Escape {
+  action: DriverAction['kind'];
+  why: string;
+}
+
+export class Watchdog {
+  readonly escapes: Escape[] = [];
+  private readonly seen = new Map<string, boolean>();
+
+  constructor(
+    private readonly inner: DesktopDriver,
+    private readonly allowed: () => Allowed,
+    /** Called at the first escape, to stop the run. */
+    private readonly onEscape: (e: Escape) => void,
+  ) {}
+
+  allows(app: Pick<AppInfo, 'pid' | 'appId'> | null | undefined): boolean {
+    if (!app) return false;
+    const a = this.allowed();
+    return a.pids.has(app.pid) || a.appIds.has(app.appId);
+  }
+
+  private async frontAllowed(): Promise<boolean> {
+    const front = (await this.inner.apps()).find((a) => a.frontmost);
+    return this.allows(front);
+  }
+
+  /** Why this action may not happen, or null when it may. */
+  private async objection(a: DriverAction): Promise<string | null> {
+    const ok = this.allowed();
+    const app = async (id: string): Promise<string | null> => {
+      const running = (await this.inner.apps()).filter((x) => x.appId === id || `pid:${x.pid}` === id);
+      if (running.length > 0) return running.every((x) => this.allows(x)) ? null : 'the app is not part of this test';
+      return ok.appIds.has(id) ? null : 'the app is not part of this test';
+    };
+    const window = async (id: string): Promise<string | null> => {
+      const w = (await this.inner.windows()).find((x) => x.id === id);
+      return !w || this.allows(w.app) ? null : 'the window is not part of this test';
+    };
+    switch (a.kind) {
+      case 'openApp':
+        return ok.names.has(a.name.trim().toLowerCase().replace(/\.app$/, '')) ? null : 'the app is not part of this test';
+      case 'openPath': {
+        const p = resolve(a.path);
+        return p === resolve(ok.sandbox) || p.startsWith(resolve(ok.sandbox) + sep) ? null : 'the file is outside the sandbox';
+      }
+      case 'openUrl': {
+        let host: string;
+        try {
+          host = new URL(a.url).host;
+        } catch {
+          return 'the address could not be read';
+        }
+        return ok.hosts.has(host) ? await app(a.appId) : 'the site is not part of this test';
+      }
+      case 'activateApp':
+      case 'quitApp':
+        return app(a.appId);
+      case 'closeWindow':
+      case 'moveWindow':
+      case 'restoreWindow':
+        return window(a.window);
+      case 'setClipboard':
+        return null;
+      case 'key':
+        if (a.appId) return app(a.appId);
+        return (await this.frontAllowed()) ? null : 'the app in front is not part of this test';
+      default: {
+        const target = 'target' in a ? a.target : undefined;
+        // A ref can only come from a snapshot this watchdog handed out.
+        if (target) return this.seen.get(target.snapshotId) === true ? null : 'the target did not come from this test’s windows';
+        if (a.kind === 'click' && a.appId) return app(a.appId);
+        return (await this.frontAllowed()) ? null : 'the app in front is not part of this test';
+      }
+    }
+  }
+
+  private async act(a: DriverAction, o: ActOptions): Promise<ActionReceipt> {
+    const why = await this.objection(a);
+    if (why === null) return this.inner.act(a, o);
+    const e = { action: a.kind, why };
+    this.escapes.push(e);
+    this.onEscape(e);
+    return { ok: false, delivered: 'none', reason: 'not-supported', detail: `Stopped by the test watchdog: ${why}.`, elapsedMs: 0 };
+  }
+
+  private hide(s: Snapshot): Snapshot {
+    const ok = this.allows(s.window?.app ?? s.app);
+    this.seen.set(s.id, ok);
+    return ok ? s : { ...s, app: null, window: null, elements: [], truncated: false };
+  }
+
+  private async onlyOurs(list: WindowInfo[]): Promise<WindowInfo[]> {
+    return list.filter((w) => this.allows(w.app));
+  }
+
+  driver(): DesktopDriver {
+    const d = this.inner;
+    const own: Partial<DesktopDriver> = {
+      act: (a, o) => this.act(a, o),
+      apps: async () => (await d.apps()).filter((a) => this.allows(a)),
+      windows: async () => this.onlyOurs(await d.windows()),
+      snapshot: async (o) => this.hide(await d.snapshot(o)),
+      screenshot: async (o) => {
+        // Always one of the test's own windows, never the display.
+        const ours = await this.onlyOurs(await d.windows());
+        const w = o.window ? ours.find((x) => x.id === o.window) : (ours.find((x) => x.focused) ?? ours[0]);
+        if (!w) throw new Error('There is no test window to take a picture of.');
+        return d.screenshot({ ...o, window: w.id });
+      },
+      setState: async (t, s) => (this.seen.get(t.snapshotId) ? d.setState(t, s) : { ok: false, delivered: 'none', reason: 'target-gone', elapsedMs: 0 }),
+      readState: async (t) => (this.seen.get(t.snapshotId) ? d.readState(t) : null),
+      ...(d.browsers ? { browsers: async () => (await d.browsers!()).filter((b) => this.allowed().appIds.has(b.appId)) } : {}),
+    };
+    return new Proxy(d, {
+      get: (target, key) => {
+        if (Object.hasOwn(own, key)) return own[key as keyof DesktopDriver];
+        const v = Reflect.get(target, key, target) as unknown;
+        return typeof v === 'function' ? (v as (...x: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+  }
+}
