@@ -440,6 +440,7 @@ const ptt = new PushToTalk(bungee, {
   level: (x: number) => setLevel(x),
   result: (r: VoiceResult) => voiceResult(r),
 });
+void ptt.warm();
 
 function setVoice(s: VoiceShow, ms = 0): void {
   clearTimeout(voiceTimer);

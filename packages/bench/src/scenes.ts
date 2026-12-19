@@ -301,7 +301,7 @@ export function browserApp(): { spec: FakeAppSpec; state: BrowserState } {
       }
       // The misheard names lead nowhere, as they do on the real web.
       if (/^fand[aeiou]ng[aeiou]\./.test(host) && !host.startsWith('fandango.')) return show(desk, app, 'other', `https://${host}${path}`, `${host}: This site can’t be reached`);
-      return show(desk, app, 'other', `https://${host}${path}`, host);
+      return show(desk, app, 'other', `https://${host}${path}`, host === 'fandango.com' ? 'Fandango: Movie Tickets and Showtimes' : host);
     }
     desk.node(app.appId, 'g-query').value = text;
     desk.node(app.appId, 'g-youtube').hidden = !/you\s*tube/i.test(text);

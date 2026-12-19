@@ -172,6 +172,23 @@ export class PushToTalk {
     this.pending = null;
   }
 
+  /**
+   * Wakes the browser's audio process, which is slow only the first time (up to seconds on a busy
+   * computer), so the first words after Bungee starts are not lost. The microphone is not opened:
+   * this lists the devices and loads the recorder, and nothing listens.
+   */
+  async warm(): Promise<void> {
+    if (this.phase !== 'idle') return;
+    try {
+      await navigator.mediaDevices.enumerateDevices();
+      const ctx = new AudioContext({ sampleRate: RATE, latencyHint: 'interactive' });
+      await ctx.audioWorklet.addModule('capture.js');
+      await ctx.close();
+    } catch {
+      // Only slower the first time.
+    }
+  }
+
   private async open(): Promise<Mic> {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true }, video: false });
     let ctx: AudioContext;

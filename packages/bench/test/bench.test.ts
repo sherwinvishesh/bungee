@@ -164,7 +164,7 @@ const SOLVERS: Record<string, () => ScriptedModel> = {
     };
   }),
   'misheard-site': solver(() => (s) => {
-    const page = s.ref('webarea', 'fandango.com');
+    const page = s.ref('webarea', 'Fandango: Movie Tickets and Showtimes');
     return page ? done('Chrome shows Fandango.', [page]) : [{ do: 'go', url: 'https://www.fandango.com' }];
   }),
   'switch-profile': solver(() => (s) => {
