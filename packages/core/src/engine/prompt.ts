@@ -75,9 +75,9 @@ export function contextBlock(c: { now: Date; os: string; running: readonly { nam
   return `<context>\n${lines.join('\n')}\n</context>`;
 }
 
-/** Goes with words that were spoken. `alike` pairs a word with an open app whose name sounds like it. */
-export function spokenBlock(alike: readonly { word: string; name: string }[]): string {
-  const hint = alike.map((x) => ` ${JSON.stringify(x.word)} sounds like ${x.name}, which is open. If the word is the name of what to go to or use, take it as that app, not a website.`).join('');
+/** Goes with words that were spoken. `alike` pairs a word with an open app whose name sounds like it, `onScreen` with a word on the screen. */
+export function spokenBlock(alike: readonly { word: string; name: string }[], onScreen: readonly { word: string; name: string }[] = []): string {
+  const hint = alike.map((x) => ` ${JSON.stringify(x.word)} sounds like ${x.name}, which is open. If the word is the name of what to go to or use, take it as that app, not a website.`).join('') + onScreen.map((x) => ` ${JSON.stringify(x.word)} sounds like ${JSON.stringify(x.name)}, a word on the screen. If ${JSON.stringify(x.word)} makes little sense in the request, they said ${JSON.stringify(x.name)}.`).join('');
   return `The person said this aloud and speech recognition wrote it down, so names of people, sites, apps and things may be spelled wrong. First work out what they most likely said.${hint} When a name is not on the screen exactly as written, look for one that sounds like it: first among the open apps, tabs and names on the screen, only then among well-known sites. An odd or unknown name, also in a web address, is nearly always a well-known one misheard. Write the goal and do the task with the name they meant; that is the right one. Do not ask about the spelling. If you took a different name from the one written in this request, say so in the summary.`;
 }
 

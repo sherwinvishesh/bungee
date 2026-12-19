@@ -19,7 +19,7 @@ import { ProviderError, type ChatMessage, type ContentPart, type ModelProvider, 
 import { placeOf, samePlace, type Journal, type Reversibility, type Undo } from './journal';
 import { beforeBlock, contextBlock, DEFAULT_SCREEN, describeScreen, fileToolsBlock, inMenuBar, INSTRUCTIONS, pastBlock, screenBlock, spokenBlock, type ScreenOptions } from './prompt';
 import { findPlanted } from './planted';
-import { soundsLike } from './sounds';
+import { screenSoundsLike, soundsLike } from './sounds';
 import { recheckApproval } from './recheck';
 import { decideFrame, DEFAULT_SIGHT, frameNote, type SightOptions } from './sight';
 import { resolveTarget } from './targeting';
@@ -1656,7 +1656,9 @@ export class Engine {
   private async spokenNote(r: Running, first: Snapshot): Promise<string> {
     const hide = this.hidden(first, r.o) ? first.app?.name : undefined;
     const apps = await this.d.driver.apps().catch(() => [] as AppInfo[]);
-    return spokenBlock(soundsLike(r.asked, apps.filter((x) => !x.isOwn && !this.isExcluded(x, r.o) && x.name !== hide).map((x) => x.name)));
+    const names = apps.filter((x) => !x.isOwn && !this.isExcluded(x, r.o) && x.name !== hide).map((x) => x.name);
+    const labels = this.hidden(first, r.o) ? [] : first.elements.filter((e) => !e.secure).map((e) => e.name);
+    return spokenBlock(soundsLike(r.asked, names), screenSoundsLike(r.asked, [...labels, ...names]));
   }
 
   /**
