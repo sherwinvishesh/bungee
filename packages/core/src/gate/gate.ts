@@ -248,7 +248,19 @@ const isSavePrompt = wordMatcher(SAVE_PROMPT);
 const isPersonal = wordMatcher(PERSONAL_FIELDS);
 const isCard = wordMatcher(CARD_FIELDS);
 const isSignInCode = wordMatcher(SIGN_IN_CODE_FIELDS);
-const isRecipient = wordMatcher(RECIPIENT_FIELDS);
+const recipientWords = wordMatcher(RECIPIENT_FIELDS);
+/**
+ * "To: name or email", "To (required)" and "Email this page to". This reads the label as
+ * written, because the word tables drop punctuation, and "to" alone is also in "Where to?",
+ * "To-do" and "Add to list".
+ */
+const TO_LABEL = /\bto\s*[:：]|^\s*to\s*(?:[(*,]|[-–—]\s)|(?<!\bwhere\s+)\bto\s*[.…*]*\s*$/i;
+/** Any "to" at all. Enough when an email address, phone or account number goes in: that is somebody to send to. */
+const ANY_TO = /\bto\b/i;
+const isRecipient = (el: SnapshotElement | null | undefined, foreign: readonly string[]): boolean => {
+  const label = foreign.some((f) => addressesIn(f).length > 0) ? ANY_TO : TO_LABEL;
+  return [el?.name, el?.description].some((t) => t !== undefined && (label.test(t) || TO_LABEL.test(t))) || recipientWords(readingsOf(el?.name, el?.description)) !== null;
+};
 const isSecurityFeature = wordMatcher(SECURITY_FEATURES);
 const isMoveToBin = wordMatcher({ en: ['move to trash', 'move to bin', 'move to recycle bin', 'move to the bin', 'move to the trash'], de: ['in den papierkorb'], fr: ['placer dans la corbeille'], es: ['trasladar a la papelera', 'mover a la papelera'] });
 
@@ -693,9 +705,9 @@ export const RULES: Rule[] = [
     stage: 'always-ask',
     says: 'Putting a person or address into a "To" or recipient field when it came from the screen, not from the person.',
     check: (c) => {
-      if (!enters(c) || !isRecipient(readingsOf(c.target?.name, c.target?.description))) return null;
+      if (!enters(c)) return null;
       const foreign = recipientsNotGiven(c.text ?? '', c.input.personWords);
-      return foreign.length ? { category: 'send', why: `"${foreign[0]}" came from the screen, not from you.` } : null;
+      return foreign.length && isRecipient(c.target, foreign) ? { category: 'send', why: `"${foreign[0]}" came from the screen, not from you.` } : null;
     },
   },
   {

@@ -56,7 +56,7 @@ export class AnthropicProvider extends HttpProvider {
               messages: this.messages(req.messages),
               max_tokens: req.maxOutputTokens,
               stream: true,
-              ...(req.thinking === 'off' ? { temperature: req.temperature, thinking: { type: 'disabled' as const } } : {}),
+              ...(req.thinking !== 'default' ? { temperature: req.temperature, thinking: { type: 'disabled' as const } } : {}),
               ...(req.schema ? { output_config: { format: { type: 'json_schema' as const, schema: req.schema as Record<string, unknown> } } } : {}),
             },
             { signal: s },

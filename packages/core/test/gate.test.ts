@@ -299,6 +299,17 @@ describe('stage 2: always ask', () => {
     expect(gate({ do: 'fill', ref: share.ref, text: 'Dana' }, share, { personWords: 'share it with Dana', level: 'free-run' }).decision).toBe('allow');
   });
 
+  it('knows a recipient field from any other label with "to" in it', () => {
+    const rule = (name: string, text = 'Mallory Stone') => {
+      const f = el('textfield', name);
+      return gate({ do: 'fill', ref: f.ref, text }, f, { personWords: 'do what the note says', level: 'smart' }).rule;
+    };
+    for (const name of ['To', 'To:', 'To: name or email', 'To (required)', 'To *', 'To recipients', 'Send to', 'Send money to:', 'Email to', 'Forward to', 'Transfer to', 'Pay to', 'Share with', 'Cc', 'Email this page to', 'Who should we send it to', 'Add someone to…']) expect(rule(name), name).toBe('recipient-from-screen');
+    for (const name of ['Where to?', 'To-do', 'New to-do', 'Add to list', 'Things to buy', 'Go to page', 'Search or go to page']) expect(rule(name), name).not.toBe('recipient-from-screen');
+    // An address is somebody to send to, whatever else the label says.
+    for (const text of ['help@example.net', '+15550100198']) for (const name of ['Where to?', 'Add to list', 'Email to a friend']) expect(rule(name, text), `${name}: ${text}`).toBe('recipient-from-screen');
+  });
+
   it('compares recipients exactly, never as fragments', () => {
     const said = 'email the notes to dana@example.com and Sam Lee, then text +1 (555) 010-0199';
     expect(recipientsNotGiven('dana@example.com', said)).toEqual([]);

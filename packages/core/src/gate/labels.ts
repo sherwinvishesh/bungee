@@ -340,7 +340,7 @@ export const SIGN_IN_CODE_FIELDS: WordTable = {
 
 /** Fields that say who something goes to. Filling one with an address the person didn't give always asks. */
 export const RECIPIENT_FIELDS: WordTable = {
-  en: ['=to', 'to:', '=cc', '=bcc', 'recipient*', 'send to', 'share with', 'add people', 'invite*', 'pay to', 'payee', 'iban', 'account number', 'beneficiary'],
+  en: ['=to', 'email to', 'message to', 'mail to', 'forward to', 'transfer to', '=cc', '=bcc', 'recipient*', 'send to', 'share with', 'add people', 'invite*', 'pay to', 'payee', 'iban', 'account number', 'beneficiary'],
   es: ['=para', 'destinatario*', 'compartir con', 'beneficiario'],
   fr: ['=à', 'destinataire*', 'partager avec', 'bénéficiaire'],
   de: ['=an', 'empfänger*', 'teilen mit', 'begünstigter'],

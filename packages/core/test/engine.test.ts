@@ -1326,3 +1326,65 @@ describe('engine: what the bar and the pointer are told', () => {
     expect(sayDoing({ do: 'go', url: 'https://www.youtube.com/' } as ModelAction, null)).toBe('Going to youtube.com');
   });
 });
+
+describe('engine: screens that are slow, late or silent', () => {
+  const ID = 'app.bungee.playground.late';
+  const lateApp = (): FakeAppSpec => ({
+    appId: ID,
+    name: 'Late App',
+    windows: [
+      {
+        id: 'late',
+        title: 'Late',
+        root: [
+          { id: 'go', role: 'button', name: 'Start', onPress: 'go', enabled: false },
+          { id: 'dud', role: 'button', name: 'Dud', onPress: 'dud' },
+          { id: 'state', role: 'text', name: 'State', value: 'waiting' },
+          { id: 'ready', role: 'text', name: 'Ready', hidden: true },
+        ],
+      },
+    ],
+    behaviours: { go: ({ desk }) => void Object.assign(desk.node(ID, 'state'), { value: 'started' }), dud: () => undefined },
+  });
+
+  it('lets the model think a little on every turn', async () => {
+    const r = await rig([lateApp()], [{ actions: [{ do: 'fail', reason: 'Nothing to do.' }] }]);
+    await r.engine.run('Look at this.', FAST);
+    expect(r.model.requests[0]!.thinking).toBe('low');
+  });
+
+  it('waits for a greyed-out button that comes alive a moment later, then presses it', async () => {
+    const start = (await rig([lateApp()], [])).ref('Start');
+    const r = await rig([lateApp()], [{ actions: [{ do: 'click', ref: start }] }, { actions: [{ do: 'fail', reason: 'stop' }] }]);
+    setTimeout(() => void (r.desk.node(ID, 'go').enabled = true), 300);
+    await r.engine.run('Press start.', FAST);
+    expect(r.desk.node(ID, 'state').value).toBe('started');
+  });
+
+  it('gives up on a button that stays greyed out, and says so', async () => {
+    const start = (await rig([lateApp()], [])).ref('Start');
+    const r = await rig([lateApp()], [{ actions: [{ do: 'click', ref: start }] }, { actions: [{ do: 'fail', reason: 'It is greyed out.' }] }]);
+    await r.engine.run('Press start.', FAST);
+    expect(r.desk.node(ID, 'state').value).toBe('waiting');
+    expect(told(r.model.requests[1])).toContain('disabled');
+  });
+
+  it('tells the model when the app reacted but the screen is the same', async () => {
+    const dud = (await rig([lateApp()], [])).ref('Dud');
+    const r = await rig([lateApp()], [{ actions: [{ do: 'click', ref: dud }] }, { actions: [{ do: 'fail', reason: 'It does nothing.' }] }]);
+    await r.engine.run('Get it going.', FAST);
+    expect(told(r.model.requests[1])).toContain('the same as before your last step');
+  });
+
+  it('ends a wait as soon as something appears, but not when only a value ticks', async () => {
+    const wait = async (change: (d: FakeDesktop) => void): Promise<number> => {
+      const r = await rig([lateApp()], [{ actions: [{ do: 'wait', ms: 1800 }] }, { actions: [{ do: 'fail', reason: 'stop' }] }]);
+      setTimeout(() => change(r.desk), 200);
+      const t = Date.now();
+      await r.engine.run('Wait for it.', FAST);
+      return Date.now() - t;
+    };
+    expect(await wait((d) => void (d.node(ID, 'ready').hidden = false))).toBeLessThan(1500);
+    expect(await wait((d) => void (d.node(ID, 'state').value = 'tick'))).toBeGreaterThanOrEqual(1700);
+  });
+});

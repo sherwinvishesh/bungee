@@ -112,6 +112,8 @@ export async function runTask(m: ModelUnderTest, task: BenchTask, run: number, o
       },
     };
     let first: number | null = null;
+    let acted = 0;
+    let measuring = false;
     const engine = new Engine({
       driver: st.desk,
       model,
@@ -120,12 +122,19 @@ export async function runTask(m: ModelUnderTest, task: BenchTask, run: number, o
       os: BENCH_OS,
       files: st.files ?? null,
       onEvent: (e) => {
-        if (e.type === 'acting' && first === null) first = now() - started;
+        if (e.type === 'acting' && measuring) {
+          first ??= now() - started;
+          acted += 1;
+          if (task.midway && acted === task.midway.afterSteps) engine.steer(task.midway.words);
+        }
         // BUNGEE_BENCH_TRACE=1 prints each step, for finding out why a run failed.
         if (process.env.BUNGEE_BENCH_TRACE === '1' && (e.type === 'step' || e.type === 'note' || e.type === 'thought')) process.stderr.write(`  ${e.type === 'thought' ? '→' : '·'} ${e.type === 'step' ? `${e.status} ${e.described}${e.target ? ` [${e.target.name}]` : ''}${e.reason ? `: ${e.reason}` : ''}` : e.text}\n`);
       },
     });
     const opts: Partial<TaskOptions> = { source: 'person', maxMs: o.timeLimitMs, ...(st.folder ? { fileFolders: [st.folder] } : {}), ...(task.spoken ? { spoken: true } : {}), ...o.taskOptions };
+    for (const before of task.first ?? []) await stopsInTime(engine.run(before, opts), o.timeLimitMs + STOP_GRACE_MS, () => engine.stop('time'));
+    asked.length = 0;
+    measuring = true;
     started = now();
     // The bar's own choice: a short command whose app or control is on screen runs without the
     // model ("hit enter"); one that names nothing there ("go to youtube") goes to the model.

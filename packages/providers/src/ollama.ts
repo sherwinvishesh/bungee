@@ -87,7 +87,7 @@ export class OllamaProvider extends HttpProvider {
   }
 
   private messages(req: TurnRequest): Message[] {
-    const quiet = req.thinking === 'off' && this.closeThinking ? [{ role: 'assistant', content: '<think>\n\n</think>\n\n' }] : [];
+    const quiet = req.thinking !== 'default' && this.closeThinking ? [{ role: 'assistant', content: '<think>\n\n</think>\n\n' }] : [];
     return [
       { role: 'system', content: req.system },
       ...req.messages.map((m: ChatMessage): Message => {
@@ -137,7 +137,7 @@ export class OllamaProvider extends HttpProvider {
           return it;
         },
         read: (c) => {
-          if (c.message?.thinking && req.thinking === 'off' && !this.closeThinking) {
+          if (c.message?.thinking && req.thinking !== 'default' && !this.closeThinking) {
             this.closeThinking = true;
             thought = true;
           }

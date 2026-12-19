@@ -868,6 +868,9 @@ export class FakeDesktop implements DesktopDriver {
         if (a.direction === 'up') win.scroll.y = Math.max(0, win.scroll.y - d);
         if (a.direction === 'right') win.scroll.x += d;
         if (a.direction === 'left') win.scroll.x = Math.max(0, win.scroll.x - d);
+        // A list that draws only the rows on screen draws the next ones.
+        const owner = this.findWindow(win.id)?.app;
+        if (owner?.behaviours[`scroll:${a.direction}`]) this.runBehaviour(owner, win, win.root, `scroll:${a.direction}`);
         return { ok: true, delivered: 'event-to-app' };
       }
       case 'focus': {

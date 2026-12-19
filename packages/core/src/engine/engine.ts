@@ -213,6 +213,10 @@ const MEDIA_KEYS: Record<string, string> = { volumeup: 'volume up', volumedown: 
 const mediaKey = (a: ModelAction): string | undefined => (a.do === 'key' ? MEDIA_KEYS[a.keys.toLowerCase()] : undefined);
 /** Pauses before each extra look when a step announced no change: about 400 ms in all. */
 const LOOK_AGAIN_MS = [0, 120, 250];
+/** How long a greyed-out control gets to come alive: many apps check a form a moment after its last field. */
+const ENABLE_WAIT_MS = 1500;
+/** How often a wait looks whether what it waits for is there. */
+const WAIT_LOOK_MS = 400;
 /** The approval picture: points of context around the target, smallest area, longest edge in pixels. */
 const PICTURE_PAD = 48;
 const PICTURE_MIN = { width: 280, height: 120 };
@@ -757,6 +761,9 @@ export class Engine {
     let noEffect: string | null = null;
     // That step was a click on the very thing the person named.
     let askedClick = false;
+    // A click, key or scroll the app reacted to, and the screen from before it. Apps announce
+    // things that change nothing a person can see, so the next look has the last word.
+    let reacted: { described: string; look: string } | null = null;
     const repeats = new Map<string, number>();
     const seenLook = new Map<string, string>();
     r.hears = true;
@@ -791,6 +798,8 @@ export class Engine {
         repeats.clear();
         seenLook.clear();
       }
+      if (reacted && look(snap) === reacted.look) notes.push(`The screen below is the same as before your last step (${reacted.described}), so it probably did nothing. Do not repeat it: take a different way.`);
+      reacted = null;
       let changedSinceLook = false;
       // Where keys go next. The turn's screen shows the focus from before this batch, so after
       // a fill, a type or a click into a field, the gate judges Enter by that field instead.
@@ -895,7 +904,7 @@ export class Engine {
             break;
           }
           if (a.do === 'wait') {
-            await this.sleep(Math.min(Math.max(a.ms, 0), 5000), r.ac.signal);
+            await this.waitForChange(r, snap, Math.min(Math.max(a.ms, 0), 5000), changedSinceLook);
             continue;
           }
 
@@ -932,6 +941,7 @@ export class Engine {
             noEffect = outcome.unconfirmed && !mediaKey(a) ? describeAction(a) : null;
             askedClick = outcome.asked === true;
             changedSinceLook = true;
+            reacted = !outcome.note && !outcome.unconfirmed && (a.do === 'click' || a.do === 'key' || a.do === 'scroll') ? { described: describeAction(a), look: look(snap) } : null;
             rejectedDone = 0;
             keysGo = focusAfter(a, snap, keysGo);
           }
@@ -1096,7 +1106,16 @@ export class Engine {
     // Record before acting. From here on any touch of the mouse stops the step.
     if (!(await this.handsOff(r, gen))) return { kind: 'stale' };
     this.setState(r.task, 'acting');
-    const before = res.target && el && !el.secure ? await this.d.driver.readState(res.target).catch(() => null) : null;
+    let before = res.target && el && !el.secure ? await this.d.driver.readState(res.target).catch(() => null) : null;
+    if (a.do === 'click' && res.target && before?.enabled === false) {
+      const until = this.now() + ENABLE_WAIT_MS;
+      while (before?.enabled === false && this.now() < until && !r.ac.signal.aborted) {
+        await this.sleep(120, r.ac.signal);
+        before = await this.d.driver.readState(res.target).catch(() => null);
+      }
+      // The person may have touched the mouse meanwhile.
+      if (!(await this.handsOff(r, gen))) return { kind: 'stale' };
+    }
     const frontmost = await this.frontmostApp();
     const clipboard = a.do === 'key' ? await this.d.driver.readClipboard().catch(() => null) : null;
     // A key that minimises or goes full screen acts on the focused window of the app in front.
@@ -1181,6 +1200,30 @@ export class Engine {
     if (a.do === 'click' && targetInfo?.name) r.pressed = [...r.pressed.slice(-11), targetInfo.name];
     this.emit({ type: 'step', task: r.task, step, described, label, status: 'done', reversibility: plan.reversibility, target: targetInfo, ...(res.point ? { point: res.point } : {}) });
     return { kind: 'acted', ...(check.note ? { note: check.note } : {}), ...(check.confirmed ? {} : { unconfirmed: true }), ...(asked ? { asked } : {}), endBatch: closed || asked || closedTab || approved || verdict.decision === 'ask' };
+  }
+
+  /**
+   * Waits up to `ms`, and stops early once something appears in the window or goes away, so a
+   * page that loads in one second does not cost five. Values are left out: a clock or a playing
+   * video changes those all the time.
+   */
+  private async waitForChange(r: Running, snap: Snapshot, ms: number, acted: boolean): Promise<void> {
+    const names = (s: Snapshot) => [s.window?.title ?? '', ...s.elements.map((e) => `${e.role}|${e.name}|${e.enabled ? 1 : 0}`)].join('\n');
+    const until = this.now() + ms;
+    // The turn's own look is the start, unless a step earlier in this reply changed the window since.
+    const start = acted ? await this.lookAgain(r, snap) : snap;
+    let was = start ? names(start) : null;
+    while (!r.ac.signal.aborted) {
+      const left = until - this.now();
+      if (left <= 0) return;
+      await this.sleep(Math.min(left, WAIT_LOOK_MS), r.ac.signal);
+      if (r.ac.signal.aborted || until - this.now() <= 0) return;
+      const again = await this.lookAgain(r, snap);
+      if (!again) continue;
+      const now = names(again);
+      if (was !== null && now !== was) return;
+      was = now;
+    }
   }
 
   /** Whether a window that was there is gone. False when Bungee can't tell. */
@@ -1745,7 +1788,7 @@ export class Engine {
       if (prev && prev.role === t.role) prev.content.push(...parts);
       else messages.push({ role: t.role, content: parts });
     });
-    return { system: o.fileFolders.length ? `${INSTRUCTIONS}\n\n${fileToolsBlock(o.fileFolders)}` : INSTRUCTIONS, messages, schema: REPLY_SCHEMA, maxOutputTokens: o.maxOutputTokens, temperature: 0, thinking: 'off' };
+    return { system: o.fileFolders.length ? `${INSTRUCTIONS}\n\n${fileToolsBlock(o.fileFolders)}` : INSTRUCTIONS, messages, schema: REPLY_SCHEMA, maxOutputTokens: o.maxOutputTokens, temperature: 0, thinking: 'low' };
   }
 
   private async openStream(r: Running, req: TurnRequest, signal: AbortSignal) {

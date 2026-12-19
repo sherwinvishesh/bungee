@@ -65,7 +65,7 @@ export class GeminiProvider extends HttpProvider {
               systemInstruction: req.system,
               temperature: req.temperature,
               maxOutputTokens: req.maxOutputTokens,
-              ...(req.thinking === 'off' ? { thinkingConfig: quietThinking(this.model) } : {}),
+              ...(req.thinking !== 'default' ? { thinkingConfig: quietThinking(this.model) } : {}),
               ...(req.schema ? { responseMimeType: 'application/json', responseJsonSchema: req.schema } : {}),
             },
           }),

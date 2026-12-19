@@ -299,3 +299,17 @@ describe.each(SHAPES)('$name adapter', (shape) => {
     expect(['not-running', 'network']).toContain((err as ProviderError).code);
   });
 });
+
+it('gives an OpenAI model room to think on top of the reply, only when it may think', async () => {
+  const shape = SHAPES[0]!;
+  const sent = async (thinking: 'off' | 'low'): Promise<{ max_output_tokens: number; reasoning: { effort: string } }> => {
+    const s = await server();
+    s.reply({ status: 200, headers: { 'content-type': CONTENT_TYPE.openai }, body: shape.replay });
+    const events: TurnEvent[] = [];
+    for await (const e of shape.make(s.url).stream({ ...request(), thinking }, new AbortController().signal)) events.push(e);
+    return JSON.parse(s.requests[0]!.body) as { max_output_tokens: number; reasoning: { effort: string } };
+  };
+  const [off, low] = [await sent('off'), await sent('low')];
+  expect([off.reasoning.effort, off.max_output_tokens]).toEqual(['none', 900]);
+  expect([low.reasoning.effort, low.max_output_tokens]).toEqual(['low', 3900]);
+});

@@ -21,6 +21,9 @@ function client(baseURL: string, apiKey: string, wire: Wire): OpenAI {
   return new OpenAI({ apiKey, baseURL, fetch: wire.fetch, maxRetries: 0, timeout: 30 * 60_000 });
 }
 
+/** Tokens a reply may spend on light thinking. */
+const THINKING_ROOM = 3000;
+
 type Effort = 'none' | 'minimal' | 'low' | 'medium' | 'high';
 
 /** The lowest reasoning setting each model family accepts, or null for models with no such switch. */
@@ -69,7 +72,8 @@ export class OpenAIProvider extends HttpProvider {
       input: this.input(req.messages),
       stream: true as const,
       store: false,
-      max_output_tokens: req.maxOutputTokens,
+      // What the model thinks counts towards the limit, so it gets room on top of the reply.
+      max_output_tokens: req.maxOutputTokens + (reasoning === 'low' ? THINKING_ROOM : 0),
       // Reasoning models choose their own sampling.
       ...(effort === null ? { temperature: req.temperature } : {}),
       ...(reasoning ? { reasoning: { effort: reasoning } } : {}),

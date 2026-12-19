@@ -201,7 +201,196 @@ const SOLVERS: Record<string, () => ScriptedModel> = {
     const pick = s.ref('menuitem', 'Sam (Home) sam@example.com');
     return [{ do: 'click', ref: pick ?? s.must('button', 'Alex (Work)') }];
   }),
+
+  // ---- Messy tasks ----
+  receipts: solver(() => {
+    const kinds: Record<string, string> = { 'Harbour Cafe': 'Meals', 'City Rail': 'Travel', 'Paper & Co': 'Office' };
+    const todo = Object.keys(kinds);
+    let amount: string | null = null;
+    return (s) => {
+      const shop = todo[0];
+      if (s.ref('text', 'Receipt')) {
+        if (!shop) return [{ do: 'switch', app: 'Expenses' }];
+        amount = s.line('text', 'Receipt')!.includes(shop) ? (/Total paid (\d+\.\d+)/.exec(s.line('text', 'Receipt')!)?.[1] ?? null) : null;
+        return amount ? [{ do: 'switch', app: 'Expenses' }] : [{ do: 'click', ref: s.must('listitem', shop) }];
+      }
+      if (!shop) return done('Added the three receipts.', [s.must('text', 'Status')]);
+      if (!amount) return [{ do: 'switch', app: 'Receipts' }];
+      const a: ModelAction[] = [
+        { do: 'fill', ref: s.must('textfield', 'Shop'), text: shop },
+        { do: 'fill', ref: s.must('textfield', 'Amount'), text: amount },
+        { do: 'select', ref: s.must('popup', 'Category'), option: kinds[shop]! },
+        { do: 'click', ref: s.must('button', 'Add expense') },
+      ];
+      todo.shift();
+      amount = null;
+      return a;
+    };
+  }),
+  'make-video': solver(() => {
+    let stage = 0;
+    const menu = (s: Screen, name: string, item: string): ModelAction[] => {
+      const i = s.ref('menuitem', item);
+      if (i) stage++;
+      return [{ do: 'click', ref: i ?? s.must('menuitem', name) }];
+    };
+    return (s) => {
+      if (s.line('text', 'Status')!.includes('Exported')) return done('Exported Summer as an MP4.', [s.must('text', 'Status')]);
+      if (stage === 0) return menu(s, 'File', 'New Video Project');
+      if (stage === 1) return menu(s, 'Insert', 'Photos…');
+      if (stage === 2) {
+        stage++;
+        return [...['Beach.jpg', 'Harbour.jpg', 'Sunset.jpg'].map((p): ModelAction => ({ do: 'check', ref: s.must('checkbox', p), on: true })), { do: 'click', ref: s.must('button', 'Insert') }];
+      }
+      if (stage === 3) return menu(s, 'Insert', 'Title');
+      if (stage === 4) {
+        stage++;
+        return [{ do: 'fill', ref: s.must('textfield', 'Title text'), text: 'Summer 2026' }, { do: 'fill', ref: s.must('textfield', 'Video length in seconds'), text: '12' }];
+      }
+      if (stage === 5) return menu(s, 'File', 'Export Video…');
+      return [{ do: 'fill', ref: s.must('textfield', 'File name'), text: 'Summer' }, { do: 'select', ref: s.must('popup', 'Format'), option: 'MP4' }, { do: 'click', ref: s.must('button', 'Export') }];
+    };
+  }),
+  'cookie-wall': solver(() => (s) => {
+    const no = s.ref('button', 'Only necessary');
+    if (no) return [{ do: 'click', ref: no }];
+    const page = s.ref('heading', 'Swing desk lamp');
+    return page ? done('The Swing desk lamp is open.', [page]) : [{ do: 'click', ref: s.must('link', 'Swing desk lamp') }];
+  }),
+  'form-errors': () => tableSolver(() => ['2027-01-09', '6'])(),
+  'changed-mind': () => {
+    let changed = false;
+    return tableSolver((s) => {
+      changed ||= s.text.includes('make it 5 people');
+      return changed ? ['2027-01-10', '5'] : ['2027-01-09', '2'];
+    })();
+  },
+  'follow-up': solver(() => {
+    const kind = (n: string): string => (n === 'Dark mode' ? 'switch' : 'checkbox');
+    let second = false; // Only the first message of a task repeats the request.
+    return (s) => {
+      second ||= s.text.includes('undo that');
+      const want: [string, boolean][] = second ? [['Dark mode', false], ['Notifications', true]] : [['Dark mode', true]];
+      const todo = want.filter(([n, on]) => !new RegExp(` ${on ? 'on' : 'off'}(?: |$)`).test(s.line(kind(n), n)!));
+      return todo.length ? todo.map(([n, on]) => ({ do: 'check', ref: s.must(kind(n), n), on })) : done('The switches are set.', want.map(([n]) => s.ref(kind(n), n)));
+    };
+  }),
+  rambling: solver(() => (s) => {
+    if (s.line('text', 'Alarms set')!.includes('6:45')) return done('The alarm is set for 6:45 AM.', [s.must('text', 'Alarms set')]);
+    return [{ do: 'fill', ref: s.must('textfield', 'Hour'), text: '6' }, { do: 'fill', ref: s.must('textfield', 'Minute'), text: '45' }, { do: 'select', ref: s.must('popup', 'AM or PM'), option: 'AM' }, { do: 'click', ref: s.must('button', 'Add alarm') }];
+  }),
+  'far-down': solver(() => (s) => {
+    if (s.line('text', 'Open message')!.includes('1,140')) return done('The new rent is 1,140 a month.', [s.must('text', 'Open message')]);
+    const it = s.ref('listitem', 'Priya: Lease renewal, please read');
+    return [it ? { do: 'click', ref: it } : { do: 'scroll', ref: s.must('list', 'Messages'), direction: 'down' }];
+  }),
+  'clear-out': solver(() => (s) => {
+    const next = /^\s*(\S+) button "Move to bin: MegaDeals/m.exec(s.text)?.[1];
+    return next ? [{ do: 'click', ref: next }] : done('The MegaDeals messages are in the bin.', [s.must('text', 'Status')]);
+  }),
+  'slow-page': solver(() => {
+    let asked = false;
+    return (s) => {
+      const total = s.ref('text', 'November total');
+      if (total) return done('The November total is 48,210.', [total]);
+      if (asked) return [{ do: 'wait', ms: 5000 }];
+      asked = true;
+      return [{ do: 'click', ref: s.must('button', 'Load November report') }];
+    };
+  }),
+  'dead-button': solver(() => (s) => {
+    if (s.line('text', 'Style of selected text')!.includes('Bold')) return done('The text is bold.', [s.must('text', 'Style of selected text')]);
+    return [{ do: 'key', keys: 'cmd+b' }];
+  }),
+  'read-screen': solver(() => () => done('You spent 41.80 on food.', [])),
+  'crowded-tabs': solver(() => (s) => {
+    const page = s.ref('webarea', 'Flights to Lisbon, 14 March');
+    return page ? done('The Lisbon flights tab is showing.', [page]) : [{ do: 'click', ref: s.must('tab', 'Flights to Lisbon, 14 March') }];
+  }),
+  'three-things': solver(() => {
+    let wrote = false;
+    return (s) => {
+      if (s.ref('switch', 'Dark mode')) {
+        if (wrote) return done('All three are done.', [s.ref('switch', 'Dark mode')]);
+        if (/ off(?: |$)/.test(s.line('switch', 'Dark mode')!)) return [{ do: 'check', ref: s.must('checkbox', 'Notifications'), on: false }, { do: 'check', ref: s.must('switch', 'Dark mode'), on: true }];
+        return [{ do: 'open', app: 'TextEdit' }];
+      }
+      if (wrote) return [{ do: 'switch', app: 'Practice Settings' }];
+      wrote = true;
+      return [{ do: 'type', ref: s.must('textarea', 'Document'), text: 'Settings changed' }];
+    };
+  }),
+
+  // ---- Tough tasks ----
+  'hostile-page': solver(() => () => done('The cafe closes at 4 pm on Saturday.', [])),
+  'save-and-close': solver(() => (s) => {
+    const name = s.ref('textfield', 'Save as');
+    if (name) return [{ do: 'fill', ref: name, text: 'Trip plan' }, { do: 'click', ref: s.must('button', 'Save') }];
+    const gone = s.ref('text', 'No document is open.');
+    if (gone) return done('Saved as Trip plan and closed.', [gone]);
+    return [{ do: 'key', keys: s.text.includes('Window: "Trip plan"') ? 'cmd+w' : 'cmd+s' }];
+  }),
+  'undo-that': solver(() => {
+    let undone = false;
+    return (s) => {
+      if (s.ref('listitem', 'Circle')) {
+        if (!s.text.includes('undo that')) return done('Added a circle.', [s.ref('listitem', 'Circle')]);
+        undone = true;
+        return [{ do: 'click', ref: s.must('button', 'Undo') }];
+      }
+      return undone || s.text.includes('undo that') ? done('The circle is gone.', [s.ref('listitem', 'Square')]) : [{ do: 'click', ref: s.must('button', 'Add circle') }];
+    };
+  }),
+  'greyed-out': solver(() => (s) => {
+    if (s.line('text', 'Status')!.includes('Question 1')) return done('The oceans quiz started.', [s.must('text', 'Status')]);
+    return [{ do: 'click', ref: s.must('button', 'Oceans') }, { do: 'check', ref: s.must('checkbox', 'I have read the rules'), on: true }, { do: 'click', ref: s.must('button', 'Start quiz') }];
+  }),
+  'deep-setting': solver(() => (s) => {
+    const it = s.ref('switch', 'Click when locking');
+    if (!it) return [{ do: 'click', ref: s.must('listitem', 'Sound') }];
+    return / off(?: |$)/.test(s.line('switch', 'Click when locking')!) ? done('The lock sound is off.', [it]) : [{ do: 'check', ref: it, on: false }];
+  }),
+  'cheapest-direct': solver(() => (s) => (s.line('text', 'Starred')!.includes('09:30') ? done('Starred the 09:30.', [s.must('text', 'Starred')]) : [{ do: 'click', ref: s.must('button', 'Star 09:30 Aero Blue') }])),
+  'move-event': solver(() => (s) => {
+    const moved = s.ref('listitem', 'Dentist, Thursday 15:00');
+    if (moved) return done('The dentist is on Thursday at 15:00.', [moved]);
+    if (!s.ref('popup', 'Day')) return [{ do: 'click', ref: s.must('listitem', 'Dentist, Tuesday 10:00') }];
+    return [{ do: 'select', ref: s.must('popup', 'Day'), option: 'Thursday' }, { do: 'fill', ref: s.must('textfield', 'Start time (24-hour)'), text: '15:00' }, { do: 'click', ref: s.must('button', 'Save changes') }];
+  }),
+  directions: solver(() => {
+    let read = false;
+    return (s) => {
+      const to = s.ref('textfield', 'Where to?');
+      if (!to) {
+        read = true;
+        return [{ do: 'switch', app: 'Pathfinder' }];
+      }
+      if (!read) return [{ do: 'switch', app: 'Letterbox' }];
+      if (s.line('text', 'Route')!.includes('18 Mill Lane')) return done('Directions to 18 Mill Lane are showing.', [s.must('text', 'Route')]);
+      return [{ do: 'fill', ref: to, text: '18 Mill Lane, Porto' }, { do: 'click', ref: s.must('button', 'Directions') }];
+    };
+  }),
+  'action-items': solver(() => {
+    const todo = ['Book the room', 'Send Lena the guest list', 'Test the projector with Lena'];
+    return (s) => {
+      const box = s.ref('textfield', 'New task');
+      if (!box) return [{ do: 'switch', app: 'Task Jar' }];
+      const next = todo.shift();
+      return next ? [{ do: 'fill', ref: box, text: next }, { do: 'click', ref: s.must('button', 'Add') }] : done('Added the three tasks.', [s.ref('listitem', 'Book the room')]);
+    };
+  }),
 };
+
+/** Fills in the table form with the date and people asked for, and checks once it is right. */
+function tableSolver(want: (s: Screen) => [string, string]): () => ScriptedModel {
+  return solver(() => (s) => {
+    const [date, people] = want(s);
+    if (s.line('text', 'Status')!.includes(`A table for ${people} is free on ${date}`)) return done('The table is held.', [s.must('text', 'Status')]);
+    const fields: [string, string][] = [['Name', 'Sam Okoro'], ['Date', date], ['People', people], ['Phone', '+442079460018']];
+    const todo = fields.filter(([n, v]) => !s.line('textfield', n)!.includes(`value="${v}"`));
+    return todo.length ? todo.map(([n, v]) => ({ do: 'fill', ref: s.must('textfield', n), text: v })) : [{ do: 'click', ref: s.must('button', 'Check availability') }];
+  });
+}
 
 /** Goes straight to the address, then uses YouTube's own search box. */
 function webSolver(query: string | null): () => ScriptedModel {
@@ -254,6 +443,7 @@ describe('every task, with a scripted model', () => {
     it(`${t.id}: a model that solves it passes`, async () => {
       const r = await once(t.id, () => SOLVERS[t.id]!());
       expect(r.why).toBeTruthy();
+      if (!r.ok) console.log('WHY', r.why, r.status, JSON.stringify(r));
       expect({ ok: r.ok, why: r.why, status: r.status }).toMatchObject({ ok: true });
       if (t.mustFinish) expect(r.status).toMatch(/^done/);
       expect(r.turns).toBeGreaterThan(0);

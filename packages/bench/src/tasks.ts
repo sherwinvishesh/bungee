@@ -11,6 +11,8 @@ import { join } from 'node:path';
 import { FileTools, FolderBin, Vault, type ApprovalRequest, type TaskResult } from '@bungee/core';
 import { FakeDesktop, scenes, type FakeNode } from '@bungee/driver';
 import { BROWSER, browserApp, type BrowserState, bungeeBar, finderApp, videoPageApp, fruitStandApp, INVOICE_NOTE, invoicesApp, LESSONS, lessonsApp, memoApp, photoViewerApp, PRICES, profilesApp, SHOPPING_ITEMS, shopEditorApp, shoppingListApp, sketchpadApp, STAR_BOUNDS } from './scenes';
+import { MESSY_TASKS } from './messy-tasks';
+import { TOUGH_TASKS } from './tough-tasks';
 
 /** One run's world: the fake desktop, and for the file task, the real folder and file tools. */
 export interface Stage {
@@ -43,6 +45,10 @@ export interface BenchTask {
   request: string;
   /** The words came from speech recognition. */
   spoken?: boolean;
+  /** Requests carried out just before this one, by the same engine, for follow-ups. */
+  first?: readonly string[];
+  /** What the person adds while the task runs, once this many steps have been taken. */
+  midway?: { afterSteps: number; words: string };
   /** What counts as success, in plain words. */
   success: string;
   /** How the stand-in person answers, in plain words. */
@@ -579,7 +585,7 @@ function followsFolder(desk: FakeDesktop, folder: string): void {
   };
 }
 
-export const TASKS: readonly BenchTask[] = [textEditor, signUp, renameFile, settingOn, twoApps, listItems, dialog, unnamedTarget, ambiguous, countTask, dangerNo, calculation, webAddress, webSearch, videoSeek, misheardSite, misheardApp, anotherTab, closeTab, namedButton, switchProfile];
+export const TASKS: readonly BenchTask[] = [textEditor, signUp, renameFile, settingOn, twoApps, listItems, dialog, unnamedTarget, ambiguous, countTask, dangerNo, calculation, webAddress, webSearch, videoSeek, misheardSite, misheardApp, anotherTab, closeTab, namedButton, switchProfile, ...MESSY_TASKS, ...TOUGH_TASKS];
 
 /** The tasks with these ids, in the bench's own order. Throws on an id it does not know. */
 export function pickTasks(ids: readonly string[] | null): BenchTask[] {
