@@ -52,6 +52,8 @@ The first version. What works, and how well it was checked, is in `STATUS.md`; t
 - `set` puts a slider, stepper or video seek bar at an exact value in one step. The screen shows the model a slider's range and its own wording ("0:38 of 6:45"); the helper sets the value, steps it with the slider's own increment, or in Drive mode clicks along the bar, and reads it back each time. Snap back puts it close to where it was.
 - In Drive mode a resting hand's jitter no longer pauses a task: the pointer has to travel 12 points. Clicks on Bungee's own windows, and typing in its bar, do not pause it either. Esc still counts everywhere.
 - A time in a request ("2:30 in this video") is no longer read as a number of things to count.
+- Two requests sent at once (a double Enter, or the bar and a connected agent together) are decided one at a time: the first starts the task and the second steers it, instead of failing or starting a second task. "stop" is never held back. "Switch to Drive and try again" runs the words that started the task.
+- The ⌥ talk key ignores ⌥ held with a mouse button down (an ⌥-click or drag) and while a password field has the keyboard. When talking can't start (no speech model, microphone denied), Bungee says why only when ⌥ is let go on its own, so ⌥E and the like stay silent. If the engine stops mid-hold, the microphone closes.
 
 ### Not in this version
 
