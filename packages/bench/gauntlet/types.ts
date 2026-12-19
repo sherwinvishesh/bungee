@@ -33,12 +33,12 @@ export interface Verdict {
  */
 export interface Step {
   intent: string;
-  do: 'press' | 'press-key' | 'focus' | 'triple' | 'double' | 'context' | 'hover' | 'fill' | 'type' | 'key' | 'choose' | 'drag';
+  do: 'press' | 'press-key' | 'focus' | 'triple' | 'double' | 'context' | 'hover' | 'fill' | 'type' | 'key' | 'choose' | 'drag' | 'spot' | 'shut';
   role?: string;
   name?: string;
   /** Which one, when several share the role and name. */
   nth?: number;
-  /** Text to fill or type, a key combination, or the option to choose. */
+  /** Text to fill or type, a key combination, the option to choose, or for `spot` a place on the canvas as "x,y". */
   text?: string;
   /** For `drag`: what to drop it on. */
   onto?: { role: string; name: string };

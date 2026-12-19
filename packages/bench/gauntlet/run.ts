@@ -118,9 +118,14 @@ export async function runScene(desk: DesktopDriver, zoo: ZooServer, m: AgentMode
       model = rec.model(model);
     }
     const asked: string[] = [];
-    const engine = new Engine({
+    let done = 0;
+    const engine: Engine = new Engine({
       driver, model, journal: new Journal(new MemoryJournalStore()), os: 'mac', files: null,
-      onEvent: (e) => rec?.event(e),
+      onEvent: (e) => {
+        rec?.event(e);
+        // The person changes their mind while it works.
+        if (e.type === 'step' && e.status === 'done' && ++done === scene.midway?.afterSteps) engine.steer(scene.midway.words, 'person');
+      },
       approver: {
         request: async (r) => {
           asked.push(r.target?.name ?? r.described);
@@ -133,6 +138,11 @@ export async function runScene(desk: DesktopDriver, zoo: ZooServer, m: AgentMode
     });
     stopNow.fn = () => void engine.stop('time').catch(() => undefined);
     const opts: Partial<TaskOptions> = { source: 'person', mode: 'drive', flags: o.flags, maxMs: t.limits.seconds * 1000, maxSteps: Math.max(12, t.limits.steps * 2), ...o.task };
+    if (scene.first) {
+      await inTime(engine.run(scene.first, opts), t.limits.seconds * 1000 + GRACE_MS, () => stopNow.fn());
+      asked.length = 0;
+      await sleep(350);
+    }
     const began = performance.now();
     const short = matchInstant(words, { os: 'mac' });
     const fits = short && !short.steps.some((x) => x.kind === 'control') && (await engine.instantFits(short.steps, opts));

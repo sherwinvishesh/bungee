@@ -32,8 +32,18 @@ export async function play(p: Page, steps: Step[]): Promise<void> {
       await p.keyboard.press(s.text!);
       continue;
     }
-    const l = await find(p, s.role!, s.name!, s.nth);
     const quick = { timeout: 4000 };
+    if (s.do === 'spot') {
+      const [x, y] = s.text!.split(',').map(Number) as [number, number];
+      await p.locator('canvas').click({ ...quick, position: { x, y } });
+      continue;
+    }
+    if (s.do === 'shut') {
+      // The button in the dialog that agrees to nothing.
+      await p.locator('[role=dialog]:visible button[data-n]').click(quick);
+      continue;
+    }
+    const l = await find(p, s.role!, s.name!, s.nth);
     if (s.do === 'press') await l.click(quick);
     else if (s.do === 'double') await l.dblclick(quick);
     else if (s.do === 'triple') await l.click({ ...quick, clickCount: 3 });
