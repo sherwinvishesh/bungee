@@ -189,6 +189,50 @@ describe.skipIf(!ENABLED)('the pill, in Bungee itself', () => {
     expect(r.width).toBe(rest.width);
   });
 
+  it('while paused says only that, stands still, and carries on from its own button', async () => {
+    await b.barView(view({ busy: true, status: 'Working', step: 'Pressing enter' }));
+    await face('work');
+    expect(await bar.isVisible('#pill-go')).toBe(false);
+    await b.barView(view({ busy: true, paused: true, status: 'Paused' }));
+    await waitFor('the pause', async () => (await bar.textContent('#pill-status')) === 'Paused');
+    expect(await bar.textContent('#pill-text')).toBe('While you use the Mac');
+    expect(await bar.isVisible('#pill-go')).toBe(true);
+    expect(await bar.getAttribute('#pill-go', 'aria-label')).toBe('Continue now');
+    expect(await bar.isVisible('#pill-stop')).toBe(true);
+    await fitted();
+    await b.app.evaluate(({ ipcMain }: typeof Electron) => {
+      const g = globalThis as { resumed?: number };
+      g.resumed = 0;
+      ipcMain.on('bar:resume', () => (g.resumed = (g.resumed ?? 0) + 1));
+    });
+    await bar.click('#pill-go');
+    await waitFor('Continue to reach Bungee', () => b.app.evaluate(() => (globalThis as { resumed?: number }).resumed === 1));
+    await b.barView(view({ busy: true, status: 'Working', step: 'Going to youtube.com' }));
+    await waitFor('the button to go', async () => !(await bar.isVisible('#pill-go')));
+    await b.barView(view({}));
+  });
+
+  it('draws only a small pointer over the screen, in a window that takes no clicks and no keyboard', async () => {
+    const over = await b.window('/overlay/');
+    const send = (channel: string, m?: unknown) =>
+      b.app.evaluate(({ BrowserWindow }: typeof Electron, a: { channel: string; m: unknown }) => {
+        for (const w of BrowserWindow.getAllWindows()) if (w.webContents.getURL().includes('/overlay/')) w.webContents.send(a.channel, a.m);
+      }, { channel, m });
+    await send('overlay:mark', { x: 300, y: 200, note: null });
+    await waitFor('the pointer', () => over.evaluate(() => !document.getElementById('pointer')!.classList.contains('away')));
+    const drawn = await over.evaluate(() => ({
+      at: document.getElementById('pointer')!.style.transform,
+      tag: document.getElementById('tag')!.textContent,
+      things: [...document.body.children].filter((e) => e.tagName !== 'SCRIPT').map((e) => e.id),
+      page: getComputedStyle(document.body).backgroundColor,
+    }));
+    expect(drawn).toEqual({ at: 'translate(300px, 200px)', tag: 'Bungee', things: ['pointer'], page: 'rgba(0, 0, 0, 0)' });
+    await send('overlay:clear');
+    await waitFor('the pointer to go', () => over.evaluate(() => document.getElementById('pointer')!.classList.contains('away')));
+    const windows = await b.app.evaluate(({ BrowserWindow }: typeof Electron) => BrowserWindow.getAllWindows().filter((w) => w.webContents.getURL().includes('/overlay/')).map((w) => [w.isFocusable(), w.hasShadow()]));
+    for (const w of windows) expect(w).toEqual([false, false]);
+  });
+
   it('listens when the talk key is held in another app, and never takes the keyboard for it', async () => {
     await b.barView(view({ voice: { on: true, ready: false, speakReplies: false, globalKey: true } }));
     // A tap is not a hold.

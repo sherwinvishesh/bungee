@@ -89,7 +89,7 @@ body {
 [data-face="work"] .pill-mode { display: block; }
 [data-face="work"] .pill-stop:not([hidden]) { display: grid; }
 /* Paused: nothing turns or runs until it carries on. */
-.paused[data-face="work"] .orbit { animation: none; opacity: 0.35; }
+.paused[data-face="work"] .orbit { animation: none; opacity: 0; }
 .bar.busy.paused .sweep { background: transparent; animation: none; }
 .paused .pill-status { color: var(--warn); }
 [data-face="work"] .pill-main { padding-right: 10px; }

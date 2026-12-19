@@ -541,6 +541,8 @@ let soundWas: Record<string, unknown> | null = null;
 
 /** Mutes what the computer is playing while the person talks, and puts it back after. */
 async function hush(on: boolean): Promise<void> {
+  // A test never touches the sound of the computer it runs on.
+  if (fakeMic || testTalkKey) return;
   try {
     soundWas = await engine.call<Record<string, unknown> | null>('quiet-sound', { on, was: soundWas }, 3000);
   } catch (e) {

@@ -83,7 +83,7 @@ export function pillWords(face: Face, v: BarView | null, o: { mac: boolean; hear
     case 'note':
       return { status: '', text: o.note, label: `${sentence(o.note)} Click to open Bungee.`, live: o.note };
     case 'work': {
-      if (v?.paused) return { status: 'Paused', text: 'Carries on when you stop', label: 'Paused while you use the mouse or keyboard. Bungee carries on when you stop. Click for the steps.', live: 'Paused. Bungee carries on when you stop.' };
+      if (v?.paused) return { status: 'Paused', text: o.mac ? 'While you use the Mac' : 'While you use the computer', label: 'Paused while you use the mouse or keyboard. Bungee carries on when you stop. Click for the steps.', live: 'Paused. Bungee carries on when you stop.' };
       const doing = v?.step || v?.status || 'Working';
       return { status: '', text: doing, label: `Working: ${sentence(doing)} Click for the steps.`, live: v?.status ?? 'Working' };
     }

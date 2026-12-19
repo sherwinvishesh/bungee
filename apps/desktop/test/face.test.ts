@@ -79,7 +79,7 @@ describe('the pill', () => {
   it('says it is paused and what ends the pause, never the step it was on', () => {
     const o = { mac: true, heard: '', note: '' };
     const w = pillWords('work', view({ busy: true, paused: true, status: 'Paused', step: 'Pressing enter' }), o);
-    expect(w).toMatchObject({ status: 'Paused', text: 'Carries on when you stop' });
+    expect(w).toMatchObject({ status: 'Paused', text: 'While you use the Mac' });
     expect(`${w.text} ${w.label} ${w.live}`).not.toMatch(/enter/i);
   });
 
