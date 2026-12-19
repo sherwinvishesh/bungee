@@ -138,6 +138,9 @@ export function planUndo(c: UndoContext): UndoPlan {
     case 'open':
       // Completed after acting, when the driver says whether it started the app or opened a window.
       return { undo: c.frontmostAppId ? [{ kind: 'activate-app', appId: c.frontmostAppId }] : [], reversibility: 'can' };
+    case 'go':
+      // The page opens in a tab of its own. Which tab that is cannot be told for sure later, so it is left open.
+      return { undo: c.frontmostAppId ? [{ kind: 'activate-app', appId: c.frontmostAppId }] : [], reversibility: 'may-not', why: 'The page Bungee opened stays open in the browser.' };
     case 'switch':
       return { undo: c.frontmostAppId ? [{ kind: 'activate-app', appId: c.frontmostAppId }] : [], reversibility: 'can' };
     case 'wait':

@@ -5,6 +5,7 @@
 // because grammar-constrained decoders in local servers handle that best.
 
 import { ACTION_VERBS, RISK_FLAGS, type ModelAction, type RiskFlag } from './types';
+import { webAddress } from './web';
 
 export const ACTION_ITEM_SCHEMA = {
   type: 'object',
@@ -24,6 +25,7 @@ export const ACTION_ITEM_SCHEMA = {
     direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] },
     amount: { type: 'integer' },
     app: { type: 'string' },
+    url: { type: 'string' },
     ms: { type: 'integer' },
     question: { type: 'string' },
     summary: { type: 'string' },
@@ -77,6 +79,12 @@ const VERB_ALIASES: Record<string, string> = {
   shortcut: 'key',
   launch: 'open',
   open_app: 'open',
+  goto: 'go',
+  go_to: 'go',
+  navigate: 'go',
+  visit: 'go',
+  browse: 'go',
+  open_url: 'go',
   activate: 'switch',
   focus_app: 'switch',
   sleep: 'wait',
@@ -119,6 +127,11 @@ const FIELD_ALIASES: Record<string, string> = {
   state: 'on',
   application: 'app',
   app_name: 'app',
+  address: 'url',
+  link: 'url',
+  href: 'url',
+  website: 'url',
+  browser: 'app',
   duration_ms: 'ms',
   message: 'summary',
   why: 'reason',
@@ -267,6 +280,14 @@ export function validateAction(raw: unknown): Validated {
       const app = str(o.app) ?? str(o.name) ?? str(o.text);
       if (!app) return { ok: false, error: `${verb} needs "app"` };
       return { ok: true, action: withRisk({ do: verb, app: app.trim() }), repaired };
+    }
+    case 'go': {
+      const said = str(o.url) ?? str(o.text) ?? str(o.to);
+      if (!said) return { ok: false, error: 'go needs "url"' };
+      const url = webAddress(said);
+      if (!url) return { ok: false, error: `"${said.slice(0, 80)}" is not a web address Bungee can open; it needs a full http or https address, such as https://example.com/page` };
+      const app = str(o.app)?.trim();
+      return { ok: true, action: withRisk({ do: 'go' as const, url, ...(app ? { app } : {}) }), repaired };
     }
     case 'wait': {
       const ms = num(o.ms) ?? 500;

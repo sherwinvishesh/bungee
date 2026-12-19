@@ -165,15 +165,14 @@ const SOLVERS: Record<string, () => ScriptedModel> = {
   }),
 };
 
-/** Types into the address bar or YouTube's search box, then presses Enter, as a person would. */
+/** Goes straight to the address, then uses YouTube's own search box. */
 function webSolver(query: string | null): () => ScriptedModel {
   return solver(() => (s) => {
-    if (!s.ref('textfield', 'Address and search bar')) return [{ do: 'open', app: 'Google Chrome' }];
     if (query === null && s.ref('webarea', 'YouTube')) return done('Chrome shows YouTube.', [s.ref('webarea', 'YouTube')]);
     const results = s.ref('webarea', `${query} - YouTube`);
     if (query !== null && results) return done(`YouTube shows the results for ${query}.`, [results]);
     if (query !== null && s.ref('webarea', 'YouTube')) return [{ do: 'fill', ref: s.must('searchfield', 'Search'), text: query }, { do: 'key', keys: 'enter' }];
-    return [{ do: 'fill', ref: s.must('textfield', 'Address and search bar'), text: 'youtube.com' }, { do: 'key', keys: 'enter' }];
+    return [{ do: 'go', url: 'https://www.youtube.com' }];
   });
 }
 

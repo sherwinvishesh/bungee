@@ -1,11 +1,13 @@
 // Bungee's own action format: what the model asks for, one small vocabulary
 // that works the same with every provider.
 
+import { siteOf } from './web';
+
 /** A risk the model can flag. It can only make the gate more careful. */
 export const RISK_FLAGS = ['send', 'pay', 'delete', 'publish', 'share', 'account', 'install', 'permission', 'other'] as const;
 export type RiskFlag = (typeof RISK_FLAGS)[number];
 
-export const ACTION_VERBS = ['click', 'fill', 'type', 'check', 'select', 'set', 'key', 'scroll', 'open', 'switch', 'wait', 'ask', 'done', 'fail', 'list', 'rename', 'move', 'copy', 'bin'] as const;
+export const ACTION_VERBS = ['click', 'fill', 'type', 'check', 'select', 'set', 'key', 'scroll', 'open', 'go', 'switch', 'wait', 'ask', 'done', 'fail', 'list', 'rename', 'move', 'copy', 'bin'] as const;
 export type ActionVerb = (typeof ACTION_VERBS)[number];
 
 interface Base {
@@ -29,6 +31,8 @@ export type ModelAction =
   | (Base & { do: 'key'; keys: string })
   | (Base & { do: 'scroll'; direction: 'up' | 'down' | 'left' | 'right'; ref?: string; amount?: number })
   | (Base & { do: 'open'; app: string })
+  /** Open a web address in a browser: the one in use, or the one named. */
+  | (Base & { do: 'go'; url: string; app?: string })
   | (Base & { do: 'switch'; app: string })
   | (Base & { do: 'wait'; ms: number })
   | (Base & { do: 'ask'; question: string })
@@ -54,7 +58,7 @@ export function changesSomething(a: ModelAction): boolean {
 
 /** Actions that end a turn's batch: after them the engine must look again or stop. */
 export function endsBatch(a: ModelAction): boolean {
-  return a.do === 'ask' || a.do === 'done' || a.do === 'fail' || a.do === 'open' || a.do === 'switch' || a.do === 'list';
+  return a.do === 'ask' || a.do === 'done' || a.do === 'fail' || a.do === 'open' || a.do === 'go' || a.do === 'switch' || a.do === 'list';
 }
 
 export function describeAction(a: ModelAction): string {
@@ -77,6 +81,8 @@ export function describeAction(a: ModelAction): string {
       return `scroll ${a.direction}${a.ref ? ` in ${a.ref}` : ''}`;
     case 'open':
       return `open ${a.app}`;
+    case 'go':
+      return `go to ${siteOf(a.url)}${a.app ? ` in ${a.app}` : ''}`;
     case 'switch':
       return `switch to ${a.app}`;
     case 'wait':

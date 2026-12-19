@@ -284,7 +284,10 @@ export function browserApp(): { spec: FakeAppSpec; state: BrowserState } {
 
   /** What the address bar does with what was typed in it: a site, or a Google search. */
   const go = (desk: FakeDesktop, app: FakeApp, raw: string): void => {
-    const text = raw.trim();
+    let text = raw.trim();
+    // Google's own results address is the same page as typing the words.
+    const asked = /^(?:https?:\/\/)?(?:www\.)?google\.[a-z.]+\/search\?(?:[^#]*&)?q=([^&#]*)/i.exec(text)?.[1];
+    if (asked) text = decodeURIComponent(asked.replace(/\+/g, ' '));
     if (!text) return;
     const site = /^(?:https?:\/\/)?((?:[\w-]+\.)+[a-z]{2,})(\/\S*)?$/i.exec(text);
     if (site) {
@@ -323,6 +326,11 @@ export function browserApp(): { spec: FakeAppSpec; state: BrowserState } {
   const spec: FakeAppSpec = {
     appId: BROWSER,
     name: 'Google Chrome',
+    // A link from another app opens in a tab of its own, as the real one does.
+    onUrl: ({ desk, app }, url) => {
+      newTab(desk, app);
+      go(desk, app, url);
+    },
     windows: [
       {
         id: 'chrome-main',

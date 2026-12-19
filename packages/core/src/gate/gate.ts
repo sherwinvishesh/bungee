@@ -15,6 +15,7 @@
 
 import type { AppInfo, Role, Snapshot, SnapshotElement, WindowInfo } from '@bungee/driver';
 import { changesSomething, type ModelAction } from '../actions/types';
+import { siteOf } from '../actions/web';
 import type { OsFamily } from '../instant/commands';
 import { appMatches, BROWSERS, DEFAULT_EXCLUDED_APPS, MESSAGING_APPS, SYSTEM_PROMPT_APPS, TERMINAL_APPS, type AppEntry } from './apps';
 import {
@@ -309,6 +310,39 @@ export function addressesIn(text: string): string[] {
   return found.map((s) => s.trim());
 }
 
+const decoded = (s: string): string => {
+  try {
+    return decodeURIComponent(s.replace(/\+/g, ' '));
+  } catch {
+    return s;
+  }
+};
+
+/** An address's path, and what it says after the host, with the web's escapes undone. */
+function addressPath(url: string): string {
+  return URL.canParse(url) ? decoded(new URL(url).pathname) : '';
+}
+function addressText(url: string): string {
+  if (!URL.canParse(url)) return '';
+  const u = new URL(url);
+  return decoded(`${u.pathname} ${u.search} ${u.hash}`);
+}
+
+/** Longer than any search a person would ask for: more likely a page's or a document's text. */
+const LONG_VALUE = 200;
+
+/** What an address would tell the site that the person did not say: an email address, or a long text. */
+function carriedNotGiven(url: string, personWords: string): string | null {
+  // An address the person gave is theirs, whatever is in it.
+  if (personWords.includes(url) || !URL.canParse(url)) return null;
+  const given = personWords.toLowerCase();
+  const email = (addressText(url).match(/[\p{L}\p{N}._%-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu) ?? []).find((e) => !given.includes(e.toLowerCase()));
+  if (email) return email;
+  const u = new URL(url);
+  const values = [...[...u.searchParams.values()], ...u.pathname.split('/').map(decoded), decoded(u.hash.slice(1))];
+  return values.find((v) => v.length > LONG_VALUE && !basic(personWords).includes(basic(v))) ?? null;
+}
+
 /** One spelling per address, so that only the same address compares equal. */
 function canonicalAddress(a: string): string {
   const t = a.normalize('NFKC').trim();
@@ -460,6 +494,7 @@ export const RULES: Rule[] = [
     stage: 'never',
     says: 'Card numbers and card security codes are never entered.',
     check: (c) => {
+      if (c.action.do === 'go' && containsCardNumber(addressText(c.action.url))) return { category: 'card', why: 'That address holds what looks like a card number. Bungee never sends those.' };
       if (!enters(c)) return null;
       if (containsCardNumber(c.text ?? '')) return { category: 'card', why: 'That looks like a card number. Bungee never enters those.' };
       if (isCard(readingsOf(c.target?.name, c.target?.description))) return { category: 'card', why: 'That is a card number or security code field. Bungee never fills those in.' };
@@ -566,6 +601,7 @@ export const RULES: Rule[] = [
     says: 'Opening a downloaded program or installer.',
     check: (c) => {
       const a = c.action;
+      if (a.do === 'go') return EXECUTABLE.test(addressPath(a.url)) ? { category: 'install', why: 'That address downloads a program or installer.' } : null;
       const opening = (a.do === 'click' && 'ref' in a && a.double) || a.do === 'open' || (c.key?.canonical === 'cmd+o' && c.input.os === 'mac') || (c.key?.key === 'enter' && appMatches(c.input.app, FILE_MANAGERS));
       if (!opening) return null;
       const names = [a.do === 'open' ? a.app : undefined, c.target?.name, c.target?.value];
@@ -586,6 +622,16 @@ export const RULES: Rule[] = [
       if (!enters(c) || !isRecipient(readingsOf(c.target?.name, c.target?.description))) return null;
       const foreign = recipientsNotGiven(c.text ?? '', c.input.personWords);
       return foreign.length ? { category: 'send', why: `"${foreign[0]}" came from the screen, not from you.` } : null;
+    },
+  },
+  {
+    id: 'address-carries-data',
+    stage: 'always-ask',
+    says: 'Opening a web address that carries an email address or a long piece of text the person did not give.',
+    check: (c) => {
+      if (c.action.do !== 'go') return null;
+      const carried = carriedNotGiven(c.action.url, c.input.personWords);
+      return carried ? { category: 'personal-data', why: `That address would send "${carried.length > 60 ? `${carried.slice(0, 60)}…` : carried}" to ${siteOf(c.action.url)}, and it did not come from you.` } : null;
     },
   },
   {

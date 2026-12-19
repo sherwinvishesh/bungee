@@ -11,6 +11,8 @@ final class RecentApps: @unchecked Sendable {
     static let shared = RecentApps()
     private let lock = NSLock()
     private var last: pid_t?
+    /// Every app in the order it was last active, newest first.
+    private var order: [pid_t] = []
     private var observer: NSObjectProtocol?
 
     /// Starts listening. Called once on the main thread, which runs the run loop that delivers the notifications.
@@ -24,7 +26,19 @@ final class RecentApps: @unchecked Sendable {
 
     private func note(_ app: NSRunningApplication) {
         guard app.activationPolicy == .regular, !ownPids.contains(app.processIdentifier) else { return }
-        lock.lock(); last = app.processIdentifier; lock.unlock()
+        let pid = app.processIdentifier
+        lock.lock()
+        last = pid
+        order.removeAll { $0 == pid }
+        order.insert(pid, at: 0)
+        if order.count > 40 { order.removeLast() }
+        lock.unlock()
+    }
+
+    /// How recently an app was active: 0 is the newest. Nil when it has not been active since Bungee started.
+    func rank(_ pid: pid_t) -> Int? {
+        lock.lock(); defer { lock.unlock() }
+        return order.firstIndex(of: pid)
     }
 
     /// The last app other than Bungee that was active, if it is still running.

@@ -5,9 +5,10 @@
 // generation counter drops anything that arrives after a stop, a pause or new
 // words from the person.
 
-import { DriverError, modelToDesktop, type ActionReceipt, type AppInfo, type DesktopDriver, type DriverAction, type ElementState, type Frame, type FrameGeometry, type InputMode, type ModelCoordinateSpace, type Rect, type Snapshot, type SnapshotElement, type Target, type UserInputEvent } from '@bungee/driver';
+import { DriverError, modelToDesktop, type ActionReceipt, type AppInfo, type BrowserInfo, type DesktopDriver, type DriverAction, type ElementState, type Frame, type FrameGeometry, type InputMode, type ModelCoordinateSpace, type Rect, type Snapshot, type SnapshotElement, type Target, type UserInputEvent } from '@bungee/driver';
 import { changesSomething, describeAction, endsBatch, type ModelAction } from '../actions/types';
 import { REPLY_SCHEMA } from '../actions/schema';
+import { siteOf } from '../actions/web';
 import { readGoal, readThought } from '../actions/stream-parser';
 import { matchAppName, appNameCloseness } from './app-names';
 import { evaluate, type ApprovalLevel, type Verdict } from '../gate/gate';
@@ -513,6 +514,7 @@ export class Engine {
   async instantFits(steps: InstantStep[], options: Partial<TaskOptions> = {}): Promise<boolean> {
     for (const s of steps) {
       if ((s.kind === 'openApp' || s.kind === 'activateApp') && !(await this.findApp(s.name, options))) return false;
+      if (s.kind === 'openUrl' && !(await this.browserFor({}, null, options))) return false;
       if (s.kind === 'clickByName') {
         const o: TaskOptions = { ...DEFAULT_TASK, ...options };
         const snap = await this.d.driver.snapshot({ maxElements: Math.max(o.screen.maxElements * 3, 300), timeoutMs: o.snapshotTimeoutMs }).catch(() => null);
@@ -893,7 +895,9 @@ export class Engine {
       return { kind: 'not-acted', note: `Not done: ${described}. ${res.message}` };
     }
     const el = res.element;
-    const app = snap.app;
+    const browser = a.do === 'go' ? await this.browserFor(a, snap, r.o) : null;
+    // A web address goes to the browser, whatever is in front now.
+    const app = a.do === 'go' ? (browser ? { ...browser, isOwn: false } : null) : snap.app;
     // A switch or checkbox Bungee already flipped in this task is not clicked again: the second click would undo the first.
     const toggleKey = el && (el.role === 'checkbox' || el.role === 'switch') ? `${snap.window?.id ?? ''}|${el.role}|${el.name}|${findAgain(snap, el).nth}` : null;
     const flipped = toggleKey ? r.toggled.get(toggleKey) : undefined;
@@ -905,9 +909,9 @@ export class Engine {
     const verdict = evaluate({
       action: a,
       target: el,
-      snapshot: snap,
+      snapshot: a.do === 'go' ? null : snap,
       app: app ? { appId: app.appId, name: app.name, isOwn: app.isOwn } : null,
-      window: snap.window,
+      window: a.do === 'go' ? null : snap.window,
       os: this.d.os,
       // Only words the person typed or said. Never Bungee's own step descriptions, which contain names the model chose.
       personWords: r.personWords.join('\n'),
@@ -990,14 +994,15 @@ export class Engine {
       return { kind: 'stale' };
     }
 
+    const titles = a.do === 'go' && browser ? await this.titlesOf(browser.appId) : new Set<string>();
     const driverAction = await this.toDriverAction(a, res, el, app && !app.isOwn ? app.appId : null);
     let receipt: ActionReceipt;
     if ('problem' in driverAction) {
       receipt = { ok: false, delivered: 'none', reason: 'target-gone', detail: driverAction.problem, elapsedMs: 0 };
     } else {
       this.emit({ type: 'acting', task: r.task, described, target: targetInfo, ...(res.point ? { point: res.point } : {}) });
-      receipt = await this.d.driver.act(driverAction, { mode: r.o.mode === 'drive' ? 'drive' : 'background', timeoutMs: driverAction.kind === 'openApp' ? Math.max(r.o.actTimeoutMs, OPEN_TIMEOUT_MS) : r.o.actTimeoutMs });
-      if (receipt.ok && (driverAction.kind === 'openApp' || driverAction.kind === 'activateApp')) r.appPin = null;
+      receipt = await this.d.driver.act(driverAction, { mode: r.o.mode === 'drive' ? 'drive' : 'background', timeoutMs: driverAction.kind === 'openApp' || driverAction.kind === 'openUrl' ? Math.max(r.o.actTimeoutMs, OPEN_TIMEOUT_MS) : r.o.actTimeoutMs });
+      if (receipt.ok && (driverAction.kind === 'openApp' || driverAction.kind === 'activateApp' || driverAction.kind === 'openUrl')) r.appPin = null;
     }
     r.steps += 1;
     if (!receipt.ok) {
@@ -1016,7 +1021,7 @@ export class Engine {
     }
 
     const quiet = await this.d.driver.waitForQuiet(r.o.quiet);
-    const check = await this.check(r, a, res.target, quiet.events, before, snap, receipt);
+    const check = a.do === 'go' && browser ? await this.checkWentTo(r, a.url, browser, titles) : await this.check(r, a, res.target, quiet.events, before, snap, receipt);
     // Unless the check looked again, this step may have changed the window since the last look.
     r.look = check.look ?? null;
     const nowOn = check.after?.checked;
@@ -1231,9 +1236,52 @@ export class Engine {
         if (/^[\w-]+(\.[\w-]+){2,}$/.test(a.app.trim())) return { kind: 'openApp', name: a.app.trim() };
         return { problem: `there is no app called "${a.app}" on this computer. Check the list of apps for its exact name` };
       }
+      case 'go':
+        if (!appId) return { problem: a.app ? `there is no browser called "${a.app}" on this computer. Leave "app" out to use the one the person uses` : 'Bungee found no browser it may use. Open one, then type the address in its address bar' };
+        return { kind: 'openUrl', url: a.url, appId };
       default:
         return { problem: `${a.do} is not an action Bungee performs` };
     }
+  }
+
+  /** The browser a web address goes to: the one named, the one in front, or the one the person used last. Never an excluded one. */
+  private async browserFor(a: { app?: string }, snap: Snapshot | null, o: Partial<TaskOptions>): Promise<BrowserInfo | null> {
+    const all = ((await this.d.driver.browsers?.().catch(() => [] as BrowserInfo[])) ?? []).filter((b) => !this.isExcluded(b, o));
+    if (a.app) {
+      const want = a.app.trim().toLowerCase();
+      const hit = matchAppName(a.app, all.map((b) => ({ name: b.name, running: b.running })));
+      return all.find((b) => b.appId.toLowerCase() === want) ?? (hit ? (all.find((b) => b.name === hit.name) ?? null) : null);
+    }
+    return all.find((b) => b.appId === snap?.app?.appId) ?? all[0] ?? null;
+  }
+
+  private async titlesOf(appId: string): Promise<Set<string>> {
+    const all = await this.d.driver.windows().catch(() => []);
+    return new Set(all.filter((w) => w.app.appId === appId).map((w) => w.title));
+  }
+
+  /**
+   * Did the browser go there? It has to be in front, and show the address in a field or a page
+   * it was not showing before (an address can lead on to another one). Then the page gets a
+   * moment to fill in, so the next look is not of an empty page. Every wait here is bounded.
+   */
+  private async checkWentTo(r: Running, url: string, browser: BrowserInfo, before: Set<string>): Promise<{ confirmed: boolean; after: null; note?: string; look?: string }> {
+    const site = siteOf(url).toLowerCase();
+    const end = Date.now() + WENT_MS;
+    let settleBy = 0;
+    let last = '';
+    while (!r.ac.signal.aborted) {
+      const snap = await this.d.driver.snapshot({ maxElements: Math.max(r.o.screen.maxElements * 3, 300), timeoutMs: r.o.snapshotTimeoutMs }).catch(() => null);
+      const shows = snap?.app?.appId === browser.appId && (snap.elements.some((e) => FOCUS_ROLES.has(e.role) && !e.secure && (e.value ?? '').toLowerCase().includes(site)) || (!!snap.window?.title && !before.has(snap.window.title)));
+      if (snap && shows) {
+        settleBy ||= Date.now() + PAGE_FILLS_MS;
+        const now = look(snap);
+        if (now === last || Date.now() >= settleBy) return { confirmed: true, after: null, look: now };
+        last = now;
+      } else if (Date.now() >= end) break;
+      await this.sleep(PAGE_LOOK_MS, r.ac.signal);
+    }
+    return { confirmed: false, after: null, note: `${browser.name} was given ${site}, but Bungee could not see it open there. Look at the screen before trying again.` };
   }
 
   /** Did the expected change happen? Reads state back where that means something. */
@@ -1328,7 +1376,7 @@ export class Engine {
   private async completeUndo(a: ModelAction, receipt: ActionReceipt, planned: Undo[], frontBefore: AppInfo | null): Promise<Undo[] | null> {
     if (!receipt.created) return null;
     // A key press or click that opened a window (a new document, say): close only that window.
-    if (a.do !== 'open') {
+    if (a.do !== 'open' && a.do !== 'go') {
       const front = receipt.created.windows?.length ? await this.frontmostApp() : null;
       const extra: Undo[] = front ? (receipt.created.windows ?? []).map((w) => ({ kind: 'close-window' as const, appId: front.appId, window: w })) : [];
       return extra.length ? [...planned, ...extra] : null;
@@ -1433,7 +1481,7 @@ export class Engine {
   }
 
   /** An app Bungee does not look inside, built in or added by the person. */
-  isExcluded(app: AppInfo, options: Partial<TaskOptions> = {}): boolean {
+  isExcluded(app: { appId: string; name: string }, options: Partial<TaskOptions> = {}): boolean {
     return !!(appMatches(app, DEFAULT_EXCLUDED_APPS) || appMatches(app, options.extraExcludedApps ?? DEFAULT_TASK.extraExcludedApps));
   }
 
@@ -1675,6 +1723,8 @@ export function instantAction(s: InstantStep, snap: Snapshot, homeDir: string): 
       return { do: 'scroll', direction: s.direction, amount: s.amount };
     case 'openApp':
       return { do: 'open', app: s.name };
+    case 'openUrl':
+      return { do: 'go', url: s.url };
     case 'activateApp':
       return { do: 'switch', app: s.name };
     case 'typeText':
@@ -1726,8 +1776,13 @@ export function focusAfter(a: ModelAction, snap: Snapshot, before: SnapshotEleme
   return null;
 }
 
+/** How long to wait for a browser to show a web address, then for its page to stop filling in, looking this often. */
+const WENT_MS = 6000;
+const PAGE_FILLS_MS = 2500;
+const PAGE_LOOK_MS = 250;
+
 /** What a connected agent may ask for one step at a time: things on the screen, not talk, waits or files. */
-const AGENT_VERBS = new Set<ModelAction['do']>(['click', 'fill', 'type', 'check', 'select', 'set', 'key', 'scroll', 'open', 'switch']);
+const AGENT_VERBS = new Set<ModelAction['do']>(['click', 'fill', 'type', 'check', 'select', 'set', 'key', 'scroll', 'open', 'go', 'switch']);
 
 /** What the window shows, without focus, then where it shows it, to the nearest 4 points. */
 function look(snap: Snapshot): string {

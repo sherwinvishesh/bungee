@@ -189,6 +189,14 @@ const TOOLS: Tool[] = [
     run: (a, ctx) => step(ctx, { do: 'open', app: a.app }, a),
   },
   {
+    name: 'go',
+    title: 'Open a web address',
+    description: 'Open an http or https address in the browser the person uses.',
+    inputSchema: obj({ url: str('The full address.'), app: str('A browser’s name, only when it matters which one.'), request: REQUEST, preview: PREVIEW }, ['url']),
+    readOnly: false,
+    run: (a, ctx) => step(ctx, { do: 'go', url: a.url, ...(typeof a.app === 'string' && a.app ? { app: a.app } : {}) }, a),
+  },
+  {
     name: 'read',
     title: 'Read an element',
     description: 'Read the current value and state of an element from the latest look.',

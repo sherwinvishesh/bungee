@@ -9,6 +9,7 @@
 import type { DesktopDriver, ElementState, Snapshot, Target } from '@bungee/driver';
 import type { OsFamily } from '../instant/commands';
 import type { ModelAction } from '../actions/types';
+import { siteOf } from '../actions/web';
 import { placeOf, samePlace, SETTLED, type Journal, type ReversalResult, type Reversibility, type StepView, type Undo } from './journal';
 import type { FileUndo } from '../files/tools';
 
@@ -382,6 +383,8 @@ export function sayAction(a: ModelAction, targetName: string | null): string | n
       return `Pressed ${a.keys}`;
     case 'open':
       return a.app.includes('/') ? `Opened the folder ${a.app}` : `Opened ${a.app}`;
+    case 'go':
+      return `Opened ${clip(siteOf(a.url))}`;
     case 'switch':
       return `Switched to ${a.app}`;
     case 'scroll':

@@ -1,5 +1,6 @@
 // Matches a typed or spoken sentence against the instant-command table.
 
+import { saidAddress } from '../actions/web';
 import { INSTANT_COMMANDS, WELL_KNOWN_FOLDERS, parseCount, type InstantCommandDef, type InstantStep, type OsFamily } from './commands';
 
 export interface InstantMatch {
@@ -146,6 +147,10 @@ export function matchInstant(input: string, o: MatchOptions): InstantMatch | nul
         break;
       }
       if (name === 'folder' && !hasQuote && !(value.toLowerCase() in WELL_KNOWN_FOLDERS)) {
+        rejected = true;
+        break;
+      }
+      if (name === 'site' && saidAddress(value) === null) {
         rejected = true;
         break;
       }

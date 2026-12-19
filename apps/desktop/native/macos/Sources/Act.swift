@@ -128,7 +128,7 @@ func withTarget(_ a: Params, _ body: (AXUIElement, pid_t, String) -> Receipt) ->
 func actionPid(_ a: Params) -> pid_t? {
     if let t = a.obj("target"), let sid = t.str("snapshotId"), let snap = snapshots.get(sid) { return snap.pid }
     switch a.str("kind") ?? "" {
-    case "openApp", "openPath", "setClipboard": return nil
+    case "openApp", "openPath", "openUrl", "setClipboard": return nil
     case "activateApp", "quitApp": return runningApp(a.str("appId") ?? "")?.processIdentifier
     case "closeWindow", "moveWindow", "restoreWindow": return a.str("window").flatMap { findWindow($0)?.1 }
     default: return implicitPid(a.str("appId"))
@@ -369,6 +369,9 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
         guard let path = a.str("path"), path.hasPrefix("/") else { return .bad("not-supported", "Only full paths can be opened.") }
         let ok = NSWorkspace.shared.open(URL(fileURLWithPath: path))
         return ok ? .good("system") : .bad("target-gone", "That path could not be opened.")
+
+    case "openUrl":
+        return openUrl(a.str("url") ?? "", appId: a.str("appId") ?? "")
 
     case "activateApp":
         guard let app = runningApp(a.str("appId") ?? "") else { return .bad("target-gone", "That app is not running.") }

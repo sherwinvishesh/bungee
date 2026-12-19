@@ -68,6 +68,14 @@ export interface AppInfo {
   isOwn: boolean;
 }
 
+/** An app that opens web addresses. */
+export interface BrowserInfo {
+  appId: string;
+  name: string;
+  running: boolean;
+  isDefault: boolean;
+}
+
 export interface WindowInfo {
   id: WindowId;
   app: AppInfo;
@@ -248,6 +256,8 @@ export type DriverAction =
   | { kind: 'select'; target: Target; option: string }
   | { kind: 'openApp'; name: string }
   | { kind: 'openPath'; path: string }
+  /** Opens an http or https address in this browser, as a link in another app would. */
+  | { kind: 'openUrl'; url: string; appId: string }
   | { kind: 'activateApp'; appId: string }
   | { kind: 'closeWindow'; window: WindowId }
   | { kind: 'quitApp'; appId: string }
@@ -327,6 +337,8 @@ export interface DesktopDriver {
   apps(): Promise<AppInfo[]>;
   /** Names of the apps that can be opened (running or not), when the platform can list them. */
   installedApps?(): Promise<string[]>;
+  /** The browsers on this computer, the one the person used last first, when the platform can tell. */
+  browsers?(): Promise<BrowserInfo[]>;
   windows(): Promise<WindowInfo[]>;
   snapshot(o: SnapshotOptions): Promise<Snapshot>;
   /** Never shows Bungee's own windows. */

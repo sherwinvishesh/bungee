@@ -10,6 +10,7 @@ import {
   type ActionReceipt,
   type ActOptions,
   type AppInfo,
+  type BrowserInfo,
   type ClipboardContents,
   type DesktopDriver,
   type DisplayInfo,
@@ -116,6 +117,8 @@ export interface FakeAppSpec {
   isOwn?: boolean;
   /** Window(s) created when the app is opened and none exist. */
   launchWindows?: FakeWindowSpec[];
+  /** Makes the app a browser: what it does with a web address it is given. */
+  onUrl?: (ctx: { desk: FakeDesktop; app: FakeApp }, url: string) => void;
 }
 
 export interface FakeApp {
@@ -132,6 +135,7 @@ export interface FakeApp {
   /** Undo stack for edits made by typing (cmd+z pops one). */
   undo: { windowId: string; nodeId: string; before: string }[];
   launchWindows: FakeWindowSpec[];
+  onUrl?: FakeAppSpec['onUrl'];
 }
 
 export interface RecordedAction {
@@ -284,6 +288,7 @@ export class FakeDesktop implements DesktopDriver {
       counters: {},
       undo: [],
       launchWindows: spec.launchWindows ?? spec.windows ?? [],
+      ...(spec.onUrl ? { onUrl: spec.onUrl } : {}),
     };
     this.apps_.push(app);
     this.bringToFront(app);
@@ -395,6 +400,14 @@ export class FakeDesktop implements DesktopDriver {
   async installedApps(): Promise<string[]> {
     this.alive();
     return [...new Set([...this.installed.values(), ...this.apps_].map((a) => a.name))];
+  }
+
+  async browsers(): Promise<BrowserInfo[]> {
+    this.alive();
+    const running = this.apps_.filter((a) => a.onUrl).map((a) => ({ appId: a.appId, name: a.name, running: true, isDefault: false }));
+    running.sort((a, b) => Number(b.appId === this.frontmost) - Number(a.appId === this.frontmost));
+    const rest = [...this.installed.values()].filter((a) => a.onUrl && !running.some((x) => x.appId === a.appId));
+    return [...running, ...rest.map((a) => ({ appId: a.appId, name: a.name, running: false, isDefault: false }))];
   }
 
   async windows(): Promise<WindowInfo[]> {
@@ -905,6 +918,21 @@ export class FakeDesktop implements DesktopDriver {
         if (!spec) return { ok: false, delivered: 'none', reason: 'target-gone', detail: `no app called ${a.name}` };
         const app = this.launch({ ...spec, windows: spec.launchWindows ?? spec.windows ?? [] });
         return { ok: true, delivered: 'system', created: { apps: [app.appId], windows: app.windows.map((w) => w.id) } };
+      }
+      case 'openUrl': {
+        let app = this.findApp(a.appId);
+        const created: string[] = [];
+        if (!app) {
+          const spec = [...this.installed.values()].find((x) => x.appId === a.appId);
+          if (!spec) return { ok: false, delivered: 'none', reason: 'target-gone' };
+          app = this.launch({ ...spec, windows: spec.launchWindows ?? spec.windows ?? [] });
+          created.push(app.appId);
+        }
+        if (!app.onUrl) return { ok: false, delivered: 'none', reason: 'not-supported', detail: `${app.name} does not open web addresses` };
+        this.bringToFront(app);
+        app.log.push(`url:${a.url}`);
+        app.onUrl({ desk: this, app }, a.url);
+        return { ok: true, delivered: 'system', ...(created.length ? { created: { apps: created } } : {}) };
       }
       case 'openPath': {
         let finder = this.findApp('com.apple.finder');

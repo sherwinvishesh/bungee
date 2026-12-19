@@ -45,6 +45,7 @@ let handlers: [String: Handler] = [
         return true
     },
     "apps": { _ in apps() },
+    "browsers": { _ in browsers() },
     "windows": { _ in windows() },
     "snapshot": { p in try snapshot(p) },
     "screenshot": { p in try screenshot(p) },

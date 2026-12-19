@@ -15,6 +15,7 @@ import {
   type ActOptions,
   type ActionReceipt,
   type AppInfo,
+  type BrowserInfo,
   type ClipboardContents,
   type DesktopDriver,
   type DisplayInfo,
@@ -286,6 +287,10 @@ export class HelperDriver implements DesktopDriver {
 
   apps(): Promise<AppInfo[]> {
     return this.call<AppInfo[]>('apps', {});
+  }
+
+  browsers(): Promise<BrowserInfo[]> {
+    return this.call<BrowserInfo[]>('browsers', {});
   }
 
   /** The apps in the usual folders, read here rather than in the helper; kept for a minute. */

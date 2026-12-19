@@ -11,6 +11,8 @@
 // text in the sentence can fill a slot but never stands in for a fixed word,
 // so "search for 'undo'" can never run "undo".
 
+import { saidAddress } from '../actions/web';
+
 export type KeyCombo = string;
 
 export type InstantStep =
@@ -19,6 +21,7 @@ export type InstantStep =
   | { kind: 'openApp'; name: string }
   | { kind: 'activateApp'; name: string }
   | { kind: 'openFolder'; folder: string }
+  | { kind: 'openUrl'; url: string }
   | { kind: 'clickByName'; name: string }
   | { kind: 'typeText'; text: string }
   | { kind: 'control'; what: 'stop' | 'continue' | 'snap-back' | 'undo-step' | 'help' }
@@ -162,6 +165,14 @@ export const INSTANT_COMMANDS: InstantCommandDef[] = [
     summary: 'Open a folder',
     phrases: { en: ['open [my|the] {folder} folder', 'show [me] [my|the] {folder} folder', 'open folder {folder}', 'go to [my|the] {folder} folder'] },
     steps: (s) => [{ kind: 'openFolder', folder: folderKey(s.folder ?? '') }],
+    changes: true,
+  },
+  {
+    id: 'go-to-site',
+    summary: 'Open a web address',
+    // Only a real address, typed or said ("youtube dot com"). A site's name alone goes to the model.
+    phrases: { en: ['(go to|open|visit|enter|load|take me to) [the] [website|site|page] {site} [in a new tab]'] },
+    steps: (s) => [{ kind: 'openUrl', url: saidAddress(s.site ?? '') ?? '' }],
     changes: true,
   },
   {
