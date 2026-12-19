@@ -8,7 +8,7 @@ The first version. What works, and how well it was checked, is in `STATUS.md`; t
 
 ### The app (macOS)
 
-- A command bar on a global shortcut (⌘⇧Space by default, changeable in Settings), a tray menu, and an overlay that shows what Bungee is about to do.
+- A small pill at the bottom centre of the screen. Hold ⌥ (Option) on its own from any app to talk: three bars while it listens, then what it heard, then what it is doing. Click it, or press the global shortcut (⌘⇧Space by default, changeable in Settings), to type. The pill opens into the step timeline and Stop. It never takes the keyboard from the app you are using. Also a tray menu, and an overlay that shows what Bungee is about to do.
 - Background mode, which works in an app without bringing it to the front or moving your pointer, and Drive mode, which uses the real pointer and keyboard and pauses as soon as you touch them.
 - More than 30 instant commands that run with no model: scrolling, pages, tabs, zoom, back and forward, find, windows, opening and switching apps, "click <name>", "stop" and "snap back".
 - One model per task, chosen in Settings or onboarding. Supported: Ollama and LM Studio on this computer, any OpenAI-compatible server, OpenAI, Anthropic and Gemini with your own key. Keys are kept in `keys.env` in Bungee's app-data folder, readable only by you, so there is no password prompt; the Keychain lock is an option in Settings.
@@ -18,6 +18,7 @@ The first version. What works, and how well it was checked, is in `STATUS.md`; t
 - File tools, only inside folders you approve, with replaced files kept in a vault.
 - Push-to-talk with speech turned into text on this computer (Parakeet TDT 0.6B v2 through sherpa-onnx), downloaded from Settings.
 - Onboarding, Settings with "what leaves this computer", Diagnostics, and Bungee's own Playground for safe practice.
+- After a key is saved, setup and Settings send one tiny request to the provider, so a wrong key or an account with no credit shows at once. If the provider can't be reached, they say the key couldn't be checked, not that it works.
 
 ### Command line and other agents
 

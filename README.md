@@ -52,7 +52,7 @@ macOS will ask you to allow **Accessibility** (to read and press controls) and *
 
 ## Your first task
 
-Press **⌘⇧Space** (you can change it in Settings › Behaviour). Some things to try:
+Bungee sits as a small pill at the bottom centre of the screen. **Hold ⌥ (Option) from any app and speak**; let go and it starts. Or click the pill, or press **⌘⇧Space** (changeable in Settings › Behaviour), and type. The pill shows three bars while it listens, then what it heard, then what it is doing. Some things to try:
 
 | You type | What happens |
 |---|---|
@@ -179,6 +179,7 @@ Status words: **Verified here** (tested on this Mac in this build), **Verified i
 | Snap back | Verified on the test desktop (FakeDesktop); on this Mac only for files and the bin so far |
 | Stop with Esc twice; Drive mode pauses on your mouse | Builds only (unit tests; needs a person to test for real) |
 | Push-to-talk, on-device | Verified here with a synthetic voice; the real microphone not yet tried |
+| The pill, and holding ⌥ to talk from any app | Builds only (tests in Bungee's own window and a test signal for the key; not yet tried by a person on the real screen) |
 | First-run window, Settings, Diagnostics | Verified here |
 | `bungee` command line and `bungee doctor` | Verified here |
 | `bungee mcp` for other agents | Verified with the official MCP client against a stand-in app |
