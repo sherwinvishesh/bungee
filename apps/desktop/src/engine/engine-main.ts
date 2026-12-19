@@ -282,6 +282,7 @@ function taskOptions(o: SubmitOptions): Partial<TaskOptions> & { homeDir: string
   return {
     source: o.source,
     homeDir: config?.homeDir ?? homedir(),
+    ...(o.spoken ? { spoken: true } : {}),
     ...(o.mode ? { mode: o.mode } : {}),
     ...(o.level ? { level: o.level } : {}),
     ...(o.screenshots ? { sight: { ...DEFAULT_SIGHT, policy: o.screenshots } } : {}),

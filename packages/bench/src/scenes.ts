@@ -260,6 +260,7 @@ export function browserApp(): { spec: FakeAppSpec; state: BrowserState } {
     desk.node(app.appId, `page-${page}`).name = title;
     for (const w of app.windows) w.title = `${title} - Google Chrome`;
     if (page !== 'new-tab') desk.focusNode(app.appId, `page-${page}`);
+    if (page === 'other') desk.node(app.appId, 'other-heading').name = title;
     app.log.push(`go:${url || 'new tab'}`);
   };
 
@@ -298,6 +299,8 @@ export function browserApp(): { spec: FakeAppSpec; state: BrowserState } {
         if (q) return youtubeSearch(desk, app, decodeURIComponent(q.replace(/\+/g, ' ')));
         return youtubeHome(desk, app);
       }
+      // The misheard names lead nowhere, as they do on the real web.
+      if (/^fand[aeiou]ng[aeiou]\./.test(host) && !host.startsWith('fandango.')) return show(desk, app, 'other', `https://${host}${path}`, `${host}: This site can’t be reached`);
       return show(desk, app, 'other', `https://${host}${path}`, host);
     }
     desk.node(app.appId, 'g-query').value = text;
@@ -312,8 +315,21 @@ export function browserApp(): { spec: FakeAppSpec; state: BrowserState } {
     go(desk, app, text);
   };
 
+  /** The page in the other tab, as it was left. */
+  let earlier: { page: BrowserState['page']; url: string; title: string } | null = null;
+  const current = (desk: FakeDesktop, app: FakeApp) => ({ page: state.page, url: state.url, title: desk.node(app.appId, 'tab-active').name ?? 'New Tab' });
+
+  const swapTabs = (desk: FakeDesktop, app: FakeApp): void => {
+    if (!earlier) return;
+    const to = earlier;
+    earlier = current(desk, app);
+    desk.node(app.appId, 'tab-earlier').name = earlier.title;
+    show(desk, app, to.page, to.url, to.title);
+  };
+
   const newTab = (desk: FakeDesktop, app: FakeApp): void => {
     state.tabs += 1;
+    earlier = current(desk, app);
     state.youtubeQuery = null;
     desk.node(app.appId, 'tab-earlier').hidden = false;
     desk.node(app.appId, 'tab-earlier').name = desk.node(app.appId, 'tab-active').name ?? 'New Tab';
@@ -341,7 +357,7 @@ export function browserApp(): { spec: FakeAppSpec; state: BrowserState } {
             role: 'tablist',
             name: 'Tabs',
             children: [
-              { id: 'tab-earlier', role: 'tab', name: 'New Tab', hidden: true },
+              { id: 'tab-earlier', role: 'tab', name: 'New Tab', hidden: true, onPress: 'other-tab' },
               { id: 'tab-active', role: 'tab', name: 'New Tab' },
               { id: 'new-tab', role: 'button', name: 'New Tab', onPress: 'new-tab' },
             ],
@@ -375,7 +391,7 @@ export function browserApp(): { spec: FakeAppSpec; state: BrowserState } {
               { id: 'yt-results', role: 'list', name: 'Results', hidden: true, children: [{ role: 'link', name: 'Result 1' }, { role: 'link', name: 'Result 2' }, { role: 'link', name: 'Result 3' }] },
             ],
           },
-          { id: 'page-other', role: 'webarea', name: 'Page', hidden: true, children: [{ role: 'heading', name: 'A page on the web' }] },
+          { id: 'page-other', role: 'webarea', name: 'Page', hidden: true, children: [{ id: 'other-heading', role: 'heading', name: 'A page on the web' }, { role: 'link', name: 'Home' }, { role: 'link', name: 'About' }] },
         ],
       },
     ],
@@ -396,6 +412,7 @@ export function browserApp(): { spec: FakeAppSpec; state: BrowserState } {
       },
       'key:cmd+t': ({ desk, app }) => newTab(desk, app),
       'new-tab': ({ desk, app }) => newTab(desk, app),
+      'other-tab': ({ desk, app }) => swapTabs(desk, app),
       'open-youtube': ({ desk, app }) => youtubeHome(desk, app),
       'open-other': ({ desk, app }) => show(desk, app, 'other', 'https://en.wikipedia.org/', 'Wikipedia'),
       'yt-go': ({ desk, app }) => youtubeSearch(desk, app, desk.node(app.appId, 'yt-search').value ?? ''),
@@ -464,6 +481,48 @@ export function videoPageApp(appId: string, name: string, title: string, at: num
       'key:j': ({ desk, app }) => move(desk, app, -10),
       'key:right': ({ desk, app }) => move(desk, app, 5),
       'key:left': ({ desk, app }) => move(desk, app, -5),
+    },
+  };
+}
+
+/**
+ * A browser window signed in to one profile, as macOS lists it: three window buttons, here with
+ * no names, the first of which closes the window with all its tabs. The other profile is behind
+ * the profile button. Choosing it changes this window, where the real browser opens a second one.
+ */
+export function profilesApp(): FakeAppSpec {
+  return {
+    appId: BROWSER,
+    name: 'Google Chrome',
+    windows: [
+      {
+        id: 'work',
+        title: 'Quarterly plan - Google Chrome - Alex (Work)',
+        bounds: { x: 60, y: 40, width: 1200, height: 800 },
+        root: [
+          { role: 'button', name: '', onPress: 'close' },
+          { role: 'button', name: '' },
+          { role: 'button', name: '' },
+          { role: 'tablist', name: 'Tabs', children: [{ role: 'tab', name: 'Quarterly plan' }, { role: 'tab', name: 'Calendar' }, { role: 'button', name: 'New Tab' }] },
+          { role: 'toolbar', name: 'Toolbar', children: [{ role: 'button', name: 'Back' }, { role: 'button', name: 'Reload' }, { role: 'textfield', name: 'Address and search bar', value: 'https://docs.example.com/plan' }, { id: 'profile', role: 'button', name: 'Alex (Work)', onPress: 'profiles' }] },
+          { id: 'profile-menu', role: 'menu', name: 'Profiles', hidden: true, children: [{ role: 'menuitem', name: 'Alex (Work) alex@work.example' }, { role: 'menuitem', name: 'Sam (Home) sam@example.com', onPress: 'home' }, { role: 'menuitem', name: 'Add profile' }] },
+          { id: 'page', role: 'webarea', name: 'Quarterly plan', children: [{ role: 'heading', name: 'Quarterly plan' }] },
+        ],
+      },
+    ],
+    behaviours: {
+      close: ({ app, window }) => {
+        app.windows = app.windows.filter((w) => w !== window);
+        app.log.push('closed');
+      },
+      profiles: ({ desk }) => void (desk.node(BROWSER, 'profile-menu').hidden = false),
+      home: ({ desk, app, window }) => {
+        desk.node(BROWSER, 'profile-menu').hidden = true;
+        desk.node(BROWSER, 'profile').name = 'Sam (Home)';
+        desk.node(BROWSER, 'page').name = 'New Tab';
+        window.title = 'New Tab - Google Chrome - Sam (Home)';
+        app.log.push('home');
+      },
     },
   };
 }

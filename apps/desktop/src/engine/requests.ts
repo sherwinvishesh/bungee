@@ -78,8 +78,10 @@ export class Requests {
     // A short command whose app or control is not there ("open new chrome tab", "go to youtube")
     // is a request for the model, when there is one, rather than a failure.
     // run() and runInstant() mark the engine busy before they return their promise.
+    // A site's name is what speech gets wrong most ("fandingo dot com"), so the model reads it first.
+    if (m && !o.instantOnly && o.spoken && this.d.model.usable && m.steps.some((s) => s.kind === 'openUrl')) m = null;
     if (m && (o.instantOnly || !this.d.model.usable || (await e.instantFits(m.steps, opts)))) {
-      return { started: e.runInstant(text, m.steps, opts).then((result): SubmitOutcome => ({ kind: 'instant', result })) };
+      return { started: e.runInstant(text, m.steps, { ...opts, orModel: !o.instantOnly && this.d.model.usable }).then((result): SubmitOutcome => ({ kind: 'instant', result })) };
     }
     if (!this.d.model.usable) {
       return { now: { kind: 'refused', message: `${this.d.model.status().problem ?? 'No model is set up.'} Until then Bungee can run short commands such as "scroll down" or "open TextEdit".` } };

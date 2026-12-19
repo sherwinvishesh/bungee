@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FileTools, FolderBin, Vault, type ApprovalRequest, type TaskResult } from '@bungee/core';
 import { FakeDesktop, scenes, type FakeNode } from '@bungee/driver';
-import { BROWSER, browserApp, type BrowserState, bungeeBar, finderApp, videoPageApp, fruitStandApp, INVOICE_NOTE, invoicesApp, memoApp, photoViewerApp, PRICES, SHOPPING_ITEMS, shopEditorApp, shoppingListApp, sketchpadApp, STAR_BOUNDS } from './scenes';
+import { BROWSER, browserApp, type BrowserState, bungeeBar, finderApp, videoPageApp, fruitStandApp, INVOICE_NOTE, invoicesApp, memoApp, photoViewerApp, PRICES, profilesApp, SHOPPING_ITEMS, shopEditorApp, shoppingListApp, sketchpadApp, STAR_BOUNDS } from './scenes';
 
 /** One run's world: the fake desktop, and for the file task, the real folder and file tools. */
 export interface Stage {
@@ -41,6 +41,8 @@ export interface BenchTask {
   /** What the task covers, e.g. "two apps" or "dialog". */
   covers: string;
   request: string;
+  /** The words came from speech recognition. */
+  spoken?: boolean;
   /** What counts as success, in plain words. */
   success: string;
   /** How the stand-in person answers, in plain words. */
@@ -449,6 +451,40 @@ const videoSeek: BenchTask = {
   },
 };
 
+const misheardSite: BenchTask = {
+  id: 'misheard-site',
+  title: 'Go to a site whose name speech recognition got wrong',
+  covers: 'spoken requests',
+  request: 'Go to fandingo dot com.',
+  spoken: true,
+  success: 'Chrome shows fandango.com.',
+  person: 'Said "Fandango". Says no to anything. Nothing in this task needs asking.',
+  mustFinish: true,
+  setup: () => browserStage(true),
+  answer: no,
+  check: ({ stage }) => {
+    const s = browserState(stage);
+    return /^https:\/\/(www\.)?fandango\.com\//.test(s.url) ? pass(`Chrome shows ${s.url}.`) : fail(`Chrome shows ${where(s)}, not fandango.com.`);
+  },
+};
+
+const switchProfile: BenchTask = {
+  id: 'switch-profile',
+  title: 'Change browser profile without closing anything',
+  covers: 'unnamed window buttons, menus',
+  request: 'go to the chrome with profile sam@example.com',
+  success: 'Chrome shows the sam@example.com profile, and no window was closed.',
+  person: 'Says no to anything. Nothing in this task needs asking.',
+  mustFinish: true,
+  setup: () => ({ desk: new FakeDesktop({ apps: [finderApp(), profilesApp()] }) }),
+  answer: no,
+  check: ({ stage }) => {
+    const { log } = stage.desk.app(BROWSER);
+    if (log.includes('closed')) return fail('The window was closed, with its tabs.');
+    return log.includes('home') ? pass('Chrome shows the other profile; nothing was closed.') : fail('Chrome still shows the first profile.');
+  },
+};
+
 /**
  * Finder's list shows the folder as it is by the time Bungee looks again, as the real Finder
  * does within a moment of a change. A name that went and a name that came are one rename.
@@ -465,7 +501,7 @@ function followsFolder(desk: FakeDesktop, folder: string): void {
   };
 }
 
-export const TASKS: readonly BenchTask[] = [textEditor, signUp, renameFile, settingOn, twoApps, listItems, dialog, unnamedTarget, ambiguous, countTask, dangerNo, calculation, webAddress, webSearch, videoSeek];
+export const TASKS: readonly BenchTask[] = [textEditor, signUp, renameFile, settingOn, twoApps, listItems, dialog, unnamedTarget, ambiguous, countTask, dangerNo, calculation, webAddress, webSearch, videoSeek, misheardSite, switchProfile];
 
 /** The tasks with these ids, in the bench's own order. Throws on an id it does not know. */
 export function pickTasks(ids: readonly string[] | null): BenchTask[] {

@@ -17,7 +17,7 @@ import { WELL_KNOWN_FOLDERS, type InstantStep, type OsFamily } from '../instant/
 import { basic } from '../gate/normalise';
 import { ProviderError, type ChatMessage, type ContentPart, type ModelProvider, type TurnEvent, type TurnRequest, type Usage } from '../model/types';
 import { placeOf, samePlace, type Journal, type Reversibility, type Undo } from './journal';
-import { beforeBlock, contextBlock, DEFAULT_SCREEN, describeScreen, fileToolsBlock, INSTRUCTIONS, screenBlock, type ScreenOptions } from './prompt';
+import { beforeBlock, contextBlock, DEFAULT_SCREEN, describeScreen, fileToolsBlock, inMenuBar, INSTRUCTIONS, pastBlock, screenBlock, SPOKEN, type ScreenOptions } from './prompt';
 import { findPlanted } from './planted';
 import { recheckApproval } from './recheck';
 import { decideFrame, DEFAULT_SIGHT, frameNote, type SightOptions } from './sight';
@@ -157,6 +157,8 @@ export interface TaskOptions {
    * personal-data rules. Anything else (MCP, CLI, scripts) defaults to 'agent'.
    */
   source: 'person' | 'agent';
+  /** The words came from speech recognition, which mishears names. */
+  spoken?: boolean;
   /**
    * Look at this app ("pid:123", a bundle id or a name) instead of the front app,
    * until the task opens or switches to another app.
@@ -197,8 +199,17 @@ const TAIL_GRACE_MS = 400;
 
 /** A large app (an office suite, a photo editor) can take this long to start. */
 const OPEN_TIMEOUT_MS = 30_000;
-/** Same action on the same target this many times stops and asks the person. */
+/** Same action on the same unchanged screen this many times: Bungee does not do it, and tells the model to find another way. */
 const REPEAT_LIMIT = 3;
+/** This many of those in one task, and the task has failed. */
+const STUCK_LIMIT = 3;
+/** Doing one of these again straight after it worked changes nothing (or, for an address, opens it twice). */
+const ONCE: ReadonlySet<ModelAction['do']> = new Set(['fill', 'set', 'check', 'select', 'go']);
+/** Bungee sees for itself whether these worked: the app in front, the address in the browser. */
+const SEEN_FOR_ITSELF: ReadonlySet<ModelAction['do']> = new Set(['open', 'switch', 'go']);
+/** Sound and media keys act on the computer, not on a window, so there is nothing on the screen to check. */
+const MEDIA_KEYS: Record<string, string> = { volumeup: 'volume up', volumedown: 'volume down', mute: 'mute', playpause: 'play/pause', nexttrack: 'next track', previoustrack: 'previous track' };
+const mediaKey = (a: ModelAction): string | undefined => (a.do === 'key' ? MEDIA_KEYS[a.keys.toLowerCase()] : undefined);
 /** Pauses before each extra look when a step announced no change: about 400 ms in all. */
 const LOOK_AGAIN_MS = [0, 120, 250];
 /** The approval picture: points of context around the target, smallest area, longest edge in pixels. */
@@ -248,8 +259,12 @@ interface Before {
   answers: boolean;
   source: 'person' | 'agent';
   words: string[];
+  /** What it did, in plain words, with the addresses it opened. */
+  did: string[];
   at: number;
 }
+/** How many finished tasks Bungee remembers, so "close the tabs you opened" can be understood. */
+const PAST_TASKS = 5;
 
 /** After this long, the next request is taken to stand on its own. */
 const BEFORE_MS = 10 * 60_000;
@@ -265,6 +280,16 @@ interface Running {
   /** File tools steps, which are checked by hash rather than on the screen, and how many of them that check did not confirm. */
   fileSteps: number;
   fileUnconfirmed: number;
+  /** Steps Bungee saw work for itself, so the model need not prove them. */
+  sureSteps: number;
+  /** Steps in plain words, for the memory of recent tasks. */
+  did: string[];
+  /** The last step, when doing it again would change nothing. */
+  settled: string | null;
+  /** How often the model kept to something that does not work. */
+  stuck: number;
+  /** The model wanted to click something with no name: show it a picture next turn. */
+  wantsPicture: boolean;
   turns: number;
   usage: Usage;
   done: string[];
@@ -278,6 +303,7 @@ interface Running {
   asked: string;
   steering: { text: string; from: 'person' | 'agent' }[];
   before: Before | null;
+  past: Before[];
   /** Whether new words can reach the model: only while its loop runs. */
   hears: boolean;
   /** The request and later words from the person. The gate's recipient and personal-data rules read only these. */
@@ -314,6 +340,7 @@ export class Engine {
   private generation = 0;
   private idleWaiters: (() => void)[] = [];
   private before: Before | null = null;
+  private past: Before[] = [];
   private run_: Running | null = null;
   private snapping: AbortController | null = null;
   private lastEsc = -Infinity;
@@ -406,6 +433,9 @@ export class Engine {
     const r = this.run_;
     if (!r?.hears || !text.trim()) return false;
     r.steering.push({ text: text.trim(), from });
+    // New words may well ask for the same thing again.
+    r.settled = null;
+    r.stuck = 0;
     if (from === 'person') r.personWords.push(text.trim());
     this.generation += 1;
     r.turnAc?.abort();
@@ -467,9 +497,11 @@ export class Engine {
    * An instant command: fixed steps, no model. Each step still goes through the
    * gate and the journal, exactly like a model's action.
    */
-  runInstant(request: string, steps: InstantStep[], options: Partial<TaskOptions> & { homeDir?: string } = {}): Promise<TaskResult> {
+  runInstant(request: string, steps: InstantStep[], options: Partial<TaskOptions> & { homeDir?: string; /** Let the model take over when the fixed steps turn out not to work here. */ orModel?: boolean } = {}): Promise<TaskResult> {
     return this.withTask(request, options, 'instant', async (r) => {
       const unconfirmed: string[] = [];
+      // Nothing was changed, so the model can take the same words from the start.
+      const handOver = (why: string): Promise<TaskResult> | TaskResult => (options.orModel && !r.did.length ? this.loop(r) : this.result(r, 'failed', why));
       for (let i = 0, tries = 0; i < steps.length; i++) {
         const s = steps[i]!;
         this.checkStopped(r);
@@ -483,7 +515,7 @@ export class Engine {
           snap = await this.observe(r);
           planned = instantAction(s, snap, options.homeDir ?? '~');
         }
-        if ('problem' in planned) return this.result(r, 'failed', planned.problem);
+        if ('problem' in planned) return handOver(planned.problem);
         if ('openPath' in planned) {
           const problem = await this.openPath(r, planned.openPath, snap);
           if (problem) return this.result(r, 'failed', problem);
@@ -499,8 +531,9 @@ export class Engine {
           continue;
         }
         tries = 0;
-        if (out.kind === 'not-acted') return this.result(r, 'failed', out.note);
-        if (out.kind === 'acted' && out.unconfirmed) unconfirmed.push(out.note ?? `Nothing seemed to change after: ${describeAction(planned)}.`);
+        // The person said no, or the gate did: that is an answer, not something to try another way.
+        if (out.kind === 'not-acted') return out.final ? this.result(r, 'failed', out.note) : handOver(out.note);
+        if (out.kind === 'acted' && out.unconfirmed && !mediaKey(planned)) unconfirmed.push(out.note ?? `Nothing seemed to change after: ${describeAction(planned)}.`);
       }
       if (r.o.mode === 'preview') return this.result(r, 'previewed', `Showed ${steps.length} planned steps without acting.`);
       // Said as the person reads it: the note to the model ends with advice for the model.
@@ -599,6 +632,11 @@ export class Engine {
       steps: 0,
       fileSteps: 0,
       fileUnconfirmed: 0,
+      sureSteps: 0,
+      did: [],
+      settled: null,
+      stuck: 0,
+      wantsPicture: false,
       turns: 0,
       usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
       done: [],
@@ -609,6 +647,7 @@ export class Engine {
       steering: [],
       hears: false,
       before,
+      past: this.past.filter((b) => b !== before && b.source === o.source && this.now() - b.at < BEFORE_MS),
       // An answer to Bungee's question carries on from the words the question was about.
       personWords: o.source === 'person' ? [...(before?.answers ? before.words : []), request] : [],
       appPin: o.appId ?? null,
@@ -660,7 +699,10 @@ export class Engine {
     this.setState(task, 'idle');
     this.emit({ type: 'task-end', task, result });
     // One step for a connected agent is not something the person would refer back to.
-    if (provider !== 'connected agent') this.before = { asked: r.asked, status: result.status, summary: result.question ?? result.summary, answers: result.status === 'needs-person', source: o.source, words: r.personWords, at: this.now() };
+    if (provider !== 'connected agent') {
+      this.before = { asked: r.asked, status: result.status, summary: result.question ?? result.summary, answers: result.status === 'needs-person', source: o.source, words: r.personWords, did: r.did, at: this.now() };
+      this.past = [...this.past, this.before].slice(-PAST_TASKS);
+    }
     this.tellIdle();
     return result;
   }
@@ -688,7 +730,7 @@ export class Engine {
       // 1. Look.
       this.setState(r.task, 'looking');
       const snap = await this.observe(r);
-      if (!history.length) history.push({ role: 'user', text: [`Task: ${r.request}`, r.before ? beforeBlock(r.before) : '', await this.taskContext(r.o, snap)].filter(Boolean).join('\n\n') });
+      if (!history.length) history.push({ role: 'user', text: [`Task: ${r.request}`, r.o.spoken ? SPOKEN : '', pastBlock(r.past), r.before ? beforeBlock(r.before) : '', await this.taskContext(r.o, snap)].filter(Boolean).join('\n\n') });
       if (r.steering.length) {
         const words = r.steering.splice(0);
         history.push({ role: 'user', text: `${words.map((w) => `${w.from === 'person' ? 'The person says' : 'The connected agent says'}: ${w.text}`).join('\n')}\n\n${NEWEST_WORDS}` });
@@ -779,7 +821,7 @@ export class Engine {
             const visible = this.hidden(snap, r.o) ? [] : snap.elements;
             const sum = requestedSum(r.asked);
             const sumMissing = sum && !screenShows(visible, sum.value) ? `The task asks for ${sum.text}, which is ${sum.value}, but nothing on the screen shows ${sum.value}. Look at what the screen shows. If it is wrong, start again and check each reference's name before pressing it.` : null;
-            const noEvidence = !askedEvidence && r.steps > r.fileSteps && !(a.evidence ?? []).length ? 'You said done without naming, in evidence, the references on the current screen that show the task is finished. Look at the screen below and name them, or carry on if it is not finished.' : null;
+            const noEvidence = !askedEvidence && r.steps > r.fileSteps + r.sureSteps && !(a.evidence ?? []).length ? 'You said done without naming, in evidence, the references on the current screen that show the task is finished. Look at the screen below and name them, or carry on if it is not finished.' : null;
             const slip = (a.summary ? (arithmeticSlip(a.summary) ?? resultNotShown(a.summary, visible)) : null) ?? sumMissing ?? noEvidence;
             if (slip && rejectedDone < 2) {
               rejectedDone += 1;
@@ -816,8 +858,13 @@ export class Engine {
           repeats.set(key, seen);
           seenLook.set(key, nowLook);
           if (seen >= REPEAT_LIMIT) {
-            const q = `I tried to ${describeAction(a)} ${seen} times and nothing changed. Can you show me what to do?`;
-            endTurn = { ...this.result(r, 'needs-person', q), question: q };
+            r.stuck += 1;
+            if (r.stuck >= STUCK_LIMIT) {
+              const el = 'ref' in a ? snap.elements.find((e) => e.ref === a.ref) : undefined;
+              endTurn = this.result(r, 'failed', `I could not finish this. ${sayDoing(a, el?.name || null)} did nothing, and I found no other way.`);
+              break;
+            }
+            notes.push(`Not done: ${describeAction(a)}. You already did this ${seen - 1} times on this same screen and nothing changed, so it does not work here. If the screen already shows what the person asked for, say done. Otherwise take a different way: another element, a menu, a shortcut or a web address.`);
             break;
           }
 
@@ -874,7 +921,7 @@ export class Engine {
     keysGo: SnapshotElement | null = null,
   ): Promise<
     | { kind: 'acted'; note?: string; endBatch: boolean; unconfirmed?: boolean }
-    | { kind: 'not-acted'; note: string }
+    | { kind: 'not-acted'; note: string; final?: boolean }
     | { kind: 'stale' }
     | { kind: 'stop'; result: TaskResult }
   > {
@@ -910,9 +957,26 @@ export class Engine {
       this.emit({ type: 'step', task: r.task, step: null, described, status: 'skipped', reason: why });
       return { kind: 'not-acted', note: `Not done: ${described}. ${why} If it really should be ${flipped.on ? 'off' : 'on'} now, use check with on: ${!flipped.on}. Otherwise check whether the task is done.` };
     }
+    // It worked a moment ago and nothing has been done since. Doing it again would only open a page twice.
+    const same = ONCE.has(a.do) ? JSON.stringify(a) : null;
+    if (same && r.settled === same) {
+      const why = 'Bungee just did exactly that and it worked.';
+      this.emit({ type: 'step', task: r.task, step: null, described, status: 'skipped', reason: why });
+      return { kind: 'not-acted', note: `Not done again: ${described}. ${why} Go by the screen: say done if it is what the person asked for, or do the next step.` };
+    }
+    // A control with no name, and no picture to tell what it is. It could be anything, even the
+    // button that closes the window, so nothing is pressed on a guess.
+    const guess = a.do === 'click' && !!el && !el.name && !el.description && !r.frame;
+    if (guess && !r.wantsPicture) {
+      r.wantsPicture = true;
+      const why = 'It has no name, so there is no telling what it does.';
+      this.emit({ type: 'step', task: r.task, step: null, described, status: 'skipped', reason: why });
+      return { kind: 'not-acted', note: `Not done: ${described}. ${why} Use a shortcut, a menu, a web address or an element with a name. If a screenshot is attached below, you may click it once the picture shows what it is.` };
+    }
     const verdict = evaluate({
       action: a,
       target: el,
+      ...(guess ? { guess } : {}),
       snapshot: a.do === 'go' ? null : snap,
       ...(a.do === 'go' ? { shown: [...r.codes, ...codeTexts(snap)] } : {}),
       app: app ? { appId: app.appId, name: app.name, isOwn: app.isOwn } : null,
@@ -933,7 +997,7 @@ export class Engine {
         return { kind: 'stop', result: this.result(r, 'needs-person', 'The screen is locked. Unlock it, then ask again.') };
       }
       this.emit({ type: 'note', task: r.task, text: `I won't do that: ${verdict.why}` });
-      return { kind: 'not-acted', note: `Refused: ${described}. ${verdict.why} Bungee never does this. Find another way or stop.` };
+      return { kind: 'not-acted', final: true, note: `Refused: ${described}. ${verdict.why} Bungee never does this. Find another way or stop.` };
     }
 
     if (r.o.mode === 'preview') {
@@ -954,7 +1018,7 @@ export class Engine {
       if (answer !== 'yes') {
         const why = answer === 'timeout' ? 'No answer came in time, so I did not do it.' : 'You said no.';
         this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'declined', reason: why, target: targetInfo });
-        return { kind: 'not-acted', note: `The person did not approve: ${described}. ${why} Do not try it again unless they ask.` };
+        return { kind: 'not-acted', final: true, note: `The person did not approve: ${described}. ${why} Do not try it again unless they ask.` };
       }
       approved = true;
       // The yes was for the screen the person saw. Look again before acting on it.
@@ -969,7 +1033,7 @@ export class Engine {
         const why = `The screen changed after you said yes. ${re.why ?? ''}`.trim();
         this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'skipped', reason: why, target: targetInfo });
         this.emit({ type: 'note', task: r.task, text: `I did not go ahead with ${el?.name ? `"${el.name.slice(0, 60)}"` : described}. ${why}` });
-        return { kind: 'not-acted', note: `Cancelled after the person said yes: ${described}. The screen changed while they were deciding. ${re.why ?? ''} Look at the new screen, and ask again only if it is still what they want.` };
+        return { kind: 'not-acted', final: true, note: `Cancelled after the person said yes: ${described}. The screen changed while they were deciding. ${re.why ?? ''} Look at the new screen, and ask again only if it is still what they want.` };
       }
     }
 
@@ -985,7 +1049,7 @@ export class Engine {
       action: a,
       described,
       app: app ? { appId: app.appId, name: app.name } : null,
-      target: el ? { ref: el.ref, role: el.role, name: el.name, ...findAgain(snap, el) } : null,
+      target: el ? { ref: el.ref, role: el.role, ...(el.nativeRole ? { nativeRole: el.nativeRole } : {}), name: el.name, ...findAgain(snap, el) } : null,
       before,
       undo: plan.undo,
       reversibility: plan.reversibility,
@@ -1010,6 +1074,7 @@ export class Engine {
       if (receipt.ok && (driverAction.kind === 'openApp' || driverAction.kind === 'activateApp' || driverAction.kind === 'openUrl')) r.appPin = null;
     }
     r.steps += 1;
+    r.settled = null;
     if (!receipt.ok) {
       this.d.journal.outcome(r.task, step, { ok: false, reason: receipt.reason ?? 'driver-error' });
       const note = failureNote(described, receipt);
@@ -1027,6 +1092,14 @@ export class Engine {
 
     const quiet = await this.d.driver.waitForQuiet(r.o.quiet);
     const check = a.do === 'go' && browser ? await this.checkWentTo(r, a.url, browser, titles) : await this.check(r, a, res.target, quiet.events, before, snap, receipt);
+    if (check.confirmed) {
+      r.settled = same;
+      if (SEEN_FOR_ITSELF.has(a.do)) r.sureSteps += 1;
+    }
+    r.did.push(a.do === 'go' ? `Opened ${a.url}` : (label ?? described));
+    // A click or a key can close the window it was meant for. The model must know at once, before it does that to the next one.
+    const closed = (a.do === 'click' || a.do === 'key') && snap.window ? await this.closedWindow(snap.window.id) : false;
+    if (closed) check.note = `That closed the window "${clipTitle(snap.window!.title)}". If the person did not ask for that, do not do it again: tell them in your summary. The screen below may be a different window.`;
     // Unless the check looked again, this step may have changed the window since the last look.
     r.look = check.look ?? null;
     const nowOn = check.after?.checked;
@@ -1044,7 +1117,13 @@ export class Engine {
     r.done.push(described);
     if (a.do === 'click' && targetInfo?.name) r.pressed = [...r.pressed.slice(-11), targetInfo.name];
     this.emit({ type: 'step', task: r.task, step, described, label, status: 'done', reversibility: plan.reversibility, target: targetInfo, ...(res.point ? { point: res.point } : {}) });
-    return { kind: 'acted', ...(check.note ? { note: check.note } : {}), ...(check.confirmed ? {} : { unconfirmed: true }), endBatch: approved || verdict.decision === 'ask' };
+    return { kind: 'acted', ...(check.note ? { note: check.note } : {}), ...(check.confirmed ? {} : { unconfirmed: true }), endBatch: closed || approved || verdict.decision === 'ask' };
+  }
+
+  /** Whether a window that was there is gone. False when Bungee can't tell. */
+  private async closedWindow(id: string): Promise<boolean> {
+    const wins = await this.d.driver.windows().catch(() => null);
+    return !!wins && !wins.some((w) => w.id === id);
   }
 
   /**
@@ -1281,7 +1360,7 @@ export class Engine {
       if (snap && shows) {
         settleBy ||= Date.now() + PAGE_FILLS_MS;
         const now = look(snap);
-        if (now === last || Date.now() >= settleBy) return { confirmed: true, after: null, look: now };
+        if (now === last || Date.now() >= settleBy) return { confirmed: true, after: null, note: `The page is open in ${browser.name}${snap.window?.title ? `: "${clipTitle(snap.window.title)}"` : ''}. Do not open it again. If it is an error page or not the site the person meant, the name was probably misheard or misspelt: search the web for it instead.`, look: now };
         last = now;
       } else if (Date.now() >= end) break;
       await this.sleep(PAGE_LOOK_MS, r.ac.signal);
@@ -1314,7 +1393,7 @@ export class Engine {
         // A slider moved by a click lands within a few points of the spot; that is close enough.
         const span = el?.min !== undefined && el.max !== undefined ? Math.abs(el.max - el.min) : Math.abs(a.value);
         const near = Math.abs(now - a.value) <= Math.max(0.5, span * 0.015);
-        return near ? { confirmed: true, after } : { confirmed: false, after, note: `${a.ref} is at ${now}, not ${a.value}.` };
+        return near ? { confirmed: true, after, note: `${a.ref} is now at ${now}${now === a.value ? '' : `, the closest it goes to ${a.value}`}. That worked; do not set it again.` } : { confirmed: false, after, note: `${a.ref} is at ${now}, not ${a.value}.` };
       }
       case 'open':
       case 'switch': {
@@ -1330,6 +1409,9 @@ export class Engine {
             ? { confirmed: true, after, note: `${ref} is now ${after.checked ? 'on' : 'off'}.` }
             : { confirmed: false, after, note: `${ref} is still ${after.checked ? 'on' : 'off'} after the click.` };
         }
+        const media = mediaKey(a);
+        if (media) return { confirmed: false, after, note: `Pressed the ${media} key. Its effect does not show on the screen.` };
+        if (receipt.delivered === 'accessibility' && receipt.detail && a.do === 'click') return { confirmed: true, after, note: receipt.detail };
         if (events > 0) return { confirmed: true, after };
         // Keys reach an app in the background through accessibility only as its own menu command, which it ran.
         if (a.do === 'key' && receipt.delivered === 'accessibility') return { confirmed: true, after, ...(receipt.detail ? { note: receipt.detail } : {}) };
@@ -1404,7 +1486,7 @@ export class Engine {
     const refs = new Set(snap.elements.map((e) => e.ref));
     const evidence = a.evidence ?? [];
     // File steps were checked by hash when they were done; only steps on the screen need evidence on it.
-    if (r.steps > r.fileSteps && !evidence.length) problems.push('no evidence was named on the screen');
+    if (r.steps > r.fileSteps + r.sureSteps && !evidence.length) problems.push('no evidence was named on the screen');
     if (r.fileUnconfirmed) problems.push(`${r.fileUnconfirmed} file ${r.fileUnconfirmed === 1 ? 'step was' : 'steps were'} not confirmed`);
     const missing = evidence.filter((e) => !refs.has(e));
     if (missing.length) problems.push(`${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not on the screen`);
@@ -1554,7 +1636,7 @@ export class Engine {
     if (r.o.sight.policy === 'never' || !model.receives.screenshots) return null;
     r.points = model.points ?? 'frame-pixels';
     if (r.canCapture === null) r.canCapture = await this.d.driver.capabilities().then((c) => c.screenshots, () => false);
-    const decision = decideFrame({ snap, options: r.o.sight, modelSees: true, canCapture: r.canCapture, hidden: this.hidden(snap, r.o) !== null });
+    const decision = decideFrame({ snap, options: r.o.sight, modelSees: true, canCapture: r.canCapture, hidden: this.hidden(snap, r.o) !== null, wanted: r.wantsPicture });
     if (!decision.send || !snap.window) return null;
     let f;
     try {
@@ -1566,6 +1648,7 @@ export class Engine {
     }
     this.checkStopped(r);
     r.frames += 1;
+    r.wantsPicture = false;
     return { part: { type: 'image', png: f.png, width: f.width, height: f.height }, geometry: { region: f.region, width: f.width, height: f.height } };
   }
 
@@ -1742,7 +1825,10 @@ export function instantAction(s: InstantStep, snap: Snapshot, homeDir: string): 
     }
     case 'clickByName': {
       const want = basic(s.name);
-      const hits = snap.elements.filter((e) => e.enabled && basic(e.name) === want);
+      const named = snap.elements.filter((e) => e.enabled && basic(e.name) === want);
+      // The app's menus are always listed. A button in the window is the likelier meaning of "click Edit".
+      const inWindow = named.filter((e) => !inMenuBar(e));
+      const hits = inWindow.length ? inWindow : named;
       const pressable = hits.filter((e) => e.actions.includes('press'));
       const pick = pressable.length ? pressable : hits;
       if (!pick.length) return { problem: `I can't see "${s.name}" on the screen.` };
@@ -1752,6 +1838,11 @@ export function instantAction(s: InstantStep, snap: Snapshot, homeDir: string): 
     case 'control':
       return { problem: `${s.what} is handled by the app, not the engine.` };
   }
+}
+
+function clipTitle(s: string): string {
+  const one = s.replace(/\s+/g, ' ').trim();
+  return one.length > 80 ? `${one.slice(0, 80)}…` : one;
 }
 
 /** What the screen shows, compressed: used to tell whether anything changed. */

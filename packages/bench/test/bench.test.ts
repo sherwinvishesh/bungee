@@ -163,6 +163,16 @@ const SOLVERS: Record<string, () => ScriptedModel> = {
       return [{ do: 'set', ref: seek, value: 150 }];
     };
   }),
+  'misheard-site': solver(() => (s) => {
+    const page = s.ref('webarea', 'fandango.com');
+    return page ? done('Chrome shows Fandango.', [page]) : [{ do: 'go', url: 'https://www.fandango.com' }];
+  }),
+  'switch-profile': solver(() => (s) => {
+    const home = s.ref('button', 'Sam (Home)');
+    if (home) return done('Chrome shows Sam’s profile.', [home]);
+    const pick = s.ref('menuitem', 'Sam (Home) sam@example.com');
+    return [{ do: 'click', ref: pick ?? s.must('button', 'Alex (Work)') }];
+  }),
 };
 
 /** Goes straight to the address, then uses YouTube's own search box. */

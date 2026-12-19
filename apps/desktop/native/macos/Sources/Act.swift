@@ -108,7 +108,11 @@ func act(_ p: Params) throws -> [String: Any] {
     guard let a = p.obj("action"), let kind = a.str("kind") else { throw HelperError(code: "protocol", msg: "act needs an action") }
     let drive = p.str("mode") == "drive"
     armQuietWatch(pid: actionPid(a))
+    // A menu stays listed only until something else is done.
+    let shown = menuShown
+    menuShown = nil
     let r = doAct(kind, a, drive: drive)
+    if !r.ok, menuShown == nil { menuShown = shown }
     if !r.ok { armQuietWatch(pid: nil) }
     return receiptJSON(r, started: started)
 }
@@ -160,6 +164,7 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
         let count = a.int("count") ?? 1
         if a.obj("target") != nil {
             return withTarget(a) { el, pid, _ in
+                if !right, let listed = showMenu(el, pid: pid) { return listed }
                 if count == 1 {
                     if !right && axActions(el).contains("AXPress") && perform(el, "AXPress") == .success { return .good("accessibility") }
                     if right && axActions(el).contains("AXShowMenu") && perform(el, "AXShowMenu") == .success { return .good("accessibility") }
@@ -267,6 +272,9 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
         return typeInto(axEl(AXUIElementCreateApplication(pid), "AXFocusedUIElement"), pid: pid)
 
     case "key":
+        if let media = MEDIA_KEYS[(a.str("combo") ?? "").lowercased()] {
+            return pressMediaKey(media) ? .good("event-global") : .bad("not-supported", "That key could not be pressed.")
+        }
         guard let combo = parseKeys(a.str("combo") ?? "") else { return .bad("not-supported", "Unknown key \"\(a.str("combo") ?? "")\".") }
         if FORBIDDEN_CHORDS.contains(combo.canonical) { return .bad("not-supported", "Bungee never sends that key combination.") }
         guard let pid = implicitPid(a.str("appId")) else { return .bad("target-gone", "No app to send keys to.") }

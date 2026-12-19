@@ -195,8 +195,10 @@ export interface Snapshot {
   app: AppInfo | null;
   window: WindowInfo | null;
   elements: SnapshotElement[];
-  /** More elements existed than `maxElements`. */
+  /** The list was cut short, by `maxElements` or by time: anything may be missing from it. */
   truncated: boolean;
+  /** Something in the window is scrolled out of view. Everything in view is still listed. */
+  offscreen?: boolean;
   /** A secure field has keyboard focus. Frames must be held back. */
   secureFocus: boolean;
   /** The session is locked, or another user has the console. Nothing may be done. */

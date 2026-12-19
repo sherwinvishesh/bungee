@@ -599,7 +599,7 @@ async function voiceEnd(raw: unknown): Promise<VoiceResult> {
   if (!t.heard) return { kind: 'nothing', heard: '', text: '', corrected: false, message: 'Bungee didn’t catch that. Hold the key while you speak, or type instead.' };
   const said = { heard: t.heard, text: t.text, corrected: t.corrected };
   if (t.run && settings.get().afterSpeaking === 'run') {
-    submit(t.text, 'bar').catch((err: unknown) => setView({ message: (err as Error).message, tone: 'bad', busy: false }));
+    submit(t.text, 'bar', { spoken: true }).catch((err: unknown) => setView({ message: (err as Error).message, tone: 'bad', busy: false }));
     return { kind: 'ran', ...said, message: '' };
   }
   const message = t.corrected && !t.run ? 'It sounds like this command. Press Enter if that’s right.' : 'Press Enter to start, or change the words first.';
@@ -750,7 +750,7 @@ function onProblem(text: string): void {
   void bar.show(false);
 }
 
-async function submit(text: string, from: From, o: { preview?: boolean; app?: string; instantOnly?: boolean } = {}): Promise<SubmitOutcome> {
+async function submit(text: string, from: From, o: { preview?: boolean; app?: string; instantOnly?: boolean; spoken?: boolean } = {}): Promise<SubmitOutcome> {
   const s = settings.get();
   if (!view.busy) {
     offered = null;
@@ -768,6 +768,7 @@ async function submit(text: string, from: From, o: { preview?: boolean; app?: st
     maxCostUsd: s.maxCostUsd,
     ...(o.app ? { app: o.app } : {}),
     ...(o.instantOnly ? { instantOnly: true } : {}),
+    ...(o.spoken ? { spoken: true } : {}),
   };
   try {
     const out = await engine.call<SubmitOutcome>('submit', { text, options }, TASK_CALL_MS);

@@ -33,6 +33,20 @@ struct Combo {
     let canonical: String
 }
 
+/// The keys for sound and media, by the numbers macOS gives them (NX_KEYTYPE in IOKit's ev_keymap.h).
+let MEDIA_KEYS: [String: Int] = ["volumeup": 0, "volumedown": 1, "mute": 7, "playpause": 16, "nexttrack": 17, "previoustrack": 18]
+
+/// These belong to the Mac, not to an app, so they work whatever is in front.
+func pressMediaKey(_ code: Int) -> Bool {
+    for down in [true, false] {
+        let state = down ? 0xA : 0xB
+        guard let e = NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(state << 8)),
+                                         timestamp: 0, windowNumber: 0, context: nil, subtype: 8, data1: (code << 16) | (state << 8), data2: -1)?.cgEvent else { return false }
+        post(e, pid: nil)
+    }
+    return true
+}
+
 func parseKeys(_ raw: String) -> Combo? {
     let aliases = ["command": "cmd", "⌘": "cmd", "meta": "cmd", "super": "cmd", "win": "cmd", "control": "ctrl", "⌃": "ctrl",
                    "option": "alt", "opt": "alt", "⌥": "alt", "⇧": "shift", "return": "enter", "esc": "escape",

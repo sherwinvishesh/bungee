@@ -106,6 +106,23 @@ describe('requests that arrive together', () => {
     expect(await second).toMatchObject({ kind: 'model', result: { request: 'go to youtube and play some lofi' } });
   });
 
+  it('lets the model read a spoken site name, and opens a typed one at once', async () => {
+    const { engine, requests } = setup();
+    void requests.submit('go to fandingo.com', { ...bar, spoken: true });
+    await tick(20);
+    engine.end();
+    await tick();
+    void requests.submit('go to fandingo.com', bar);
+    await tick(20);
+    engine.end();
+    expect(engine.calls).toEqual(['model go to fandingo.com', 'instant go to fandingo.com']);
+    const none = setup({ usable: false });
+    void none.requests.submit('go to fandingo.com', { ...bar, spoken: true });
+    await tick(20);
+    expect(none.engine.calls).toEqual(['instant go to fandingo.com']);
+    none.engine.end();
+  });
+
   it('"continue" lets a paused task go on as it was, without giving it new words', async () => {
     const { engine, requests } = setup();
     void requests.submit('fill in the sign-up form', bar);

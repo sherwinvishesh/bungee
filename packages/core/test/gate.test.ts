@@ -52,6 +52,7 @@ function gate(action: ModelAction, target: SnapshotElement | null, o: Partial<Ga
     level: o.level ?? 'smart',
     extraExcludedApps: o.extraExcludedApps,
     screenLocked: o.screenLocked ?? false,
+    ...(o.guess ? { guess: true } : {}),
   });
 }
 
@@ -249,6 +250,29 @@ describe('stage 2: always ask', () => {
     expect(ask('cmd+shift+backspace', { app: { appId: 'com.apple.finder' } }).category).toBe('delete');
     expect(ask('shift+delete', { os: 'win', app: { appId: 'explorer.exe' } }).category).toBe('delete');
     expect(ask('cmd+z').decision).toBe('allow');
+  });
+
+  it('asks before a browser window is closed, by its button or from the menu', () => {
+    const chrome = { app: { appId: 'com.google.Chrome' }, level: 'free-run' as const };
+    // The name the Mac helper really sends for the red button.
+    const red = el('button', 'Close window', { nativeRole: 'AXButton/AXCloseButton' });
+    const press = gate({ do: 'click', ref: red.ref }, red, { ...chrome, window: win({ documentEdited: false }) });
+    expect(press).toMatchObject({ decision: 'ask', category: 'close-unsaved' });
+    const nameless = el('button', '', { nativeRole: 'AXButton/AXCloseButton' });
+    expect(gate({ do: 'click', ref: nameless.ref }, nameless, chrome).decision).toBe('ask');
+    const item = el('menuitem', 'Close Window', { nativeRole: 'AXMenuItem' });
+    expect(gate({ do: 'click', ref: item.ref }, item, chrome)).toMatchObject({ decision: 'ask', category: 'close-unsaved' });
+    // One tab is easily opened again, and other apps close a saved window without a word.
+    const tab = el('button', 'Close', { nativeRole: 'AXButton' });
+    expect(gate({ do: 'click', ref: tab.ref }, tab, chrome).decision).toBe('allow');
+    expect(gate({ do: 'click', ref: red.ref }, red, { level: 'free-run', window: win({ documentEdited: false }) }).decision).toBe('allow');
+    expect(gate({ do: 'click', ref: red.ref }, red, { level: 'free-run' }).decision).toBe('ask');
+  });
+
+  it('asks before a click on something nobody can name or see', () => {
+    const it = el('button', '');
+    expect(gate({ do: 'click', ref: it.ref }, it, { guess: true }).decision).toBe('ask');
+    expect(gate({ do: 'click', ref: it.ref }, it).decision).toBe('allow');
   });
 
   it('asks before opening a downloaded program', () => {

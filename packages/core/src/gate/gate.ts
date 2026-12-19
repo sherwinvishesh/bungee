@@ -84,6 +84,8 @@ export interface GateInput {
   /** Apps the person added to the default exclusions. */
   extraExcludedApps?: AppEntry[];
   screenLocked: boolean;
+  /** The target has no name and the model has no picture of it. */
+  guess?: boolean;
 }
 
 export interface FiredRule {
@@ -630,8 +632,13 @@ export const RULES: Rule[] = [
     stage: 'always-ask',
     says: 'Quitting or closing when there may be unsaved changes.',
     check: (c) => {
-      const closing = keyIn(c, CLOSE_KEYS) || (c.activates && c.target?.nativeRole === 'AXCloseButton');
-      if (!closing || c.input.window?.documentEdited === false) return null;
+      // A window's own close button has no label. The Mac helper gives its role as "AXButton/AXCloseButton".
+      const button = c.activates && (c.target?.nativeRole ?? '').split('/').includes('AXCloseButton');
+      // A browser never says a page has unsaved work, and its close button takes every tab with it.
+      if (button && appMatches(c.input.app, BROWSERS)) return { category: 'close-unsaved', why: 'That closes the whole window, with every tab in it.' };
+      // The same commands, chosen from the app's own menus.
+      const menu = c.activates && c.target?.role === 'menuitem' && /^(close|quit)\b/i.test(c.target.name);
+      if (!(button || menu || keyIn(c, CLOSE_KEYS)) || c.input.window?.documentEdited === false) return null;
       return { category: 'close-unsaved', why: 'Closing might lose unsaved changes.' };
     },
   },
@@ -788,7 +795,7 @@ export const RULES: Rule[] = [
     check: (c) => {
       if (c.action.do !== 'click' || !c.activates) return null;
       if (!c.target) return { category: 'unknown-target', why: `Bungee can't tell what "${'name' in c.action && c.action.name ? c.action.name : 'that point'}" is.` };
-      if (c.target.unnamed && !('ref' in c.action)) return { category: 'unknown-target', why: 'The thing under that point has no name.' };
+      if (c.input.guess || (c.target.unnamed && !('ref' in c.action))) return { category: 'unknown-target', why: c.input.guess ? 'It has no name, and Bungee has no picture of it.' : 'The thing under that point has no name.' };
       return null;
     },
   },

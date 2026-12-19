@@ -251,8 +251,8 @@ export const INSTANT_COMMANDS: InstantCommandDef[] = [
   { id: 'volume-up', summary: 'Volume up', phrases: { en: ['volume up', '(turn it|turn the volume) up', 'louder'] }, steps: () => [{ kind: 'key', combo: 'volumeup' }], changes: true },
   { id: 'volume-down', summary: 'Volume down', phrases: { en: ['volume down', '(turn it|turn the volume) down', 'quieter', 'softer'] }, steps: () => [{ kind: 'key', combo: 'volumedown' }], changes: true },
   { id: 'mute', summary: 'Mute or unmute', phrases: { en: ['(mute|unmute)', '(mute|unmute) [the] (sound|volume|audio)'] }, steps: () => [{ kind: 'key', combo: 'mute' }], changes: true },
-  { id: 'play-pause', summary: 'Play or pause', phrases: { en: ['(play|pause|resume) [the] [music|video|song|media]'] }, steps: () => [{ kind: 'key', combo: 'playpause' }], changes: true },
-  { id: 'next-track', summary: 'Next track', phrases: { en: ['(next|skip) (track|song)', 'skip [this] [song|track]'] }, steps: () => [{ kind: 'key', combo: 'nexttrack' }], changes: true },
+  { id: 'play-pause', summary: 'Play or pause', phrases: { en: ['(play|pause|resume) [the] [music|song|media]'] }, steps: () => [{ kind: 'key', combo: 'playpause' }], changes: true },
+  { id: 'next-track', summary: 'Next track', phrases: { en: ['(next|skip) (track|song)', 'skip [this|the] (song|track)'] }, steps: () => [{ kind: 'key', combo: 'nexttrack' }], changes: true },
   { id: 'previous-track', summary: 'Previous track', phrases: { en: ['(previous|last) (track|song)'] }, steps: () => [{ kind: 'key', combo: 'previoustrack' }], changes: true },
   // ---- single keys --------------------------------------------------------
   // Before "click", so "hit enter" presses the key rather than looking for a button called Enter.

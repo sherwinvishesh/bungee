@@ -410,12 +410,86 @@ describe('engine: targets', () => {
     expect(told(r.model.requests[1])).toContain('changed since the screen was read');
   });
 
-  it('stops and asks after the same action three times on an unchanged screen', async () => {
+  it('gives up in plain words, without asking, when the model keeps to something that does nothing', async () => {
     const r = await rig([scenes.foregroundOnlyApp()], [{ actions: [{ do: 'click', ref: 'e2' }] }], { after: 'repeat-last' });
     const res = await r.engine.run('draw something', { ...FAST, mode: 'drive' });
-    expect(res.status).toBe('needs-person');
-    expect(res.question).toContain('3 times');
+    expect(res.status).toBe('failed');
+    expect(res.question).toBeUndefined();
+    expect(res.summary).not.toMatch(/\be\d+\b|show me/);
     expect(r.desk.recorded).toHaveLength(2);
+    expect(told(r.model.requests.at(-1))).toContain('Take a different way'.toLowerCase());
+  });
+
+  it('does not set a seek bar again when it landed a second off, and does not ask', async () => {
+    const player: FakeAppSpec = {
+      appId: 'test.player',
+      name: 'Player',
+      windows: [{ id: 'p', title: 'A talk - Video', root: [{ id: 'seek', role: 'slider', name: 'Seek slider', value: '38', min: 0, max: 405, onChange: 'land' }] }],
+      behaviours: { land: ({ node }) => void (node.value = '309') },
+    };
+    const ref = (await rig([player], [])).ref('Seek slider');
+    const set = { actions: [{ do: 'set' as const, ref, value: 310 }] };
+    const r = await rig([player], [set, set, { actions: [{ do: 'done', summary: 'At 5:09.', evidence: [ref] }] }]);
+    const res = await r.engine.run('go to 5:10', FAST);
+    expect(res.status).toBe('done');
+    expect(r.desk.recorded.filter((x) => x.action.kind === 'setValue')).toHaveLength(1);
+    expect(told(r.model.requests[1])).toContain('is now at 309, the closest it goes to 310');
+  });
+
+  describe('a window full of buttons with no name', () => {
+    const browser = (): FakeAppSpec => ({
+      appId: 'com.google.Chrome',
+      name: 'Google Chrome',
+      windows: ['One', 'Two'].map((title) => ({ id: title, title, root: [{ role: 'button' as const, name: '', onPress: 'close' }, { role: 'button' as const, name: 'Profiles' }, { role: 'button' as const, name: 'Reload' }, { role: 'button' as const, name: 'Back' }, { role: 'button' as const, name: 'Menu' }] })),
+      behaviours: { close: ({ app, window }) => void (app.windows = app.windows.filter((w) => w !== window)) },
+    });
+    const click = { actions: [{ do: 'click' as const, ref: 'e1' }] };
+    const end = { actions: [{ do: 'fail' as const, reason: 'no' }] };
+
+    it('is not clicked on a guess', async () => {
+      const r = await rig([browser()], [click, end]);
+      await r.engine.run('switch to my other profile', FAST);
+      expect(r.desk.recorded).toHaveLength(0);
+      expect(told(r.model.requests[1])).toContain('It has no name');
+    });
+
+    it('asks the person when the model insists, and one closed window is never followed by the next', async () => {
+      const no = await rig([browser()], [click, click, end], { approver: new TestApprover('no') });
+      await no.engine.run('switch to my other profile', FAST);
+      expect(no.desk.app('com.google.Chrome').windows).toHaveLength(2);
+      const yes = await rig([browser()], [click, { actions: [click.actions[0]!, click.actions[0]!] }, end]);
+      await yes.engine.run('switch to my other profile', FAST);
+      expect(yes.desk.app('com.google.Chrome').windows).toHaveLength(1);
+      expect(told(yes.model.requests[2])).toContain('That closed the window');
+    });
+  });
+
+  it('remembers what the last tasks did, and that words were spoken', async () => {
+    const click = (ref: string) => ({ actions: [{ do: 'click' as const, ref }] });
+    const r0 = await rig([scenes.calculatorApp()].map((a) => ({ ...a, windows: a.launchWindows ?? a.windows })), []);
+    const one = r0.ref('1');
+    const done = { actions: [{ do: 'done' as const, summary: 'ok', evidence: [r0.ref('Result')] }] };
+    const r = await rig([scenes.calculatorApp()].map((a) => ({ ...a, windows: a.launchWindows ?? a.windows })), [click(one), done, done, done]);
+    await r.engine.run('press one', FAST);
+    await r.engine.run('and wait', FAST);
+    await r.engine.run('undo what you did first', { ...FAST, spoken: true });
+    const first = told(r.model.requests.at(-1));
+    expect(first).toContain('press one');
+    expect(first).toContain('What you did:');
+    expect(first).toContain('speech recognition');
+    expect(told(r.model.requests[0])).not.toContain('speech recognition');
+  });
+
+  it('hands a short command to the model when it does not work here, but not when the person says no', async () => {
+    const r = await rig([scenes.signUpApp()], [{ actions: [{ do: 'fail', reason: 'nothing like it' }] }]);
+    const steps = [{ kind: 'clickByName' as const, name: 'No such button' }];
+    await r.engine.runInstant('click no such button', steps, FAST);
+    expect(r.model.requests).toHaveLength(0);
+    await r.engine.runInstant('click no such button', steps, { ...FAST, orModel: true });
+    expect(r.model.requests).toHaveLength(1);
+    const no = await rig([{ appId: 'test.mail', name: 'Post', windows: [{ title: 'New', root: [{ role: 'button', name: 'Send' }] }] }], [], { approver: new TestApprover('no') });
+    await no.engine.runInstant('click send', [{ kind: 'clickByName', name: 'Send' }], { ...FAST, orModel: true });
+    expect(no.model.requests).toHaveLength(0);
   });
 
   it('allows the same press three times when the screen changes in between', async () => {

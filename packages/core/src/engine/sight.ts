@@ -7,7 +7,7 @@
 // leaves it, and Bungee's own windows are never captured.
 
 import type { FrameGeometry, ModelCoordinateSpace, Rect, Snapshot } from '@bungee/driver';
-import { INTERACTIVE } from './prompt';
+import { INTERACTIVE, inMenuBar } from './prompt';
 
 /** 'when-needed': only when the element list is too thin. 'every-turn' is for measuring. */
 export type ScreenshotPolicy = 'when-needed' | 'every-turn' | 'never';
@@ -37,7 +37,8 @@ function area(r: Rect): number {
 export function thinReason(snap: Snapshot): string | null {
   const els = snap.elements;
   if (!els.length) return 'Bungee could not read any elements in this window';
-  const controls = els.filter((e) => INTERACTIVE.has(e.role));
+  // An app's menus are always there and named; they say nothing about how well the window can be read.
+  const controls = els.filter((e) => INTERACTIVE.has(e.role) && !inMenuBar(e));
   const named = controls.filter((e) => e.name && !e.unnamed);
   const unnamed = controls.length - named.length;
   if (named.length < MIN_NAMED_CONTROLS) return 'the window has few named controls';
@@ -59,6 +60,8 @@ export interface SightInput {
   canCapture: boolean;
   /** The app is Bungee's own, excluded by the person or by default, or the window is private. */
   hidden: boolean;
+  /** The model needs to see something the list has no name for. */
+  wanted?: boolean;
 }
 
 /** Whether to send a picture this turn, and why, in words for logs and tests. */
@@ -76,6 +79,7 @@ export function decideFrame(i: SightInput): { send: boolean; why: string } {
   // Fields are painted over from the element list. A list that was cut short may miss one.
   if (snap.truncated) return { send: false, why: 'the element list was cut short, so a password field might not be painted over' };
   if (o.policy === 'every-turn') return { send: true, why: 'screenshots are sent every turn' };
+  if (i.wanted) return { send: true, why: 'the model wants something that has no name in the list' };
   const thin = thinReason(snap);
   return thin ? { send: true, why: thin } : { send: false, why: 'the element list is enough' };
 }

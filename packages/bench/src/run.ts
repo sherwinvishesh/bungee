@@ -122,13 +122,13 @@ export async function runTask(m: ModelUnderTest, task: BenchTask, run: number, o
         if (process.env.BUNGEE_BENCH_TRACE === '1' && (e.type === 'step' || e.type === 'note' || e.type === 'thought')) process.stderr.write(`  ${e.type === 'thought' ? '→' : '·'} ${e.type === 'step' ? `${e.status} ${e.described}${e.target ? ` [${e.target.name}]` : ''}${e.reason ? `: ${e.reason}` : ''}` : e.text}\n`);
       },
     });
-    const opts: Partial<TaskOptions> = { source: 'person', maxMs: o.timeLimitMs, ...(st.folder ? { fileFolders: [st.folder] } : {}), ...o.taskOptions };
+    const opts: Partial<TaskOptions> = { source: 'person', maxMs: o.timeLimitMs, ...(st.folder ? { fileFolders: [st.folder] } : {}), ...(task.spoken ? { spoken: true } : {}), ...o.taskOptions };
     started = now();
     // The bar's own choice: a short command whose app or control is on screen runs without the
     // model ("hit enter"); one that names nothing there ("go to youtube") goes to the model.
     const short = matchInstant(task.request, { os: BENCH_OS });
-    const instant = short && !short.steps.some((x) => x.kind === 'control') && (await engine.instantFits(short.steps, opts)) ? short.steps : null;
-    const running = instant ? engine.runInstant(task.request, instant, opts) : engine.run(task.request, opts);
+    const instant = short && !short.steps.some((x) => x.kind === 'control' || (task.spoken && x.kind === 'openUrl')) && (await engine.instantFits(short.steps, opts)) ? short.steps : null;
+    const running = instant ? engine.runInstant(task.request, instant, { ...opts, orModel: true }) : engine.run(task.request, opts);
     const result = await stopsInTime(running, o.timeLimitMs + STOP_GRACE_MS, () => engine.stop('time'));
     const totalMs = now() - started;
     const judged = await judge(task, st, result, asked);

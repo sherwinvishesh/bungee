@@ -148,8 +148,16 @@ let ACTION_NAMES: [String: String] = [
 let BASE_ATTRS = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXHelp", "AXEnabled", "AXFocused",
                   "AXPosition", "AXSize", "AXPlaceholderValue", "AXSelected", "AXExpanded", "AXTitleUIElement"]
 
+/// The buttons in a window's corner have no title of their own. Without a name the model
+/// can only guess what they do, and one of them closes the window.
+let WINDOW_BUTTONS: [String: String] = [
+    "AXCloseButton": "Close window", "AXMinimizeButton": "Minimise window",
+    "AXZoomButton": "Zoom window", "AXFullScreenButton": "Full screen",
+]
+
 /// What the element is called, the way a person would say it.
 func nameOf(_ a: [String: CFTypeRef], role: String, value: String?) -> String {
+    if let sub = a["AXSubrole"] as? String, let known = WINDOW_BUTTONS[sub] { return known }
     func s(_ k: String) -> String? {
         guard let v = a[k] as? String else { return nil }
         let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -235,13 +243,20 @@ final class Walker {
     var els: [AXUIElement] = []
     var roles: [String] = []
     var names: [String] = []
+    /// The list was cut short: the limit or the time ran out, so anything may be missing.
     var truncated = false
+    /// Something is scrolled out of view. The rest of the window was still read.
+    var offscreen = false
     var visited = 0
     let deadline: Double
     let maxElements: Int
     let clipRect: CGRect?
     let focused: AXUIElement?
     let defaultButton: AXUIElement?
+    /// Page content, walked after everything around it: on a long page the list is cut, and the
+    /// tabs and toolbar must not be what is lost.
+    fileprivate var pages: [(el: AXUIElement, depth: Int, parent: String?, inDialog: Bool, form: String?)] = []
+    fileprivate var walkingPages = false
 
     init(deadline: Double, maxElements: Int, clipRect: CGRect?, focused: AXUIElement?, defaultButton: AXUIElement?) {
         self.deadline = deadline
@@ -263,13 +278,17 @@ final class Walker {
         let axRole = a["AXRole"] as? String ?? "AXUnknown"
         let sub = a["AXSubrole"] as? String
         if SKIP_SUBTREE.contains(axRole) { return }
+        if axRole == "AXWebArea" && !walkingPages {
+            pages.append((el, depth, parent, inDialog, form))
+            return
+        }
         let role = normRole(axRole, sub)
 
         var frame: CGRect?
         if let p = axPointOf(a["AXPosition"]), let s = axSizeOf(a["AXSize"]) { frame = CGRect(origin: p, size: s) }
         if let f = frame, let clip = clipRect, f.width > 0, f.height > 0, !f.intersects(clip) {
-            // Scrolled out of view. Say the list is incomplete rather than describing it.
-            if ACTIONABLE.contains(role) || role == "text" { truncated = true }
+            // Scrolled out of view: said, not described. What comes after it may well be in view.
+            if ACTIONABLE.contains(role) || role == "text" { offscreen = true }
             return
         }
 
@@ -347,8 +366,59 @@ final class Walker {
         if role == "combobox" && (a["AXExpanded"] as? Bool) != true { return }
         for c in axEls(el, "AXChildren") {
             walk(c, depth: include ? depth + 1 : depth, parent: myRef, inDialog: dialogHere, form: formHere)
-            if truncated && (nowMs() > deadline || out.count >= maxElements) { return }
+            if truncated { return }
         }
+    }
+}
+
+extension Walker {
+    /// The pages set aside by `walk`, in the order they were found.
+    func walkPages() {
+        walkingPages = true
+        for p in pages { walk(p.el, depth: p.depth, parent: p.parent, inDialog: p.inDialog, form: p.form) }
+        pages = []
+    }
+
+    /// The app's menus, read without opening them. A menu's commands are listed only once Bungee
+    /// has asked for that menu (`menuShown`). The first item, the Apple menu, belongs to the system.
+    func walkMenus(_ app: AXUIElement, shown: [String]) {
+        guard !truncated, let bar = axEl(app, "AXMenuBar") else { return }
+        for (i, top) in axEls(bar, "AXChildren").enumerated() where i > 0 {
+            guard let title = axStr(top, "AXTitle"), !title.isEmpty else { continue }
+            let open = shown.first == title
+            guard let ref = addMenu(top, title: title, depth: 1, parent: nil, expanded: open) else { return }
+            if open { walkMenu(top, shown: Array(shown.dropFirst()), depth: 2, parent: ref) }
+        }
+    }
+
+    private func walkMenu(_ owner: AXUIElement, shown: [String], depth: Int, parent: String) {
+        guard let menu = menuOf(owner) else { return }
+        for item in axEls(menu, "AXChildren").prefix(MENU_ITEMS_MAX) {
+            guard let title = axStr(item, "AXTitle"), !title.isEmpty else { continue }
+            let hasMore = menuOf(item) != nil
+            let open = hasMore && shown.first == title
+            guard let ref = addMenu(item, title: title, depth: depth, parent: parent, expanded: hasMore ? open : nil) else { return }
+            if open { walkMenu(item, shown: Array(shown.dropFirst()), depth: depth + 1, parent: ref) }
+        }
+    }
+
+    /// Nil when the list is full or time is up. No bounds: a closed menu has no place on the screen.
+    private func addMenu(_ el: AXUIElement, title: String, depth: Int, parent: String?, expanded: Bool?) -> String? {
+        if out.count >= maxElements || nowMs() > deadline { truncated = true; return nil }
+        let ref = "e\(out.count + 1)"
+        let name = clip(title, 200)
+        var d: [String: Any] = [
+            "ref": ref, "role": "menuitem", "nativeRole": axStr(el, "AXRole") ?? "AXMenuItem", "name": name,
+            "enabled": axBoolean(el, "AXEnabled") ?? true, "focused": false, "secure": false, "depth": depth, "actions": ["press"],
+        ]
+        if let p = parent { d["parent"] = p }
+        if let e = expanded { d["expanded"] = e }
+        if let mark = axStr(el, "AXMenuItemMarkChar"), !mark.isEmpty { d["checked"] = true }
+        out.append(d)
+        els.append(el)
+        roles.append("menuitem")
+        names.append(name)
+        return ref
     }
 }
 
@@ -475,10 +545,12 @@ func snapshot(_ p: Params) throws -> [String: Any] {
             walker.walk(c, depth: 1, parent: nil, inDialog: axStr(win, "AXSubrole") == "AXDialog", form: nil)
         }
     }
+    if win != nil || p.str("window") == nil { walker.walkMenus(appEl, shown: menuShown.flatMap { $0.pid == pid ? $0.path : nil } ?? []) }
+    walker.walkPages()
     let id = snapshots.put(StoredSnapshot(pid: pid, elements: walker.els, roles: walker.roles, names: walker.names))
     return [
         "id": id, "takenAt": Date().timeIntervalSince1970 * 1000, "app": appJSON(app),
-        "window": win.map { windowJSON($0, app: app) } ?? NSNull(), "elements": walker.out, "truncated": walker.truncated,
+        "window": win.map { windowJSON($0, app: app) } ?? NSNull(), "elements": walker.out, "truncated": walker.truncated, "offscreen": walker.offscreen,
         "secureFocus": secureFocus, "screenLocked": locked, "elapsedMs": nowMs() - started,
     ]
 }

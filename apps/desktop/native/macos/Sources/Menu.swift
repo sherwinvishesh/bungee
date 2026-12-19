@@ -6,6 +6,35 @@ private let MENU_SHIFT = 1
 private let MENU_OPTION = 2
 private let MENU_CONTROL = 4
 
+/// The menu whose commands Bungee lists next, as titles from the menu bar down. Nothing opens on the screen.
+var menuShown: (pid: pid_t, path: [String])?
+/// A bookmarks or history menu can run to thousands.
+let MENU_ITEMS_MAX = 150
+
+func menuOf(_ owner: AXUIElement) -> AXUIElement? {
+    axEls(owner, "AXChildren").first { axStr($0, "AXRole") == "AXMenu" }
+}
+
+/// Clicking a menu, or an item that leads to another menu, lists its commands for the next look.
+/// Works while the app is in the background. Nil when `el` is a command, or not in a menu bar.
+func showMenu(_ el: AXUIElement, pid: pid_t) -> Receipt? {
+    guard let role = axStr(el, "AXRole"), role == "AXMenuBarItem" || role == "AXMenuItem", menuOf(el) != nil else { return nil }
+    var path: [String] = []
+    var at: AXUIElement? = el
+    for _ in 0..<12 {
+        guard let cur = at, let r = axStr(cur, "AXRole") else { return nil }
+        if r == "AXMenuBar" {
+            menuShown = (pid, path)
+            var ok = Receipt.good("accessibility")
+            ok.detail = "The commands in \"\(path.last ?? "")\" are in the list now."
+            return ok
+        }
+        if r != "AXMenu" { path.insert(axStr(cur, "AXTitle") ?? "", at: 0) }
+        at = axEl(cur, "AXParent")
+    }
+    return nil
+}
+
 enum MenuShortcut {
     case pressed(String)
     case unavailable(String)

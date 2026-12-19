@@ -66,6 +66,8 @@ export interface SubmitOptions {
   screenshots?: 'when-needed' | 'never';
   /** 'person' only for words typed or spoken into Bungee's own bar. */
   source: 'person' | 'agent';
+  /** The words were spoken, so names in them may be misheard. */
+  spoken?: boolean;
   /** Run in this app ("pid:123", a bundle id or a name) instead of the front app. */
   app?: string;
   /** Apps the person added to the built-in excluded list. */
