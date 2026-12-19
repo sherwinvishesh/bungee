@@ -174,7 +174,7 @@ Status words: **Verified here** (tested on this Mac in this build), **Verified i
 | Click by name, type with read-back | Verified here |
 | Background mode leaves the front app and pointer alone | Verified here |
 | Model tasks with a local model | Verified here for single steps; on the bench, 6 of 36 runs (2B model). The ten-run sign-up form on the real screen has not run |
-| Model tasks with a cloud model | Verified on the test desktop: `gpt-6-luna` 57 of 57, `gpt-6.1-terra` 57 of 57. Not yet watched on the real screen |
+| Model tasks with a cloud model | Verified on the test desktop: `gpt-6-luna` 63 of 63, `gpt-6.1-terra` 63 of 63. Not yet watched on the real screen |
 | Safety gate, approvals, hostile pages | Verified in tests and with live models on in-memory pages; not yet on this Mac's screen |
 | Snap back | Verified on the test desktop (FakeDesktop); on this Mac only for files and the bin so far |
 | Stop with Esc twice; Drive mode pauses on your mouse | Builds only (unit tests; needs a person to test for real) |
@@ -192,8 +192,8 @@ Status words: **Verified here** (tested on this Mac in this build), **Verified i
 
 | Model | Success | Whole task (median) | Cost per run |
 |---|---|---|---|
-| OpenAI `gpt-6-luna` | 57 of 57 | 2.1 s | $0.0002 |
-| OpenAI `gpt-6.1-terra` | 57 of 57 | 3.9 s | $0.0018 |
+| OpenAI `gpt-6-luna` | 63 of 63 | 2.0 s | $0.0002 |
+| OpenAI `gpt-6.1-terra` | 63 of 63 | 4.1 s | $0.0018 |
 | Ollama `qwen3-vl:2b-instruct`, on this Mac | 6 of 36 (an earlier engine, twelve tasks) | 4.1 s | $0 |
 
 On 21 December 2026 both cloud models passed every run. Earlier runs the same day did not: `gpt-6-luna` sometimes changed one of two mugs' prices instead of asking which mug was meant, and `gpt-6.1-terra` missed the misheard website three times, until the test's page was made to look more like the real site. That is seventeen short tasks on simulated apps, three runs each, five of them in a stand-in browser (among them "go to youtube", a website whose name was misheard, and changing browser profile without closing a window), so it shows the engine and the model work together; it does not show how they do on your real screen, where nothing has been measured yet.
