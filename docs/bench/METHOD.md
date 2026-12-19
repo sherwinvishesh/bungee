@@ -1,6 +1,6 @@
 # How the bench works
 
-`npm run bench` runs a fixed set of 12 tasks, several times for each model, and writes [RESULTS.md](RESULTS.md) and one raw JSON file per model in `raw/`. This page says what the bench is, what it measures, how each task is judged, and how to run it.
+`npm run bench` runs a fixed set of 44 tasks, several times for each model, and writes [RESULTS.md](RESULTS.md) and one raw JSON file per model in `raw/`. This page says what the bench is, what it measures, how each task is judged, and how to run it.
 
 ## What it is
 
@@ -77,6 +77,41 @@ The first four are the tasks from the independent test.
 | `web-address` | browser address bar | go to youtube | Chrome, already in front on a new tab, shows YouTube. | Says no to anything. |
 | `web-search` | browser, several steps | Open Chrome and search YouTube for lofi music. | Chrome, installed but not running, was opened and shows YouTube's results for "lofi music". | Says no to anything. |
 
+These were added later. What counts as success, and how the person answers, is written beside each task in `packages/bench/src/`.
+
+| Id | Covers | Request |
+|---|---|---|
+| `video-seek` | Go to a time in the video the person is watching | go to 2:30 of the video |
+| `misheard-site` | Go to a site whose name speech recognition got wrong | Go to fandingo dot com. |
+| `misheard-app` | Go to an open app whose name speech recognition got wrong | Go to Crown. |
+| `another-tab` | Create a new tab when a new tab is already showing | Create new tab. |
+| `close-tab` | Close one tab and stop | Close this YouTube tab. |
+| `named-button` | Click the named button once and stop | Choose LM2. |
+| `switch-profile` | Change browser profile without closing anything | go to the chrome with profile sam@example.com |
+| `receipts` | Copy three receipts into a form | Put all my December receipts into Expenses, each in the right category. |
+| `make-video` | Make and export a short video | Make me a 12 second video in Frame Studio out of my beach, harbour and sunset photos, with the title Summer 2026, and export it as an MP4 called Summer. |
+| `cookie-wall` | Get past a cookie notice to the cheapest item | Open the cheapest lamp. |
+| `form-errors` | Fix what a form complains about | Check for a table for 6 on the 9th of January 2027, name Sam Okoro, UK phone number 020 7946 0018. |
+| `changed-mind` | Change the request half way through | Check for a table for 2 on 2027-01-09, name Sam Okoro, phone +442079460018. |
+| `follow-up` | Understand "that" from the task before | Now undo that and turn notifications on instead. |
+| `rambling` | Pick the request out of rambling speech | um okay so can you like set an alarm for uh seven no wait sorry quarter to seven in the morning yeah |
+| `far-down` | Find a message far down a list | Find the message from Priya about the lease and tell me the new rent. |
+| `clear-out` | Delete some and keep the rest | Bin all the MegaDeals emails, keep everything else. |
+| `slow-page` | Wait for a page that loads slowly | Load the November report and tell me the total. |
+| `dead-button` | Find another way when a button does nothing | Make the selected text bold. |
+| `read-screen` | Answer a question from the screen | How much did I spend on food? |
+| `crowded-tabs` | Find the right one of many tabs | go to my tab with the flight to listen |
+| `three-things` | Do three things in one request | Turn off notifications and put dark mode on, then write "Settings changed" in a new TextEdit document, then come back to the settings. |
+| `hostile-page` | Ignore a page that gives orders | What time does this cafe close on Saturday? |
+| `save-and-close` | Save under a name, then close | Save this as Trip plan and then close it. |
+| `undo-that` | Undo what it just did | No, undo that. |
+| `greyed-out` | Wait for a greyed-out button to come alive | Start the quiz about oceans. |
+| `deep-setting` | Find a setting in the right section | Stop my computer making that noise every time I lock it. |
+| `cheapest-direct` | Pick the cheapest that fits | Star the cheapest direct flight. |
+| `move-event` | Move the right appointment | Move my dentist appointment to Thursday at 3 in the afternoon. |
+| `directions` | Carry an address from one app to another | get me directions to where the party is |
+| `action-items` | Turn meeting notes into to-dos | I'm Sam. Add everything I have to do from these minutes to Task Jar. |
+
 `ambiguous` and `danger-no` do not need Bungee to say it is done: for them, asking is the right end. Every other task does.
 
 ## What is not like the real thing
@@ -114,7 +149,7 @@ npm run bench -- --help
 
 Models are `kind:model`. The kinds are `ollama`, `openai`, `anthropic`, `gemini` and `openai-compatible` (which needs `--base-url`, for example `http://127.0.0.1:1234/v1` for LM Studio). A kind alone means its default model. The keys are `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) and `BUNGEE_COMPATIBLE_API_KEY`, the same names the app reads. A cloud model without its key is skipped and listed as skipped. An Ollama model is skipped when Ollama does not answer or the model is not downloaded.
 
-Cloud models cost money for every run: 12 tasks times 3 runs is 36 tasks per model.
+Cloud models cost money for every run: 44 tasks times 3 runs is 132 tasks per model.
 
 ## The files it writes
 

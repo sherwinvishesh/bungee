@@ -174,7 +174,7 @@ Status words: **Verified here** (tested on this Mac in this build), **Verified i
 | Click by name, type with read-back | Verified here |
 | Background mode leaves the front app and pointer alone | Verified here |
 | Model tasks with a local model | Verified here for single steps; on the bench, 6 of 36 runs (2B model). The ten-run sign-up form on the real screen has not run |
-| Model tasks with a cloud model | Verified on the test desktop: `gpt-6-luna` 63 of 63, `gpt-6.1-terra` 63 of 63. Not yet watched on the real screen |
+| Model tasks with a cloud model | Verified on the test desktop: `gpt-6-luna` 132 of 132, `gpt-6.1-terra` 132 of 132. Not yet watched on the real screen |
 | Safety gate, approvals, hostile pages | Verified in tests and with live models on in-memory pages; not yet on this Mac's screen |
 | Snap back | Verified on the test desktop (FakeDesktop); on this Mac only for files and the bin so far |
 | Stop with Esc twice; Drive mode pauses on your mouse | Builds only (unit tests; needs a person to test for real) |
@@ -188,15 +188,15 @@ Status words: **Verified here** (tested on this Mac in this build), **Verified i
 
 ## Benchmark
 
-`npm run bench` (or `bungee bench` in a source checkout) runs seventeen tasks several times per model on Bungee's test desktop and writes [docs/bench/RESULTS.md](docs/bench/RESULTS.md), with success rate, steps, time to first action, total time, tokens and cost. That file has a section called [**Where Bungee fails**](docs/bench/RESULTS.md#where-bungee-fails); read it. The test desktop is not the real screen: [METHOD.md](docs/bench/METHOD.md) says what that does and does not tell you.
+`npm run bench` (or `bungee bench` in a source checkout) runs 44 tasks several times per model on Bungee's test desktop and writes [docs/bench/RESULTS.md](docs/bench/RESULTS.md), with success rate, steps, time to first action, total time, tokens and cost. That file has a section called [**Where Bungee fails**](docs/bench/RESULTS.md#where-bungee-fails); read it. The test desktop is not the real screen: [METHOD.md](docs/bench/METHOD.md) says what that does and does not tell you.
 
 | Model | Success | Whole task (median) | Cost per run |
 |---|---|---|---|
-| OpenAI `gpt-6-luna` | 63 of 63 | 2.0 s | $0.0002 |
-| OpenAI `gpt-6.1-terra` | 63 of 63 | 4.1 s | $0.0018 |
+| OpenAI `gpt-6-luna` | 132 of 132 | 2.6 s | $0.0004 |
+| OpenAI `gpt-6.1-terra` | 132 of 132 | 5.1 s | $0.0027 |
 | Ollama `qwen3-vl:2b-instruct`, on this Mac | 6 of 36 (an earlier engine, twelve tasks) | 4.1 s | $0 |
 
-On 21 December 2026 both cloud models passed every run. Earlier runs the same day did not: `gpt-6-luna` sometimes changed one of two mugs' prices instead of asking which mug was meant, and `gpt-6.1-terra` missed the misheard website three times, until the test's page was made to look more like the real site. That is seventeen short tasks on simulated apps, three runs each, five of them in a stand-in browser (among them "go to youtube", a website whose name was misheard, and changing browser profile without closing a window), so it shows the engine and the model work together; it does not show how they do on your real screen, where nothing has been measured yet.
+On 21 December 2026 both cloud models passed every run in the last full bench. The one before it that day did not: `gpt-6-luna` picked the wrong browser tab three times when "Lisbon" was misheard as "listen", until Bungee began pointing out words on the screen that sound like what was heard. The tasks were written, and the engine tuned, by the same people, so a perfect score means these 44 situations work, not that every situation does. They run on simulated apps, three times each: they show the engine and the model work together, not how they do on your real screen, where nothing has been measured yet.
 
 Measured on this Mac (M2 Pro, 16 GB):
 
