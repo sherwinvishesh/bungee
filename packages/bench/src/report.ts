@@ -44,7 +44,7 @@ export interface RawFile {
   model: ModelFacts;
   machine: Machine;
   versions: Versions;
-  settings: { runs: number; timeLimitMs: number; mode: string; level: string; os: string };
+  settings: { runs: number; timeLimitMs: number; mode: string; level: string; os: string; flags?: Readonly<Record<string, boolean>> };
   tasks: { id: string; title: string; covers: string; request: string; success: string }[];
   runs: RunRecord[];
 }

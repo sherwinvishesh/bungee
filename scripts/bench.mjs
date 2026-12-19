@@ -47,6 +47,6 @@ await build({
 
 const args = process.argv.slice(2);
 const named = (flag) => args.some((a) => a === flag || a.startsWith(`${flag}=`));
-if (!named('--out')) args.push('--out', join(root, 'docs', 'bench'));
+if (args[0] !== 'trace' && !named('--out')) args.push('--out', join(root, 'docs', 'bench'));
 const run = spawnSync(process.execPath, [outfile, ...args], { stdio: 'inherit' });
 process.exit(run.status ?? 1);

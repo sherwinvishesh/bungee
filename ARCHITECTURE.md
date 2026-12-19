@@ -68,7 +68,7 @@ Esc twice within 400 ms, the Stop button, the tray and `bungee stop` all end in 
 
 ## Data on disk
 
-Everything lives in the app-data folder: `~/Library/Application Support/Bungee` on macOS, `%APPDATA%\Bungee` on Windows, `~/.config/Bungee` on Linux. The folder is `0700` and its files are `0600`. It holds settings, the control-channel token, the journal, the vault and the speech model. API keys are kept in the OS secret store through Electron's `safeStorage`, never in a plain file. `BUNGEE_HOME` points the CLI and the app at another folder, which the tests use.
+Everything lives in the app-data folder: `~/Library/Application Support/Bungee` on macOS, `%APPDATA%\Bungee` on Windows, `~/.config/Bungee` on Linux. The folder is `0700` and its files are `0600`. It holds settings, the control-channel token, the journal, the vault and the speech model. API keys are in `keys.env` in that folder, a plain file only this user can read, unless the person chooses the Keychain in Settings (Electron's `safeStorage`). `BUNGEE_HOME` points the CLI and the app at another folder, which the tests use.
 
 ## Tests
 

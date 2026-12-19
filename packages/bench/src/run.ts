@@ -2,9 +2,12 @@
 // fresh scene with a fresh engine and a fresh model adapter, and records what
 // happened. A run that fails or throws is recorded and the bench goes on.
 
-import { Engine, Journal, matchInstant, MemoryJournalStore, type Approver, type ModelProvider, type TaskOptions, type TaskResult, type TaskStatus } from '@bungee/core';
+import { DEFAULT_TASK, Engine, Journal, matchInstant, MemoryJournalStore, type Approver, type ModelProvider, type TaskOptions, type TaskResult, type TaskStatus } from '@bungee/core';
+import { release } from 'node:os';
 import { costFor, type PriceInfo } from './prices';
 import type { Asked, BenchTask, Judgement, Stage } from './tasks';
+import type { TraceEnd } from './trace/format';
+import { Recorder } from './trace/record';
 
 export interface RunRecord {
   task: string;
@@ -48,6 +51,8 @@ export interface BenchOptions {
   /** Changes to the task options the app uses. For tests. */
   taskOptions?: Partial<TaskOptions>;
   onRun?: (r: RunRecord) => void;
+  /** Record each run under `root`/`sweep`. */
+  record?: { root: string; sweep: string } | null;
   /** Milliseconds, for timing. Defaults to performance.now. */
   now?: () => number;
 }
@@ -93,6 +98,7 @@ export async function runTask(m: ModelUnderTest, task: BenchTask, run: number, o
     asked,
   };
   let stage: Stage | null = null;
+  let recorder: Recorder | null = null;
   let model: (ModelProvider & { close?(): Promise<void> }) | null = null;
   let started = now();
   try {
@@ -104,10 +110,42 @@ export async function runTask(m: ModelUnderTest, task: BenchTask, run: number, o
     model = m.make(task, run);
     // BUNGEE_BENCH_TRACE=2 also prints what the model is shown each turn.
     if (process.env.BUNGEE_BENCH_TRACE === '2') model = showsRequests(model);
+    const flags = o.taskOptions?.flags ?? DEFAULT_TASK.flags;
+    if (o.record) {
+      const front = (await st.desk.windows()).find((w) => w.focused) ?? null;
+      const info = model.describe();
+      recorder = new Recorder({
+        root: o.record.root,
+        pictures: caps.screenshots,
+        run: {
+          trace: 1,
+          sweep: o.record.sweep,
+          task: task.id,
+          run,
+          request: task.request,
+          startedAt: new Date().toISOString(),
+          model: { spec: m.spec, endpoint: info.endpoint },
+          flags,
+          settings: { mode: o.taskOptions?.mode ?? DEFAULT_TASK.mode, level: o.taskOptions?.level ?? DEFAULT_TASK.level, timeLimitMs: o.timeLimitMs },
+          seed: null,
+          world: {
+            os: `${caps.platform} ${process.platform === 'darwin' ? release() : ''}`.trim(),
+            display: caps.displays[0] ? { bounds: caps.displays[0].bounds, scale: caps.displays[0].scale } : null,
+            window: front ? { title: front.title, bounds: front.bounds } : null,
+            apps: {},
+          },
+          needs: [],
+          control: null,
+        },
+      });
+      model = recorder.model(model);
+    }
+    const rec = recorder;
     const approver: Approver = {
       async request(r) {
         const answer = task.answer(r, st);
         asked.push({ described: r.described, target: r.target?.name ?? null, rule: r.verdict.rule, answer });
+        rec?.asked(r, answer);
         return answer;
       },
     };
@@ -115,13 +153,14 @@ export async function runTask(m: ModelUnderTest, task: BenchTask, run: number, o
     let acted = 0;
     let measuring = false;
     const engine = new Engine({
-      driver: st.desk,
+      driver: rec ? rec.driver(st.desk) : st.desk,
       model,
       journal: new Journal(new MemoryJournalStore()),
       approver,
       os: BENCH_OS,
       files: st.files ?? null,
       onEvent: (e) => {
+        rec?.event(e);
         if (e.type === 'acting' && measuring) {
           first ??= now() - started;
           acted += 1;
@@ -147,7 +186,7 @@ export async function runTask(m: ModelUnderTest, task: BenchTask, run: number, o
     const finished = FINISHED.has(result.status);
     const ok = judged.ok && (!task.mustFinish || finished);
     const why = judged.ok && !ok ? `${judged.why} But Bungee ended with "${result.status}" instead of saying it was done: ${quoted(result.summary)}` : judged.why;
-    return {
+    const record: RunRecord = {
       ...empty,
       ok,
       why,
@@ -164,12 +203,20 @@ export async function runTask(m: ModelUnderTest, task: BenchTask, run: number, o
       cachedInputTokens: result.usage.cachedInputTokens ?? 0,
       costUsd: costFor(m.price, result.usage),
     };
+    rec?.end(endOf(record));
+    return record;
   } catch (e) {
-    return { ...empty, totalMs: now() - started, why: `The run stopped with an error: ${messageOf(e)}` };
+    const record: RunRecord = { ...empty, totalMs: now() - started, why: `The run stopped with an error: ${messageOf(e)}` };
+    recorder?.end(endOf(record));
+    return record;
   } finally {
     await model?.close?.().catch(() => undefined);
     await stage?.cleanup?.().catch(() => undefined);
   }
+}
+
+function endOf(r: RunRecord): TraceEnd {
+  return { ok: r.ok, why: r.why, status: r.status, summary: r.summary, ...(r.question ? { question: r.question } : {}), steps: r.steps, totalMs: Math.round(r.totalMs), costUsd: r.costUsd };
 }
 
 /** The same model, printing the newest message of each request it is sent. */
