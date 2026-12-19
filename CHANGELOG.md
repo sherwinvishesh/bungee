@@ -38,7 +38,7 @@ The first version. What works, and how well it was checked, is in `STATUS.md`; t
 
 ### Checks
 
-- `npm run bench` and `bungee bench`: fifteen tasks on the test desktop, three of them in a stand-in browser, with results in `docs/bench/RESULTS.md` and the places where Bungee fails. Requests take the bar's route, so a short command runs without the model only when its target is on screen.
+- `npm run bench` and `bungee bench`: seventeen tasks on the test desktop, five of them in a stand-in browser, with results in `docs/bench/RESULTS.md` and the places where Bungee fails. Requests take the bar's route, so a short command runs without the model only when its target is on screen.
 - `npm run clean-room`: compares Bungee's code, names, comments, wording and file hashes with the reference projects studied during design.
 - `npm run test:screen`: every test that drives the real screen, after one hands-off notice, with a summary at the end. It includes a snap-back test with a whole model task when a cloud key is set.
 - The engine checks a sum the request asks for is on the screen before it says done, and says which buttons it pressed when the result is wrong.
@@ -58,6 +58,10 @@ The first version. What works, and how well it was checked, is in `STATUS.md`; t
 - While a task runs, the newest words win: they correct the task or replace it, and the pill shows them. Words said while a short command finishes wait for it instead of being lost.
 - When you use the mouse or keyboard in Drive mode the pill says "Paused: while you use the Mac" and carries on by itself when you stop, or at once from its Continue button. It no longer shows the step it was on ("Press enter"), which read like an order.
 - The pill says what Bungee is doing ("Going to youtube.com", "Pressing enter").
+- Closing a browser window always asks first, also when its close button has no name, and the model is told never to close a window to get to another one or to another profile.
+- A slider or video that lands next to the asked value counts as done. Bungee no longer asks to be shown what to do: when a step changes nothing it tries another way, and after three such tries it says plainly that it could not.
+- Spoken requests are marked as heard, so the model allows for misheard names ("fandingo" for Fandango).
+- The computer's audio is made ready when Bungee starts, without opening the microphone, so the first words after a launch are not lost.
 - On screen Bungee draws one small dark arrow with its name, which glides to where it clicks or types and fades. The coloured frame and label are gone, and a key press draws nothing.
 - While you hold ⌥ to talk, what the computer is playing is muted, so a video's words are not taken for yours. The sound comes back when you let go, if Bungee stops, and after 30 seconds whatever happens.
 
