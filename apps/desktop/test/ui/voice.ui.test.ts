@@ -21,7 +21,7 @@ import type * as Electron from 'electron';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { matchInstant } from '@bungee/core';
 import { PARAKEET_TDT_V2 } from '@bungee/speech';
-import { Bungee, ENABLED, filesUnder, shot, waitFor } from './harness';
+import { Bungee, ENABLED, filesUnder, screenLocked, shot, waitFor } from './harness';
 
 const MODEL_DIR = process.env.BUNGEE_SPEECH_MODEL_DIR ?? '';
 const why = !MODEL_DIR ? 'set BUNGEE_SPEECH_MODEL_DIR to a folder with the Parakeet files' : !existsSync(join(MODEL_DIR, 'encoder.int8.onnx')) ? `no Parakeet files in ${MODEL_DIR}` : '';
@@ -180,7 +180,7 @@ describe.skipIf(!ENABLED || why !== '')('push-to-talk, in Bungee itself', () => 
     }
   });
 
-  it('hears the talk key held in any app, from the pill, without taking the keyboard until there is something to check', async () => {
+  it('hears the talk key held in any app, from the pill, without taking the keyboard until there is something to check', async (ctx) => {
     // Needs the model the test above downloaded.
     const mic = spokenWav(work, 'Scroll down.');
     const b = await Bungee.launch(home, { testEnv: { BUNGEE_TEST_FAKE_MIC: mic, BUNGEE_TEST_SPEECH_URL: base, BUNGEE_TEST_TALK_KEY: '1' } });
@@ -220,6 +220,8 @@ describe.skipIf(!ENABLED || why !== '')('push-to-talk, in Bungee itself', () => 
       await waitFor('the panel open to check the words', () => isOpen(bar));
       const text = await bar.inputValue('#ask');
       expect(text.toLowerCase()).toContain('scroll down');
+      // The last step needs the keyboard, which macOS gives no window while the screen is locked.
+      if (screenLocked()) ctx.skip('the screen is locked, so the last step (the bar taking the keyboard) could not be checked');
       await waitFor('the bar to have the keyboard', focused);
       await shot(bar, 'voice-bar-any-app', shotFailures);
     } finally {
