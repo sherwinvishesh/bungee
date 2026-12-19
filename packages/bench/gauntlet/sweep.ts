@@ -1,0 +1,101 @@
+// A sweep: many runs, one after another, that can be stopped and picked up again.
+// Each finished run is one line in sandbox/sweeps/<name>.jsonl.
+
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import type { Flags } from '@bungee/core';
+import { parseModel, resolveModel } from '../src/models';
+import { Housekeeping, idleSeconds, locked, ownersBungeeRuns, sleep } from './mac';
+import { nameOf, PLAIN, runScene, type GauntletRecord, type Variation } from './run';
+import { openDesk } from './stage';
+import { ZOO } from './zoo';
+import { ZooServer } from './zoo/server';
+
+export interface SweepOptions {
+  name: string;
+  models: string[];
+  tasks: string[];
+  runs: number;
+  seeds: number[];
+  variations: Variation[];
+  flags: Flags;
+  /** US$ for this sweep. It stops before a run that would start over it. */
+  budget: number;
+}
+
+export type Line = GauntletRecord & { model: string; at: string };
+
+export const sweepFile = (name: string): string => resolve('sandbox', 'sweeps', `${name}.jsonl`);
+
+export function readSweep(name: string): Line[] {
+  const f = sweepFile(name);
+  return existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Line) : [];
+}
+
+const QUIET_S = 20;
+
+export async function sweep(o: SweepOptions, say: (s: string) => void): Promise<Line[]> {
+  if (locked()) throw new Error('The screen is locked. Unlock it and run this again.');
+  if (ownersBungeeRuns()) throw new Error('Your own Bungee is running. Quit it first, so the two do not get in each other’s way.');
+  const file = sweepFile(o.name);
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  const done = readSweep(o.name);
+  const key = (x: { model: string; task: string; seed: number; run: number; variation: string }): string => [x.model, x.task, x.seed, x.run, x.variation].join('|');
+  const have = new Set(done.map(key));
+  const out: Line[] = [...done];
+  let spent = done.reduce((n, r) => n + (r.costUsd ?? 0), 0);
+  const tasks = ZOO.filter((t) => o.tasks.length === 0 || o.tasks.includes(t.id));
+  const house = new Housekeeping();
+  const zoo = await ZooServer.start();
+  let desk: Awaited<ReturnType<typeof openDesk>> | null = null;
+  let quit = false;
+  const onSignal = (): void => void (quit = true);
+  process.once('SIGINT', onSignal);
+  process.once('SIGTERM', onSignal);
+  try {
+    house.begin();
+    desk = await openDesk();
+    if (idleSeconds() < QUIET_S) say(`Waiting for ${QUIET_S} seconds without mouse or keyboard. Please leave the Mac alone.`);
+    while (idleSeconds() < QUIET_S && !quit) await sleep(1000);
+    for (const spec of o.models) {
+      const r = await resolveModel(parseModel(spec), { env: process.env, baseUrl: null });
+      if (!r.ok) throw new Error(`${spec}: ${r.skipped.why}`);
+      for (const t of tasks)
+        for (const seed of o.seeds)
+          for (const v of o.variations)
+            for (let run = 1; run <= o.runs; run++) {
+              if (quit) return out;
+              if (have.has(key({ model: spec, task: t.id, seed, run, variation: nameOf(v) }))) continue;
+              if (spent >= o.budget) {
+                say(`Stopped: this sweep has used its US$${o.budget}.`);
+                return out;
+              }
+              for (let attempt = 1; attempt <= 3 && !quit; attempt++) {
+                if (locked()) throw new Error('The screen locked, so the sweep stopped. Run the same command to pick it up.');
+                const rec = await runScene(desk.driver, zoo, { spec, make: () => r.model.make(null as never, run), price: r.model.price }, t, seed, run, v, { flags: o.flags, record: { root: join('sandbox', 'traces'), sweep: `${o.name}/${spec.replace(/[^A-Za-z0-9._-]+/g, '-')}` } });
+                spent += rec.costUsd ?? 0;
+                if (rec.disturbed) {
+                  say(`  ${t.id}: the Mac was used during this run, so it does not count. Waiting for ${QUIET_S} quiet seconds.`);
+                  while (idleSeconds() < QUIET_S && !quit) await sleep(1000);
+                  continue;
+                }
+                const line: Line = { ...rec, model: spec, at: new Date().toISOString() };
+                appendFileSync(file, `${JSON.stringify(line)}\n`, { mode: 0o600 });
+                out.push(line);
+                say(`  ${rec.ok ? 'pass' : 'FAIL'}  ${spec}  ${t.id} s${seed} ${rec.variation} #${run}  ${rec.steps} steps, ${(rec.totalMs / 1000).toFixed(1)} s${rec.ok ? '' : `. ${rec.why}`}`);
+                break;
+              }
+            }
+    }
+    return out;
+  } finally {
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
+    await desk?.close();
+    await zoo.close();
+    house.end();
+    say(`Spent US$${spent.toFixed(4)} in this sweep.`);
+  }
+}
+
+export { PLAIN };
