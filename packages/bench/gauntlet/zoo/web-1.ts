@@ -1,12 +1,8 @@
 // Zoo web scenes, first batch: names, rows, hover, toggles, slow search, rebuilt lists,
 // banners and long forms.
 
-import type { SceneTemplate, Verdict } from '../types';
-import { Dice, items, page, people, scene } from './kit';
-
-const pass = (why: string): Verdict => ({ ok: true, why });
-const fail = (why: string): Verdict => ({ ok: false, why });
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+import type { SceneTemplate } from '../types';
+import { Dice, fail, items, page, pass, people, same, scene } from './kit';
 
 const rowButtons: SceneTemplate = {
   id: 'row-buttons',

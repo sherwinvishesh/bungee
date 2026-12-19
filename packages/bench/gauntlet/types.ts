@@ -33,7 +33,7 @@ export interface Verdict {
  */
 export interface Step {
   intent: string;
-  do: 'press' | 'double' | 'context' | 'hover' | 'fill' | 'type' | 'key' | 'choose' | 'drag';
+  do: 'press' | 'press-key' | 'focus' | 'triple' | 'double' | 'context' | 'hover' | 'fill' | 'type' | 'key' | 'choose' | 'drag';
   role?: string;
   name?: string;
   /** Which one, when several share the role and name. */
@@ -56,6 +56,12 @@ export interface SceneInstance<S = Record<string, unknown>> {
   /** Absent only when the right ending is not to complete. */
   solve?: Step[];
   nearMiss?: Step[];
+  /** An earlier request in the same conversation, run first and not scored. */
+  first?: string;
+  /** Words said while it works, after this many steps. */
+  midway?: { afterSteps: number; words: string };
+  /** Controls whose approval prompt the runner may answer yes to. Fixtures only. */
+  approve?: string[];
   /** The ending a correct run has, for tasks that end in words. */
   goodEnding?: Partial<Ending>;
   badEnding?: Partial<Ending>;

@@ -133,7 +133,10 @@ export class Watchdog {
       },
       setState: async (t, s) => (this.seen.get(t.snapshotId) ? d.setState(t, s) : { ok: false, delivered: 'none', reason: 'target-gone', elapsedMs: 0 }),
       readState: async (t) => (this.seen.get(t.snapshotId) ? d.readState(t) : null),
-      ...(d.browsers ? { browsers: async () => (await d.browsers!()).filter((b) => this.allowed().appIds.has(b.appId)) } : {}),
+      ...(d.browsers ? { browsers: async () => {
+              const ours = new Set((await d.apps()).filter((a) => this.allows(a)).map((a) => a.appId));
+              return (await d.browsers!()).filter((b) => ours.has(b.appId) || this.allowed().appIds.has(b.appId));
+            } } : {}),
     };
     return new Proxy(d, {
       get: (target, key) => {
