@@ -522,6 +522,9 @@ func snapshot(_ p: Params) throws -> [String: Any] {
     AXUIElementSetMessagingTimeout(appEl, Float(min(1.0, timeout / 2000)))
     if !manualAXAsked.contains(pid) {
         manualAXAsked.insert(pid)
+        // Two kinds of app keep the inside of their windows to themselves until they are asked.
+        // One waits to be asked what it is; the other has a switch of its own.
+        _ = axStr(appEl, "AXRole")
         if AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success { usleep(150_000) }
     }
     let focusedEl = axEl(appEl, "AXFocusedUIElement")

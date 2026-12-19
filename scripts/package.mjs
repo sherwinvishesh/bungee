@@ -37,7 +37,8 @@ process.env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
 
 console.log('• Building release bundles');
 run(node, [join(root, 'scripts', 'build.mjs'), '--release']);
-if (process.platform === 'darwin' && !existsSync(helper)) {
+if (process.platform === 'darwin') {
+  // Always from source: a helper left from an earlier build would ship without its latest fixes.
   console.log('• Building the macOS helper');
   run(node, [join(root, 'scripts', 'build-helper.mjs')]);
 }

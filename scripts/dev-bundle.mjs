@@ -20,7 +20,7 @@
 //   node scripts/dev-bundle.mjs [--force]
 
 import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -132,6 +132,11 @@ rmSync(join(codeDir, 'app'), { recursive: true, force: true });
 cpSync(dist, join(codeDir, 'app'), { recursive: true });
 writeFileSync(join(codeDir, 'app', 'dev-stage.json'), JSON.stringify({ stagedAt: new Date().toISOString(), version: appPkg.version }, null, 2) + '\n');
 mkdirSync(join(codeDir, 'helper'), { recursive: true });
+const swift = join(root, 'apps', 'desktop', 'native', 'macos', 'Sources');
+const newest = Math.max(...readdirSync(swift).map((f) => statSync(join(swift, f)).mtimeMs));
+if (!existsSync(helper) || statSync(helper).mtimeMs < newest) {
+  execFileSync(process.execPath, [join(root, 'scripts', 'build-helper.mjs')], { stdio: 'inherit', cwd: root });
+}
 if (existsSync(helper)) {
   copyFileSync(helper, join(codeDir, 'helper', 'bungee-helper'));
   chmodSync(join(codeDir, 'helper', 'bungee-helper'), 0o755);
