@@ -15,7 +15,6 @@ import {
   type Bin,
   installNetworkGuard,
   Journal,
-  matchInstant,
   userExclusions,
   validateAction,
   ProviderError,
@@ -32,6 +31,7 @@ import { createProvider, OllamaProvider, type ProviderConfig } from '@bungee/pro
 import type { EngineConfig, EngineModel, FilesConfig, FromEngine, SnapBackHow, SubmitOptions, SubmitOutcome, ToEngine } from '../shared/engine-protocol';
 import type { KeyCheck, ModelStatus, ProbeView } from '../shared/models';
 import { checkKey } from './key-check';
+import { Requests } from './requests';
 import { SpeechService } from './speech';
 
 interface ParentPort {
@@ -269,6 +269,7 @@ async function start(c: EngineConfig): Promise<void> {
   useFiles(c.files);
   const files = new FileTools({ bin: systemBin(d), vault, home: c.homeDir });
   engine = new Engine({ driver: d, model, journal, approver, os: c.os, onEvent, files });
+  requests = new Requests({ engine, model, front: () => d.snapshot({ maxElements: 1, timeoutMs: 1500 }), os: c.os, taskOptions });
   try {
     const hello = await d.start();
     send({ t: 'ready', helper: { version: hello.version, pid: hello.pid, permissions: hello.permissions } });
@@ -291,47 +292,16 @@ function taskOptions(o: SubmitOptions): Partial<TaskOptions> & { homeDir: string
   };
 }
 
-async function submit(text: string, o: SubmitOptions): Promise<SubmitOutcome> {
-  const e = engine!;
-  const m = matchInstant(text, { os: config!.os });
-  const c = m?.steps.length === 1 && m.steps[0]!.kind === 'control' ? m.steps[0]! : null;
-  if (o.instantOnly) {
-    if (!m || c || m.steps.some((s) => s.kind === 'control')) return { kind: 'refused', message: 'That is not one of Bungee’s short commands.' };
-    if (e.busy) return { kind: 'refused', message: 'Bungee is working on a task. Wait for it to finish, or stop it.' };
-  }
-  if (c?.what === 'stop') {
-    await e.stop('person');
-    return { kind: 'stopped' };
-  }
-  if (c?.what === 'help') return { kind: 'refused', message: 'Type what you want done, or a short command like "scroll down" or "open TextEdit".' };
-  if (c) return snapBackNow(c.what === 'undo-step' ? { how: 'step' } : c.what === 'snap-back-to' ? { how: 'to', step: c.step } : { how: 'task' });
-  if (m?.command.id === 'snap-back-to') return { kind: 'refused', message: 'Say which step, for example "snap back to step 3".' };
-  if (e.busy) {
-    e.steer(text, o.source);
-    return { kind: 'steered' };
-  }
-  // A short command whose app or control is not there ("open new chrome tab", "go to youtube")
-  // is a request for the model, when there is one, rather than a failure.
-  if (m && (o.instantOnly || !model.usable || (await e.instantFits(m.steps, taskOptions(o))))) return { kind: 'instant', result: await e.runInstant(text, m.steps, taskOptions(o)) };
-  if (!model.usable) return { kind: 'refused', message: `${model.status().problem ?? 'No model is set up.'} Until then Bungee can run short commands such as "scroll down" or "open TextEdit".` };
-  return { kind: 'model', result: await e.run(text, taskOptions(o)) };
+let requests: Requests | null = null;
+
+function submit(text: string, o: SubmitOptions): Promise<SubmitOutcome> {
+  return requests!.submit(text, o);
 }
 
-/** Snap back: refused while a task runs, and never while the screen is locked. */
-async function snapBackNow(h: SnapBackHow): Promise<SubmitOutcome> {
-  const e = engine!;
-  if (e.busy) return { kind: 'refused', message: 'Bungee is working. Stop it first, then snap back.' };
-  const front = await driver!.snapshot({ maxElements: 1, timeoutMs: 1500 }).catch(() => null);
-  if (front?.screenLocked) return { kind: 'refused', message: 'The screen is locked. Unlock it, then snap back.' };
-  try {
-    const result = await e.snapBack(h.how === 'step' ? { lastStepOnly: true } : h.how === 'to' ? { toStep: h.step } : {});
-    return { kind: 'snap-back', result };
-  } catch (err) {
-    return { kind: 'refused', message: err instanceof Error ? err.message : String(err) };
-  }
+function snapBackNow(h: SnapBackHow): Promise<SubmitOutcome> {
+  return requests!.snapBack(h);
 }
 
-/** A short test of the chosen model: can it see, use tools, follow a schema, and how fast is it. */
 /**
  * One tiny request, so a key that is wrong, out of credit or not allowed the model shows up
  * when it is saved rather than in the middle of a task. Only those problems count: being
@@ -342,6 +312,7 @@ async function checkModel(): Promise<KeyCheck> {
   return checkKey(model, AbortSignal.timeout(30_000));
 }
 
+/** A short test of the chosen model: can it see, use tools, follow a schema, and how fast is it. */
 async function probe(): Promise<ProbeView> {
   const signal = AbortSignal.timeout(60_000);
   try {
