@@ -68,6 +68,14 @@ export function contextBlock(c: { now: Date; os: string; running: readonly { nam
   return `<context>\n${lines.join('\n')}\n</context>`;
 }
 
+/** The request just before this one, so "the blue one" or "now close it" can be understood. */
+export function beforeBlock(b: { asked: string; summary: string; answers: boolean }): string {
+  const cut = (s: string) => JSON.stringify(s.replace(/\s+/g, ' ').trim().slice(0, 300));
+  return b.answers
+    ? `Just before this, the person asked: ${cut(b.asked)}. You stopped with this question: ${cut(b.summary)}. If the task above answers it, carry on with what they asked, using the answer. If not, it is a new task.`
+    : `Just before this, the person asked: ${cut(b.asked)}. It ended with: ${cut(b.summary)}. Use this only if the task above refers back to it. It is not part of the task.`;
+}
+
 /**
  * Added to the instructions only when the person has approved folders for the file tools.
  * These are more reliable and easier to reverse than clicking through a file manager.

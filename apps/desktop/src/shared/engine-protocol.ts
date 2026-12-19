@@ -80,6 +80,8 @@ export type SubmitOutcome =
   | { kind: 'instant' | 'model'; result: TaskResult }
   | { kind: 'snap-back'; result: SnapBackResult }
   | { kind: 'steered' }
+  /** "Continue" while a task runs or is paused: it carries on as it was. */
+  | { kind: 'carried-on' }
   | { kind: 'stopped' }
   | { kind: 'refused'; message: string };
 

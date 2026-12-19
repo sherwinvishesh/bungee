@@ -30,13 +30,13 @@ interface Rig {
   ref: (name: string) => string;
 }
 
-async function rig(apps: FakeAppSpec[], turns: ScriptStep[], o: { approver?: TestApprover; after?: 'error' | 'repeat-last' } = {}): Promise<Rig> {
+async function rig(apps: FakeAppSpec[], turns: ScriptStep[], o: { approver?: TestApprover; after?: 'error' | 'repeat-last'; now?: () => number } = {}): Promise<Rig> {
   const desk = new FakeDesktop({ apps });
   const model = new ScriptedModel({ turns, ...(o.after ? { after: o.after } : {}) });
   const journal = new Journal(new MemoryJournalStore());
   const approver = o.approver ?? new TestApprover('yes');
   const events: EngineEvent[] = [];
-  const engine = new Engine({ driver: desk, model, journal, approver, os: 'mac', onEvent: (e) => events.push(e) });
+  const engine = new Engine({ driver: desk, model, journal, approver, os: 'mac', onEvent: (e) => events.push(e), ...(o.now ? { now: o.now } : {}) });
   const snap = await desk.snapshot({ maxElements: 500, timeoutMs: 1000 });
   const ref = (name: string) => {
     const e = snap.elements.find((x) => x.name === name);
@@ -617,6 +617,85 @@ describe('engine: stopping, steering and pausing', () => {
     expect(r.desk.node('app.bungee.playground', 'full-name').value).toBe('Ada');
   });
 
+  it('carries on by itself once the mouse is still, and tells the model its last action may not have happened', async () => {
+    const r0 = await rig([scenes.signUpApp()], []);
+    const r = await rig([scenes.signUpApp()], [{ hang: true }, { actions: [{ do: 'fill', ref: r0.ref('Full name'), text: 'Ada' }] }, { actions: [{ do: 'done', summary: 'ok', evidence: [r0.ref('Full name')] }] }]);
+    const p = r.engine.run('fill the name with Ada', { ...FAST, mode: 'drive', carryOn: { moveMs: 40, pressMs: 5000 } });
+    await new Promise((res) => setTimeout(res, 20));
+    r.desk.simulateUserInput({ kind: 'mouse-move' });
+    const res = await p; // nobody says "continue"
+    expect(res.status).toBe('done');
+    expect(told(r.model.requests[1])).toContain('your last action may not have happened');
+  });
+
+  it('waits longer after a click or a key, and every new input starts the wait again', async () => {
+    const r = await rig([scenes.signUpApp()], [{ hang: true }, { actions: [{ do: 'fail', reason: 'carried on' }] }]);
+    const p = r.engine.run('anything', { ...FAST, mode: 'drive', carryOn: { moveMs: 10, pressMs: 120 } });
+    await new Promise((res) => setTimeout(res, 20));
+    r.desk.simulateUserInput({ kind: 'key', key: 'a' });
+    await new Promise((res) => setTimeout(res, 80));
+    r.desk.simulateUserInput({ kind: 'mouse-move' }); // a nudge does not shorten it
+    await new Promise((res) => setTimeout(res, 80));
+    expect(r.model.requests).toHaveLength(1);
+    expect((await p).summary).toBe('carried on');
+  });
+
+  it('a short command waits for the mouse to be still and then does its step', async () => {
+    const r = await rig([scenes.signUpApp()], []);
+    const p = r.engine.runInstant('scroll down', [{ kind: 'scroll', direction: 'down', amount: 5 }], { ...FAST, mode: 'drive', carryOn: { moveMs: 30, pressMs: 30 } });
+    r.desk.simulateUserInput({ kind: 'mouse-move' });
+    expect((await p).status).not.toBe('paused');
+    expect(r.desk.recorded.filter((x) => x.action.kind === 'scroll')).toHaveLength(1);
+  });
+
+  it('drops the old goal when the person asks for something else, and sets a new one', async () => {
+    const r = await rig(
+      [scenes.signUpApp()],
+      [
+        { text: '{"thought":"t","goal":"The old thing is open.","actions":[{"do":"wait","ms":1}]}' },
+        { hang: true },
+        { text: '{"thought":"t","goal":"The new thing is open.","actions":[{"do":"wait","ms":1}]}' },
+        { actions: [{ do: 'fail', reason: 'x' }] },
+      ],
+    );
+    const p = r.engine.run('open the old thing', FAST);
+    while (r.model.requests.length < 2) await new Promise((res) => setTimeout(res, 5));
+    expect(told(r.model.requests[1])).toContain('Your goal: The old thing is open.');
+    r.engine.steer('open the new thing');
+    await p;
+    const third = told(r.model.requests[2]);
+    expect(third).toContain('The person says: open the new thing');
+    expect(third).toContain('drop the earlier one');
+    expect(third).not.toContain('Your goal: The old thing');
+    const fourth = told(r.model.requests[3]);
+    expect(fourth).toContain('The newest request, which comes first: open the new thing');
+    expect(fourth).toContain('Your goal: The new thing is open.');
+    expect(fourth).not.toContain('Your goal: The old thing');
+  });
+
+  it('knows what its own question was about when the next request answers it, and forgets after a while', async () => {
+    let clock = 1_000_000;
+    const r = await rig([scenes.signUpApp()], [{ actions: [{ do: 'ask', question: 'Which mug, the blue or the red?' }] }, { actions: [{ do: 'fail', reason: 'x' }] }, { actions: [{ do: 'fail', reason: 'x' }] }], { now: () => clock });
+    const mine = { ...FAST, source: 'person' as const };
+    await r.engine.run('make the mug cheaper', mine);
+    await r.engine.run('the blue one', mine);
+    const second = told(r.model.requests[1]);
+    expect(second).toContain('the person asked: "make the mug cheaper"');
+    expect(second).toContain('You stopped with this question: "Which mug, the blue or the red?"');
+    clock += 11 * 60_000;
+    await r.engine.run('open notes', mine);
+    expect(told(r.model.requests[2])).not.toContain('Just before this');
+  });
+
+  it('a short command cannot take new words, and says when it has finished', async () => {
+    const r = await rig([scenes.signUpApp()], []);
+    const p = r.engine.runInstant('scroll down', [{ kind: 'scroll', direction: 'down', amount: 5 }], FAST);
+    expect(r.engine.steer('go to youtube')).toBe(false);
+    await r.engine.whenIdle();
+    expect(r.engine.busy).toBe(false);
+    await p;
+  });
+
   it('in Background mode does not pause for the person moving the mouse', async () => {
     const r0 = await rig([scenes.signUpApp()], []);
     const r = await rig([scenes.signUpApp()], [{ actions: [{ do: 'fill', ref: r0.ref('Full name'), text: 'Ada' }], delayMs: 30 }, { actions: [{ do: 'done', summary: 'ok', evidence: [r0.ref('Full name')] }] }]);
@@ -904,7 +983,7 @@ describe('instant commands and the network guard', () => {
     expect(told(r.model.requests[0])).not.toContain('Your goal');
     // Only the newest turn carries it, so it is not repeated down the history.
     const last = r.model.requests[1]!.messages.at(-1)!;
-    expect(last.content.map((c) => ('text' in c ? c.text : '')).join('\n')).toContain('Your goal, from your first turn: The Dark mode switch is on.');
+    expect(last.content.map((c) => ('text' in c ? c.text : '')).join('\n')).toContain('Your goal: The Dark mode switch is on.');
   });
 
   it('says when a short command does not fit the screen, so the words can go to the model', async () => {

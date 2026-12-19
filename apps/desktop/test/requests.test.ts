@@ -9,6 +9,8 @@ const result = (request: string) => ({ request }) as unknown as TaskResult;
 /** An engine that, like the real one, is busy from the moment a task starts and refuses a second. */
 class FakeEngine {
   running: string | null = null;
+  private kind = '';
+  private waiting: (() => void)[] = [];
   snapping = false;
   calls: string[] = [];
   private finish: (() => void) | null = null;
@@ -19,9 +21,17 @@ class FakeEngine {
     this.calls.push('stop');
     this.end();
   }
+  /** Like the real one, a short command and a snap back can't take new words. */
   steer(text: string): boolean {
+    if (this.kind !== 'model') return false;
     this.calls.push(`steer ${text}`);
     return true;
+  }
+  resume(): void {
+    this.calls.push('resume');
+  }
+  whenIdle(): Promise<void> {
+    return this.busy ? new Promise((resolve) => this.waiting.push(resolve)) : Promise.resolve();
   }
   async instantFits(): Promise<boolean> {
     await tick(); // the real one looks at the screen first
@@ -30,6 +40,7 @@ class FakeEngine {
   private start(kind: string, text: string): Promise<TaskResult> {
     if (this.busy) return Promise.reject(new Error('A task is already running.'));
     this.running = text;
+    this.kind = kind;
     this.calls.push(`${kind} ${text}`);
     return new Promise((resolve) => (this.finish = () => resolve(result(text))));
   }
@@ -42,6 +53,7 @@ class FakeEngine {
   snapBack(o: object = {}): Promise<SnapBackResult> {
     if (this.busy) return Promise.reject(new Error('Bungee is busy. Stop it first, then snap back.'));
     this.snapping = true;
+    this.kind = 'snap back';
     this.calls.push(Object.keys(o).length ? `snap back ${JSON.stringify(o)}` : 'snap back');
     return new Promise((resolve) => (this.finish = () => resolve({ ok: true } as unknown as SnapBackResult)));
   }
@@ -50,6 +62,7 @@ class FakeEngine {
     this.snapping = false;
     this.finish?.();
     this.finish = null;
+    for (const tell of this.waiting.splice(0)) tell();
   }
 }
 
@@ -70,12 +83,41 @@ const bar: SubmitOptions = { source: 'person' };
 describe('requests that arrive together', () => {
   it('a second request while the first is still being decided steers the task instead of failing', async () => {
     const { engine, requests } = setup();
-    const first = requests.submit('scroll down', bar);
+    const first = requests.submit('fill in the sign-up form', bar);
     const second = requests.submit('and then open the settings', bar);
     expect(await second).toEqual({ kind: 'steered' });
-    expect(engine.calls).toEqual(['instant scroll down', 'steer and then open the settings']);
+    expect(engine.calls).toEqual(['model fill in the sign-up form', 'steer and then open the settings']);
     engine.end();
-    expect(await first).toMatchObject({ kind: 'instant', result: { request: 'scroll down' } });
+    expect(await first).toMatchObject({ kind: 'model', result: { request: 'fill in the sign-up form' } });
+  });
+
+  it('words said while a short command runs are not lost: they start as soon as it ends', async () => {
+    const { engine, requests } = setup();
+    const first = requests.submit('open chrome', bar);
+    await tick(20);
+    const second = requests.submit('go to youtube and play some lofi', bar);
+    await tick();
+    expect(engine.calls).toEqual(['instant open chrome']);
+    engine.end();
+    expect(await first).toMatchObject({ kind: 'instant' });
+    await tick();
+    expect(engine.calls).toEqual(['instant open chrome', 'model go to youtube and play some lofi']);
+    engine.end();
+    expect(await second).toMatchObject({ kind: 'model', result: { request: 'go to youtube and play some lofi' } });
+  });
+
+  it('"continue" lets a paused task go on as it was, without giving it new words', async () => {
+    const { engine, requests } = setup();
+    void requests.submit('fill in the sign-up form', bar);
+    await tick();
+    expect(await requests.submit('Continue.', bar)).toEqual({ kind: 'carried-on' });
+    expect(engine.calls).toEqual(['model fill in the sign-up form', 'resume']);
+    engine.end();
+    await tick();
+    void requests.submit('continue', bar);
+    await tick();
+    expect(engine.calls.at(-1)).toBe('model continue');
+    engine.end();
   });
 
   it('a double Enter on one request starts one task, and the repeat only steers it', async () => {

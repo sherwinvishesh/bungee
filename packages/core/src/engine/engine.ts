@@ -16,7 +16,7 @@ import { WELL_KNOWN_FOLDERS, type InstantStep, type OsFamily } from '../instant/
 import { basic } from '../gate/normalise';
 import { ProviderError, type ChatMessage, type ContentPart, type ModelProvider, type TurnEvent, type TurnRequest, type Usage } from '../model/types';
 import { placeOf, samePlace, type Journal, type Reversibility, type Undo } from './journal';
-import { contextBlock, DEFAULT_SCREEN, describeScreen, fileToolsBlock, INSTRUCTIONS, screenBlock, type ScreenOptions } from './prompt';
+import { beforeBlock, contextBlock, DEFAULT_SCREEN, describeScreen, fileToolsBlock, INSTRUCTIONS, screenBlock, type ScreenOptions } from './prompt';
 import { findPlanted } from './planted';
 import { recheckApproval } from './recheck';
 import { decideFrame, DEFAULT_SIGHT, frameNote, type SightOptions } from './sight';
@@ -162,6 +162,11 @@ export interface TaskOptions {
   appId?: string;
   /** Folders the person approved for the file tools. Empty: the file tools are not offered. */
   fileFolders: string[];
+  /**
+   * In Drive mode, how long the person's mouse and keyboard must be quiet before a paused task
+   * carries on by itself: after moving the mouse or scrolling, and after a click or a key.
+   */
+  carryOn: { moveMs: number; pressMs: number };
 }
 
 export const DEFAULT_TASK: TaskOptions = {
@@ -182,6 +187,7 @@ export const DEFAULT_TASK: TaskOptions = {
   maxOutputTokens: 1400,
   approvalTimeoutMs: 60_000,
   source: 'agent',
+  carryOn: { moveMs: 1500, pressMs: 6000 },
 };
 
 /** How long the rest of a reply may take, once Bungee has its actions, before it is cut off. */
@@ -199,6 +205,10 @@ const PICTURE_MIN = { width: 280, height: 120 };
 const PICTURE_EDGE = 720;
 /** Two Esc presses within this many milliseconds stop everything. */
 export const DOUBLE_ESCAPE_MS = 400;
+
+/** Goes with new words during a task. Without it the model kept working towards the first request and the new one in turns. */
+const NEWEST_WORDS =
+  'These words are newer than the task, so they come first. If they correct or add to it, change the rest of the task to fit. If they ask for something else, that is the whole task now: drop the earlier one, and do not go back to it or to its app. Write "goal" again in this reply, for what the person wants now.';
 
 interface Turn {
   role: 'user' | 'assistant';
@@ -227,6 +237,21 @@ class Stopped extends Error {
   }
 }
 
+/** What the last request came to, for a request that refers back to it. */
+interface Before {
+  asked: string;
+  status: TaskStatus;
+  summary: string;
+  /** It ended with a question, so the next words are probably the answer. */
+  answers: boolean;
+  source: 'person' | 'agent';
+  words: string[];
+  at: number;
+}
+
+/** After this long, the next request is taken to stand on its own. */
+const BEFORE_MS = 10 * 60_000;
+
 interface Running {
   task: string;
   request: string;
@@ -243,9 +268,16 @@ interface Running {
   done: string[];
   /** Names of the last things clicked, so a wrong result can be traced to a wrong button. */
   pressed: string[];
-  /** What the model said, on its first turn, the screen will show when the task is done. */
+  /** What the model said the screen will show when the task is done: on its first turn, and again after new words. */
   goal: string | null;
-  steering: string[];
+  /** The next reply should set the goal. */
+  goalDue: boolean;
+  /** The words the task is about now: the request, or the newest words since. */
+  asked: string;
+  steering: { text: string; from: 'person' | 'agent' }[];
+  before: Before | null;
+  /** Whether new words can reach the model: only while its loop runs. */
+  hears: boolean;
   /** The request and later words from the person. The gate's recipient and personal-data rules read only these. */
   personWords: string[];
   /** The app to look at, until an action opens or switches apps. */
@@ -264,6 +296,10 @@ interface Running {
   /** The last look at the window, as a fingerprint without focus and one of where things are, while nothing is known to have changed it since. */
   look: string | null;
   paused: boolean;
+  /** This pause came from a click or a key, not only from the mouse moving. */
+  pressedKeys: boolean;
+  /** Carries on by itself once the person's hands are off. */
+  carryOn: ReturnType<typeof setTimeout> | undefined;
   resume: (() => void) | null;
   stopReason: StopReason | null;
 }
@@ -272,6 +308,8 @@ export class Engine {
   private readonly now: () => number;
   private readonly newId: () => string;
   private generation = 0;
+  private idleWaiters: (() => void)[] = [];
+  private before: Before | null = null;
   private run_: Running | null = null;
   private snapping: AbortController | null = null;
   private lastEsc = -Infinity;
@@ -310,6 +348,7 @@ export class Engine {
       return result;
     } finally {
       this.snapping = null;
+      this.tellIdle();
     }
   }
 
@@ -335,34 +374,55 @@ export class Engine {
     const r = this.run_;
     if (!r || r.paused) return;
     r.paused = true;
+    r.pressedKeys = false;
     this.generation += 1;
     r.turnAc?.abort();
     await this.d.driver.releaseAll().catch(() => undefined);
+    // It may have carried on, or ended, while the keys were being let go.
+    if (!r.paused || this.run_ !== r) return;
     this.setState(r.task, 'paused');
-    this.emit({ type: 'note', task: r.task, text: 'Paused because you used the mouse or keyboard. Say continue when you are ready.' });
+    this.emit({ type: 'note', task: r.task, text: 'Paused while you use the mouse or keyboard. Bungee carries on when you stop.' });
   }
 
   resume(): void {
     const r = this.run_;
     if (!r?.paused) return;
+    clearTimeout(r.carryOn);
     r.paused = false;
     r.resume?.();
   }
 
   /**
-   * New words while a task runs. The unfinished part of the plan is replaced.
+   * New words while a task runs. The newest words win: they correct the task or replace it.
    * Words from another agent (MCP) steer the task but never count as the person's
-   * own words for the gate.
+   * own words for the gate. False when what is running cannot take them (a short command, or
+   * a task that has just finished): wait for `whenIdle`, then start them as a request.
    */
   steer(text: string, from: 'person' | 'agent' = 'person'): boolean {
     const r = this.run_;
-    if (!r || !text.trim()) return false;
-    r.steering.push(from === 'person' ? `The person says: ${text.trim()}` : `The connected agent says: ${text.trim()}`);
+    if (!r?.hears || !text.trim()) return false;
+    r.steering.push({ text: text.trim(), from });
     if (from === 'person') r.personWords.push(text.trim());
     this.generation += 1;
     r.turnAc?.abort();
     if (r.paused) this.resume();
     return true;
+  }
+
+  /** Resolves once no task and no snap back is running. */
+  whenIdle(): Promise<void> {
+    if (!this.busy) return Promise.resolve();
+    return new Promise((resolve) => this.idleWaiters.push(resolve));
+  }
+
+  private tellIdle(): void {
+    for (const tell of this.idleWaiters.splice(0)) tell();
+  }
+
+  /** The request before this one, when it is recent and came from the same side; "the blue one" and "now close it" need it. */
+  private recent(o: TaskOptions): Before | null {
+    const b = this.before;
+    return b && b.source === o.source && this.now() - b.at < BEFORE_MS ? b : null;
   }
 
   /** Feeds the person's real input. Two Esc presses stop; in Drive mode anything else pauses. */
@@ -380,7 +440,15 @@ export class Engine {
     const r = this.run_;
     // In Drive mode Bungee shares the real pointer and keyboard, so the person's input
     // pauses it at once. Answering Bungee's own question is not taking over.
-    if (r && r.o.mode === 'drive' && this.state !== 'asking' && this.state !== 'paused') void this.pause();
+    if (!r || r.o.mode !== 'drive' || this.state === 'asking') return;
+    if (!r.paused) void this.pause();
+    // It carries on once the person has stopped. A click or a key means they are doing
+    // something of their own, so that wait is longer, and a nudge of the mouse can't shorten it.
+    if (e.kind === 'key' || e.kind === 'mouse-button') r.pressedKeys = true;
+    clearTimeout(r.carryOn);
+    r.carryOn = setTimeout(() => {
+      if (this.run_ === r) this.resume();
+    }, r.pressedKeys ? r.o.carryOn.pressMs : r.o.carryOn.moveMs);
   }
 
   // ---------------------------------------------------------------------------
@@ -398,8 +466,10 @@ export class Engine {
   runInstant(request: string, steps: InstantStep[], options: Partial<TaskOptions> & { homeDir?: string } = {}): Promise<TaskResult> {
     return this.withTask(request, options, 'instant', async (r) => {
       const unconfirmed: string[] = [];
-      for (const s of steps) {
+      for (let i = 0, tries = 0; i < steps.length; i++) {
+        const s = steps[i]!;
         this.checkStopped(r);
+        if (r.paused) await this.waitForResume(r);
         let snap = await this.observe(r);
         let planned = instantAction(s, snap, options.homeDir ?? '~');
         // A window that has just changed can take a moment to show its new controls. Look once more.
@@ -419,8 +489,12 @@ export class Engine {
         if (out.kind === 'stop') return out.result;
         if (out.kind === 'stale') {
           this.checkStopped(r);
-          return this.result(r, 'paused', 'Paused before finishing.');
+          // The person's hand was on the mouse, so the step was not done. Do it once they have stopped.
+          if (++tries >= 5) return this.result(r, 'paused', 'Paused before finishing.');
+          i -= 1;
+          continue;
         }
+        tries = 0;
         if (out.kind === 'not-acted') return this.result(r, 'failed', out.note);
         if (out.kind === 'acted' && out.unconfirmed) unconfirmed.push(out.note ?? `Nothing seemed to change after: ${describeAction(planned)}.`);
       }
@@ -509,6 +583,7 @@ export class Engine {
     if (this.snapping) throw new Error('Bungee is snapping back. Wait for it, or stop it first.');
     const o: TaskOptions = { ...DEFAULT_TASK, ...options };
     const task = this.newId();
+    const before = this.recent(o);
     const r: Running = {
       task,
       request,
@@ -524,8 +599,13 @@ export class Engine {
       done: [],
       pressed: [],
       goal: null,
+      goalDue: true,
+      asked: request,
       steering: [],
-      personWords: o.source === 'person' ? [request] : [],
+      hears: false,
+      before,
+      // An answer to Bungee's question carries on from the words the question was about.
+      personWords: o.source === 'person' ? [...(before?.answers ? before.words : []), request] : [],
       appPin: o.appId ?? null,
       frame: null,
       points: 'frame-pixels',
@@ -535,6 +615,8 @@ export class Engine {
       toggled: new Map(),
       look: null,
       paused: false,
+      pressedKeys: false,
+      carryOn: undefined,
       resume: null,
       stopReason: null,
     };
@@ -562,13 +644,18 @@ export class Engine {
         result = this.result(r, 'failed', `Bungee stopped because something went wrong: ${msg}`);
       }
     } finally {
+      r.hears = false;
       clearTimeout(timer);
+      clearTimeout(r.carryOn);
       unsubscribe();
     }
     this.d.journal.endTask(task, result.status, result.summary);
     this.run_ = null;
     this.setState(task, 'idle');
     this.emit({ type: 'task-end', task, result });
+    // One step for a connected agent is not something the person would refer back to.
+    if (provider !== 'connected agent') this.before = { asked: r.asked, status: result.status, summary: result.question ?? result.summary, answers: result.status === 'needs-person', source: o.source, words: r.personWords, at: this.now() };
+    this.tellIdle();
     return result;
   }
 
@@ -581,20 +668,32 @@ export class Engine {
     let askedEvidence = false;
     const repeats = new Map<string, number>();
     const seenLook = new Map<string, string>();
+    r.hears = true;
 
     for (;;) {
       this.checkStopped(r);
-      if (r.paused) await this.waitForResume(r);
+      if (r.paused) {
+        await this.waitForResume(r);
+        notes.push('The person used the mouse or keyboard for a moment, so your last action may not have happened, and the screen may be different. Go by the screen below.');
+      }
       if (r.steps >= r.o.maxSteps) return this.result(r, 'limit', `Stopped after ${r.steps} steps, the most one task may take.`);
       if ((r.usage.costUsd ?? 0) > r.o.maxCostUsd) return this.result(r, 'limit', `Stopped because this task reached its cost limit of US$${r.o.maxCostUsd.toFixed(2)}.`);
 
       // 1. Look.
       this.setState(r.task, 'looking');
       const snap = await this.observe(r);
-      if (!history.length) history.push({ role: 'user', text: `Task: ${r.request}\n\n${await this.taskContext(r.o, snap)}` });
+      if (!history.length) history.push({ role: 'user', text: [`Task: ${r.request}`, r.before ? beforeBlock(r.before) : '', await this.taskContext(r.o, snap)].filter(Boolean).join('\n\n') });
       if (r.steering.length) {
         const words = r.steering.splice(0);
-        history.push({ role: 'user', text: words.join('\n') });
+        history.push({ role: 'user', text: `${words.map((w) => `${w.from === 'person' ? 'The person says' : 'The connected agent says'}: ${w.text}`).join('\n')}\n\n${NEWEST_WORDS}` });
+        // The goal and the counts belonged to the words before these.
+        r.asked = words.at(-1)!.text;
+        r.goal = null;
+        r.goalDue = true;
+        rejectedDone = 0;
+        askedEvidence = false;
+        repeats.clear();
+        seenLook.clear();
       }
       let changedSinceLook = false;
       // Where keys go next. The turn's screen shows the focus from before this batch, so after
@@ -611,7 +710,7 @@ export class Engine {
       const seenApp = this.hidden(snap, r.o) ? undefined : snap.app?.name;
       history.push({ role: 'user', text: feedback.trim() || 'Here is the screen now.', screen, ...(frame ? { image: frame.part } : {}), ...(seenApp ? { app: seenApp } : {}) });
       notes = [];
-      const req = this.buildRequest(history, r.o, r.goal);
+      const req = this.buildRequest(history, r.o, { asked: r.asked === r.request ? null : r.asked, goal: r.goal });
       const gen = ++this.generation;
       r.turns += 1;
       const turnAc = new AbortController();
@@ -644,7 +743,7 @@ export class Engine {
               thought = readThought(textSeen);
               if (thought) this.emit({ type: 'thought', task: r.task, text: thought });
             }
-            if (r.goal === null && r.turns === 1) r.goal = readGoal(textSeen);
+            if (r.goal === null && r.goalDue) r.goal = readGoal(textSeen);
             continue;
           }
           if (ev.type === 'usage') {
@@ -672,7 +771,7 @@ export class Engine {
               break;
             }
             const visible = this.hidden(snap, r.o) ? [] : snap.elements;
-            const sum = requestedSum(r.request);
+            const sum = requestedSum(r.asked);
             const sumMissing = sum && !screenShows(visible, sum.value) ? `The task asks for ${sum.text}, which is ${sum.value}, but nothing on the screen shows ${sum.value}. Look at what the screen shows. If it is wrong, start again and check each reference's name before pressing it.` : null;
             const noEvidence = !askedEvidence && r.steps > r.fileSteps && !(a.evidence ?? []).length ? 'You said done without naming, in evidence, the references on the current screen that show the task is finished. Look at the screen below and name them, or carry on if it is not finished.' : null;
             const slip = (a.summary ? (arithmeticSlip(a.summary) ?? resultNotShown(a.summary, visible)) : null) ?? sumMissing ?? noEvidence;
@@ -737,7 +836,11 @@ export class Engine {
       }
 
       // The result was written before the rest of the reply was read; the cost belongs in it.
-      if (endTurn) return { ...endTurn, usage: { ...r.usage } };
+      // Words that arrived meanwhile are a reason to go on, not to end.
+      if (endTurn && !r.steering.length) {
+        r.hears = false;
+        return { ...endTurn, usage: { ...r.usage } };
+      }
       this.checkStopped(r);
       if (r.o.mode === 'preview' && taken.length) {
         return this.result(r, 'previewed', `Showed ${taken.filter(changesSomething).length} planned steps without acting.`);
@@ -745,6 +848,7 @@ export class Engine {
       if (taken.length) history.push({ role: 'assistant', text: JSON.stringify(thought ? { thought, actions: taken } : { actions: taken }) });
       else if (textSeen.trim()) history.push({ role: 'assistant', text: textSeen.trim().slice(0, 400) });
       if (gen !== this.generation) continue; // steered or paused: look again with the new words
+      r.goalDue = false;
       if (!usable) {
         emptyTurns += 1;
         if (emptyTurns >= r.o.maxEmptyTurns) return this.result(r, 'failed', 'The model did not answer with actions Bungee could use.');
@@ -1251,9 +1355,9 @@ export class Engine {
     if (r.fileUnconfirmed) problems.push(`${r.fileUnconfirmed} file ${r.fileUnconfirmed === 1 ? 'step was' : 'steps were'} not confirmed`);
     const missing = evidence.filter((e) => !refs.has(e));
     if (missing.length) problems.push(`${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not on the screen`);
-    const asked = countInRequest(r.request);
+    const asked = countInRequest(r.asked);
     if (asked !== null && a.count !== asked) problems.push(`the task asked for ${asked}, and the result reported ${a.count ?? 'no number'}`);
-    const sum = requestedSum(r.request);
+    const sum = requestedSum(r.asked);
     if (sum && !screenShows(this.hidden(snap, r.o) ? [] : snap.elements, sum.value)) problems.push(`${sum.text} is ${sum.value}, and the screen does not show ${sum.value}`);
     const summary = a.summary?.trim() || 'Done.';
     if (problems.length) return this.result(r, 'done-unconfirmed', `Finished, but I could not confirm it: ${problems.join('; ')}. ${summary}`);
@@ -1411,7 +1515,10 @@ export class Engine {
     return { part: { type: 'image', png: f.png, width: f.width, height: f.height }, geometry: { region: f.region, width: f.width, height: f.height } };
   }
 
-  private buildRequest(history: Turn[], o: TaskOptions, goal: string | null = null): TurnRequest {
+  private buildRequest(history: Turn[], o: TaskOptions, now: { asked: string | null; goal: string | null } = { asked: null, goal: null }): TurnRequest {
+    // What the task is now goes on the newest turn only: the model compares that screen with it.
+    // Newer words are repeated too, because the turn that brought them can drop out of the history.
+    const aim = [now.asked ? `The newest request, which comes first: ${now.asked}` : '', now.goal ? `Your goal: ${now.goal}` : ''].filter(Boolean).join('\n');
     const first = history[0]!;
     const rest = history.slice(1).slice(-o.historyTurns * 2);
     const turns = [first, ...rest];
@@ -1422,8 +1529,7 @@ export class Engine {
     const messages: ChatMessage[] = [];
     turns.forEach((t, i) => {
       const earlier = i === otherApp && t.app ? rememberedScreen(t.screen!, t.app) : '(Earlier screen not repeated.)';
-      // The goal goes on the newest turn only: the model compares that screen with it.
-      const said = goal && i === turns.length - 1 && i > 0 ? `${t.text}\n\nYour goal, from your first turn: ${goal}` : t.text;
+      const said = aim && i === turns.length - 1 && i > 0 ? `${t.text}\n\n${aim}` : t.text;
       const text = t.screen ? (i === lastScreen ? `${said}\n\n${t.screen}` : `${said}\n\n${earlier}`) : said;
       // Only the latest screenshot is sent; earlier ones are dropped with their screens.
       const parts: ContentPart[] = [{ type: 'text', text }, ...(i === lastScreen && t.image ? [t.image] : [])];

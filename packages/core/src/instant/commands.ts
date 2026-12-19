@@ -21,7 +21,7 @@ export type InstantStep =
   | { kind: 'openFolder'; folder: string }
   | { kind: 'clickByName'; name: string }
   | { kind: 'typeText'; text: string }
-  | { kind: 'control'; what: 'stop' | 'snap-back' | 'undo-step' | 'help' }
+  | { kind: 'control'; what: 'stop' | 'continue' | 'snap-back' | 'undo-step' | 'help' }
   /** Snap back the last task to just after this step. */
   | { kind: 'control'; what: 'snap-back-to'; step: number };
 
@@ -265,6 +265,13 @@ export const INSTANT_COMMANDS: InstantCommandDef[] = [
     summary: 'Stop everything',
     phrases: { en: ['stop', 'stop it', 'stop (that|now|everything)', 'cancel', 'halt', 'abort', 'never mind', 'nevermind'] },
     steps: () => [{ kind: 'control', what: 'stop' }],
+    changes: false,
+  },
+  {
+    id: 'continue',
+    summary: 'Carry on after a pause',
+    phrases: { en: ['continue', 'carry on', 'keep going', 'go on', 'go ahead'] },
+    steps: () => [{ kind: 'control', what: 'continue' }],
     changes: false,
   },
   {

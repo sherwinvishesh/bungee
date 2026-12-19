@@ -37,6 +37,7 @@ type Outcome =
   | { kind: 'instant' | 'model'; result: { status: string; summary: string; question?: string; steps: number; elapsedMs: number } }
   | { kind: 'snap-back'; result: SnapBackAnswer }
   | { kind: 'steered' }
+  | { kind: 'carried-on' }
   | { kind: 'stopped' }
   | { kind: 'refused'; message: string };
 
@@ -111,6 +112,10 @@ async function runCommand(c: Command, p: Parsed, io: Io, client: ControlClient):
       }
       if (o.kind === 'steered') {
         print(p, io, o, 'Bungee was already working, so it took this as a change of course.');
+        return EXIT.ok;
+      }
+      if (o.kind === 'carried-on') {
+        print(p, io, o, 'Carrying on.');
         return EXIT.ok;
       }
       if (o.kind === 'stopped') {

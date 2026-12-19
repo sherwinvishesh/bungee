@@ -8,7 +8,7 @@ import type { SnapBackHow, SubmitOptions, SubmitOutcome } from '../shared/engine
 import { Turnstile } from './turnstile';
 
 export interface RequestDeps {
-  engine: Pick<Engine, 'busy' | 'stop' | 'steer' | 'instantFits' | 'runInstant' | 'run' | 'snapBack'>;
+  engine: Pick<Engine, 'busy' | 'stop' | 'steer' | 'resume' | 'whenIdle' | 'instantFits' | 'runInstant' | 'run' | 'snapBack'>;
   model: { readonly usable: boolean; status(): { problem: string | null } };
   /** A quick look at the front window, only to learn whether the screen is locked. */
   front(): Promise<Pick<Snapshot, 'screenLocked'> | null>;
@@ -57,12 +57,22 @@ export class Requests {
       if (!m || c || m.steps.some((s) => s.kind === 'control')) return { now: { kind: 'refused', message: 'That is not one of Bungee’s short commands.' } };
       if (e.busy) return { now: { kind: 'refused', message: 'Bungee is working on a task. Wait for it to finish, or stop it.' } };
     }
+    if (c?.what === 'continue') {
+      if (e.busy) {
+        e.resume();
+        return { now: { kind: 'carried-on' } };
+      }
+      m = null; // nothing to carry on with here: the model knows what the last request was
+      c = null;
+    }
     if (c?.what === 'help') return { now: { kind: 'refused', message: 'Type what you want done, or a short command like "scroll down" or "open TextEdit".' } };
     if (c) return this.startSnapBack(c.what === 'undo-step' ? { how: 'step' } : c.what === 'snap-back-to' ? { how: 'to', step: c.step } : { how: 'task' });
     if (m?.command.id === 'snap-back-to') return { now: { kind: 'refused', message: 'Say which step, for example "snap back to step 3".' } };
-    if (e.busy) {
-      e.steer(text, o.source);
-      return { now: { kind: 'steered' } };
+    // Words for a task in progress go to that task. A short command, a snap back or a task on
+    // its last breath can't take them, so they wait the moment it needs and then start afresh.
+    while (e.busy) {
+      if (e.steer(text, o.source)) return { now: { kind: 'steered' } };
+      await e.whenIdle();
     }
     const opts = this.d.taskOptions(o);
     // A short command whose app or control is not there ("open new chrome tab", "go to youtube")
