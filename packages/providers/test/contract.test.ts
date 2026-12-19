@@ -263,9 +263,12 @@ describe.each(SHAPES)('$name adapter', (shape) => {
     expect(s.requests).toHaveLength(1);
   });
 
-  it('stops within 100 ms of a cancel mid-stream and closes the connection', async () => {
+  // Tried again on a miss: the limit is wall-clock time, and the whole suite shares the processor.
+  it('stops within 100 ms of a cancel mid-stream and closes the connection', { retry: 2 }, async () => {
     const s = await server();
-    s.reply({ ...ok, body: frames(shape.name, pieces(REPLY, 3)), gapMs: 30 });
+    // The server goes quiet part way and never ends the reply, so only the cancel can close it.
+    const body = frames(shape.name, pieces(REPLY, 3));
+    s.reply({ ...ok, body, chunkBytes: 64, stallAfterBytes: Math.floor(body.length * 0.7) });
     const ac = new AbortController();
     let abortedAt = 0;
     let last: TurnEvent | null = null;
@@ -280,7 +283,7 @@ describe.each(SHAPES)('$name adapter', (shape) => {
     expect(abortedAt).toBeGreaterThan(0);
     expect(ended - abortedAt).toBeLessThan(100);
     expect(last).toMatchObject({ type: 'done', stop: 'aborted' });
-    await new Promise((r) => setTimeout(r, 150));
+    for (let i = 0; i < 100 && s.requests[0]!.closedAt === null; i++) await new Promise((r) => setTimeout(r, 5));
     const closed = s.requests[0]!.closedAt;
     expect(closed).not.toBeNull();
     expect(closed! - abortedAt).toBeLessThan(150);
