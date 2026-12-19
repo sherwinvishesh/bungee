@@ -27,6 +27,18 @@ export interface Status {
   networkGuard: { refused: string[]; allowedHere: string[] } | null;
 }
 
+/**
+ * Whether the Mac's screen is locked. While it is, macOS gives no window the
+ * keyboard, so a check that a window took it can only be skipped, not passed.
+ */
+export function screenLocked(): boolean {
+  try {
+    return execFileSync('/usr/sbin/ioreg', ['-n', 'Root', '-d1', '-a'], { encoding: 'utf8' }).includes('CGSSessionScreenIsLocked');
+  } catch {
+    return false;
+  }
+}
+
 /** Waits for a condition instead of sleeping for a fixed time. */
 export async function waitFor<T>(what: string, check: () => T | undefined | null | false | Promise<T | undefined | null | false>, timeoutMs = 10_000): Promise<T> {
   const until = Date.now() + timeoutMs;
@@ -135,10 +147,23 @@ export class Bungee {
   }
 
   /** Sends the bar a view, as the main process would, to see how the bar draws it. */
+  /**
+   * Draws the bar from this view, the way the main process sends one. From the first
+   * call on, the app's own views are held back: otherwise its real state (here, with
+   * no permissions and no model) arrives a moment later, on a click or a timer, and
+   * replaces the state under test.
+   */
   async barView(v: unknown): Promise<void> {
     await this.app.evaluate(({ BrowserWindow }: typeof Electron, view: unknown) => {
       const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('/bar/'));
-      w?.webContents.send('bar:view', view);
+      if (!w) return;
+      const wc = w.webContents as Electron.WebContents & { realSend?: Electron.WebContents['send'] };
+      if (!wc.realSend) {
+        const realSend = wc.send.bind(wc);
+        wc.realSend = realSend;
+        wc.send = (channel: string, ...args: unknown[]) => (channel === 'bar:view' ? undefined : realSend(channel, ...args));
+      }
+      wc.realSend('bar:view', view);
     }, v);
   }
 

@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import type { Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { BarView, TimelineRow } from '../../src/shared/ipc';
-import { Bungee, ENABLED, waitFor } from './harness';
+import { Bungee, ENABLED, screenLocked, waitFor } from './harness';
 
 const shotFailures: string[] = [];
 
@@ -88,7 +88,19 @@ describe.skipIf(!ENABLED)('the pill, in Bungee itself', () => {
   }
 
   async function face(f: string): Promise<void> {
-    await waitFor(`the pill to show ${f}`, async () => (await measure(bar)).face === f);
+    try {
+      await waitFor(`the pill to show ${f}`, async () => (await measure(bar)).face === f);
+    } catch (e) {
+      const m = await measure(bar);
+      throw new Error(`${(e as Error).message} It shows ${m.face}${m.open ? ', with the panel open' : ''}: “${await bar.textContent('#pill-text')}”.`, { cause: e });
+    }
+  }
+
+  /** Back to the pill, so one test that stopped half way does not leave the panel open for the next. */
+  async function closed(): Promise<void> {
+    if (!(await measure(bar)).open) return;
+    await bar.keyboard.press('Escape');
+    await waitFor('the pill again', async () => !(await measure(bar)).open);
   }
 
   /** Saved with no background: the pill's own border and shadow over nothing. */
@@ -196,7 +208,9 @@ describe.skipIf(!ENABLED)('the pill, in Bungee itself', () => {
     expect((await b.barBounds()).focused).toBe(false);
   });
 
-  it('opens into the panel with the keyboard on a click, closes with Esc, and stays on the same spot', async () => {
+  it('opens into the panel with the keyboard on a click, closes with Esc, and stays on the same spot', async (ctx) => {
+    if (screenLocked()) ctx.skip('the screen is locked, so macOS gives no window the keyboard');
+    await closed();
     await b.barView(view());
     await face('rest');
     const rest = await fitted();
@@ -217,6 +231,7 @@ describe.skipIf(!ENABLED)('the pill, in Bungee itself', () => {
   });
 
   it('keeps a long list of steps inside the panel, with no scroll bar, and never scrolls the page', async () => {
+    await closed();
     await b.barView(view({ status: 'Done', tone: 'good', message: 'Did all of it.', timeline: { task: 't-long', request: 'Do a long thing', rows: rows(40), canSnapBack: true, snapping: false, snapped: null } }));
     await bar.click('#pill-main');
     await waitFor('the panel', async () => (await measure(bar)).open);
@@ -243,9 +258,9 @@ describe.skipIf(!ENABLED)('the pill, in Bungee itself', () => {
     await waitFor('the pill again', async () => !(await measure(bar)).open);
   });
 
-  it('draws every state in light and dark', async () => {
-    if (!process.env.BUNGEE_UI_SHOTS) return;
+  it.skipIf(!process.env.BUNGEE_UI_SHOTS)('draws every state in light and dark', async () => {
     const timeline = { task: 't-video', request: 'Go to 2:30 in this video', rows: ROWS, canSnapBack: true, snapping: false, snapped: null };
+    await closed();
     for (const theme of ['dark', 'light'] as const) {
       await b.theme(theme);
       await bar.mouse.move(0, 0);

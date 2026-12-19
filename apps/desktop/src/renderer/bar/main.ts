@@ -234,6 +234,17 @@ function setHint(on: boolean): void {
   fit();
 }
 
+// The pill's hint and focus mark follow the Tab key only. On macOS, Chromium puts the
+// keyboard on the first button whenever the window is shown, even while another app
+// has it; to the page that looks like the person tabbing there, and the resting pill
+// would show its hint and grow.
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Tab') document.body.dataset.keys = '1';
+}, true);
+window.addEventListener('pointerdown', () => delete document.body.dataset.keys, true);
+pillMain.addEventListener('focus', fit);
+pillMain.addEventListener('blur', fit);
+
 function enter(): void {
   barEl.classList.remove('enter');
   void barEl.offsetWidth;
@@ -589,7 +600,8 @@ function fit(): void {
   const r = shell.getBoundingClientRect();
   const width = Math.ceil(r.width + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight));
   const height = Math.ceil(r.height + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom));
-  const resting = !open && face === 'rest' && !barEl.classList.contains('hinting');
+  const hinted = barEl.classList.contains('hinting') || (document.body.dataset.keys === '1' && pillMain.matches(':focus-visible'));
+  const resting = !open && face === 'rest' && !hinted;
   const key = `${width}x${height}:${open}:${resting}`;
   if (key === lastLayout) return;
   lastLayout = key;

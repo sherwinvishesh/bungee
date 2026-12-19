@@ -82,4 +82,16 @@ describe('the pill', () => {
     const long = pillWords('result', view({ status: 'Finished, but I could not confirm it', message: 'Typed the address.' }), o);
     expect(long).toMatchObject({ status: '', text: 'Finished, but I could not confirm it. Typed the address.' });
   });
+
+  it('reads its name as whole sentences, with one full stop each', () => {
+    const o = { mac: true, heard: '', note: '' };
+    const label = (f: Parameters<typeof pillWords>[0], over: Parameters<typeof view>[0], note = '') => pillWords(f, view(over), { ...o, note }).label;
+    expect(label('result', { status: 'Done', message: 'Did all of it.' })).toBe('Done. Did all of it. Click to open Bungee.');
+    expect(label('result', { status: 'Needs you', message: 'There are videos in Chrome and in Brave. Which one?' })).toBe('Needs you. There are videos in Chrome and in Brave. Which one? Click to open Bungee.');
+    expect(label('result', { status: 'Stopped', message: '' })).toBe('Stopped. Click to open Bungee.');
+    expect(label('note', {}, 'Talking needs the speech model')).toBe('Talking needs the speech model. Click to open Bungee.');
+    expect(label('note', {}, 'Too short to hear.')).toBe('Too short to hear. Click to open Bungee.');
+    expect(label('work', { busy: true, status: 'Working', step: 'Typing “lofi”.' })).toBe('Working: Typing “lofi”. Click for the steps.');
+    expect(label('attention', { model: { label: 'Claude', local: false, problem: 'Add a key for Claude in Settings' } })).toBe('Add a key for Claude in Settings. Click to open Bungee.');
+  });
 });

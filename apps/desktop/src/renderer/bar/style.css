@@ -47,7 +47,9 @@ body {
   display: flex; align-items: center; gap: 9px; height: 100%; min-width: 0; max-width: 460px;
   padding: 0 14px 0 12px; border: 0; border-radius: 999px; background: transparent; cursor: pointer; text-align: left;
 }
-.pill-main:focus-visible { outline: none; background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.pill-main:focus-visible { outline: none; }
+/* Only for the Tab key (body[data-keys]): see main.ts. */
+[data-keys] .pill-main:focus-visible { background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .pill-main:hover { background: color-mix(in srgb, var(--ink) 3%, transparent); }
 
 .pm-mark { position: relative; flex: none; width: 20px; height: 20px; display: grid; place-items: center; }
@@ -77,8 +79,8 @@ body {
 /* What each face shows. Anything not named here stays out. */
 [data-face="rest"] .pill-main { padding: 0 13px; }
 [data-face="rest"] .pill-text { display: none; color: var(--muted); font-size: 12.5px; }
-[data-face="rest"].hinting .pill-text, [data-face="rest"] .pill-main:focus-visible .pill-text { display: block; }
-[data-face="rest"].hinting .pill-main, [data-face="rest"] .pill-main:focus-visible { padding: 0 15px 0 12px; }
+[data-face="rest"].hinting .pill-text, [data-keys] [data-face="rest"] .pill-main:focus-visible .pill-text { display: block; }
+[data-face="rest"].hinting .pill-main, [data-keys] [data-face="rest"] .pill-main:focus-visible { padding: 0 15px 0 12px; }
 [data-face="listen"] .pill-text, [data-face="hear"] .pill-text, [data-face="listen"] .pill-mode, [data-face="hear"] .pill-mode { display: none; }
 .pill-mode { display: none; }
 [data-face="work"] .pill-mode { display: block; }

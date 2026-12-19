@@ -55,6 +55,12 @@ export interface PillWords {
   live: string;
 }
 
+/** Ends with one full stop, unless it already ends a sentence ("Which one?"). */
+function sentence(s: string): string {
+  const t = s.trim();
+  return !t || /[.!?…]["”’)]*$/.test(t) ? t : `${t}.`;
+}
+
 /** The talk key as the person sees it on their keyboard. */
 export function talkKeyName(mac: boolean): string {
   return mac ? '⌥' : 'Alt';
@@ -75,22 +81,22 @@ export function pillWords(face: Face, v: BarView | null, o: { mac: boolean; hear
     case 'heard':
       return { status: '', text: `“${o.heard}”`, label: `Heard: ${o.heard}`, live: `Heard: ${o.heard}` };
     case 'note':
-      return { status: '', text: o.note, label: `${o.note} Click to open Bungee.`, live: o.note };
+      return { status: '', text: o.note, label: `${sentence(o.note)} Click to open Bungee.`, live: o.note };
     case 'work': {
       const doing = v?.step || v?.status || 'Working';
-      return { status: '', text: doing, label: `Working: ${doing}. Click for the steps.`, live: v?.status ?? 'Working' };
+      return { status: '', text: doing, label: `Working: ${sentence(doing)} Click for the steps.`, live: v?.status ?? 'Working' };
     }
     case 'result': {
-      const said = [v?.status ?? '', v?.message ?? ''].filter(Boolean).join('. ');
+      const said = [v?.status ?? '', v?.message ?? ''].filter(Boolean).map((s, i, all) => (i < all.length - 1 ? sentence(s) : s)).join(' ');
       // A short status reads as a label before the result; a long one is the result.
       const short = (v?.status.length ?? 0) <= STATUS_MAX;
       const status = short ? (v?.status ?? '') : '';
       const text = short ? (v?.message ?? '') : said;
-      return { status, text, label: `${said}. Click to open Bungee.`, live: said };
+      return { status, text, label: `${sentence(said)} Click to open Bungee.`, live: said };
     }
     case 'attention': {
       const a = (v && attention(v)) ?? '';
-      return { status: '', text: a, label: `${a}. Click to open Bungee.`, live: a };
+      return { status: '', text: a, label: `${sentence(a)} Click to open Bungee.`, live: a };
     }
     case 'rest': {
       const label = !v || v.voice.on ? `Bungee. Hold ${talkKeyName(o.mac)} to talk, or click to type.` : `Bungee. Click to type, or press ${v.shortcut}.`;
