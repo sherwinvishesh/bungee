@@ -108,7 +108,7 @@ let engineUpAt = 0;
  */
 const testTalkKey: 'any-app' | 'here' | null = isRelease ? null : process.env.BUNGEE_TEST_TALK_KEY === '1' ? 'any-app' : process.env.BUNGEE_TEST_TALK_KEY === '0' ? 'here' : null;
 /** The talk key held on its own, in any app: listening starts once it has been held a moment. */
-const talkHold = new TalkKeyHold({ start: talkStart, release: () => bar.talk('release'), cancel: talkCancel });
+const talkHold = new TalkKeyHold({ start: talkStart, release: talkRelease, cancel: talkCancel });
 
 const STATE_WORDS: Record<string, string> = {
   idle: 'Ready',
@@ -410,13 +410,13 @@ async function armTalkKey(): Promise<void> {
   else global = (await engine.call<boolean>('talk-key', { on }, 5000).catch(() => false)) && on;
   if (global === talkKeyGlobal) return;
   talkKeyGlobal = global;
-  if (!global) talkHold.reset();
+  if (!global) dropTalkHold();
   setView({ voice: voiceView() });
 }
 
 /** The engine stopped, and the helper with it: the bar listens for the key itself until the engine is back. */
 function talkKeyLost(unexpected: boolean): void {
-  talkHold.reset();
+  dropTalkHold();
   if (talkKeyGlobal) {
     talkKeyGlobal = false;
     setView({ voice: voiceView() });
@@ -426,18 +426,49 @@ function talkKeyLost(unexpected: boolean): void {
   if (unexpected && !testTalkKey && settings.get().talk && Date.now() - engineUpAt > 30_000) setTimeout(() => void armTalkKey(), 3000);
 }
 
+/**
+ * Why holding the talk key can't become talk right now, from what Bungee last heard from the engine
+ * (so it never waits), or null. Null too when that isn't known yet: starting to listen finds out.
+ */
+function talkBlocker(): string | null {
+  if (!speechState) return null;
+  return speechProblem(speechState) ?? (microphoneAccess() === 'denied' ? MIC_DENIED : null);
+}
+
+/** The current hold can't be talk, and this is why. Said only when the key is let go on its own. */
+let talkRefused: string | null = null;
+
 /** The talk key has been held on its own for a moment, in any app: listen, without taking the keyboard from that app. */
 function talkStart(): void {
   if (!settings.get().talk) return;
+  // Nothing shows yet: if another key or a click joins (⌥-click, ⌥←), it was a shortcut and stays quiet.
+  talkRefused = talkBlocker();
+  if (talkRefused) return;
   void bar.show(false);
   bar.talk('start');
 }
 
+/** Let go on its own: send what was heard, or say why there was nothing to hear. */
+function talkRelease(): void {
+  const why = talkRefused;
+  talkRefused = null;
+  if (why === null) return bar.talk('release');
+  void bar.show(false);
+  bar.talk({ refused: why });
+}
+
 /** Another key or a click joined the talk key: it was a shortcut, not talk. Nothing heard is kept. */
 function talkCancel(): void {
+  talkRefused = null;
   bar.talk('cancel');
   listening = false;
   micUntil = 0;
+}
+
+/** The key's reports stopped (the engine or helper went away, or talk was turned off): a hold in progress is dropped, never sent. */
+function dropTalkHold(): void {
+  talkHold.drop();
+  talkRefused = null;
 }
 
 async function refreshSpeech(): Promise<SpeechStatus | null> {
@@ -491,17 +522,26 @@ function voiceSettings(s: Settings): VoiceSettingsView {
 
 const sizeWords = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`);
 
+const MIC_DENIED = 'Bungee isn’t allowed to use the microphone. Allow it in System Settings, under Privacy & Security, then try again.';
+
+/** Why the speech model can't turn a recording into text yet, or null. */
+function speechProblem(sp: SpeechStatus): string | null {
+  if (sp.problem) return sp.problem;
+  if (sp.downloading) return 'The speech model is still downloading. Settings shows how far it has got.';
+  if (!sp.installed) return `Push-to-talk needs the speech model (${sizeWords(sp.model.bytes)}, once). Download it in Settings, under Voice.`;
+  return null;
+}
+
 /** The person started holding the talk key or the microphone button in the bar. */
 async function voiceBegin(): Promise<VoiceStart> {
   const s = settings.get();
   if (!s.talk) return { ok: false, message: 'Push-to-talk is off. Turn it on in Settings, under Voice.' };
   const sp = await refreshSpeech();
   if (!sp) return { ok: false, message: 'Bungee’s engine is still starting. Try again in a moment.' };
-  if (sp.problem) return { ok: false, message: sp.problem };
-  if (sp.downloading) return { ok: false, message: 'The speech model is still downloading. Settings shows how far it has got.' };
-  if (!sp.installed) return { ok: false, message: `Push-to-talk needs the speech model (${sizeWords(sp.model.bytes)}, once). Download it in Settings, under Voice.` };
+  const problem = speechProblem(sp);
+  if (problem) return { ok: false, message: problem };
   const mic = microphoneAccess();
-  if (mic === 'denied') return { ok: false, message: 'Bungee isn’t allowed to use the microphone. Allow it in System Settings, under Privacy & Security, then try again.' };
+  if (mic === 'denied') return { ok: false, message: MIC_DENIED };
   if (mic === 'not-determined' && process.platform === 'darwin') {
     // The system asks once. By the time the person answers they have let go of the key.
     const yes = await systemPreferences.askForMediaAccess('microphone').catch(() => false);

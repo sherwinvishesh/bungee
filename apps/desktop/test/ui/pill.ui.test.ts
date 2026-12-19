@@ -200,10 +200,19 @@ describe.skipIf(!ENABLED)('the pill, in Bungee itself', () => {
     await b.call('test-talk-key', { state: 'cancel' });
     await bar.waitForTimeout(400);
     expect((await measure(bar)).face).toBe('rest');
-    // Held: the bar tries to listen. Here the speech model is missing, so it says so, briefly, on the pill.
+    // Here the speech model is missing. Held, then a click or another key joins late (⌥-click, ⌥←):
+    // a shortcut after all, so nothing is said.
     await b.call('test-talk-key', { state: 'down' });
-    await face('note');
+    await bar.waitForTimeout(400);
+    expect((await measure(bar)).face).toBe('rest');
+    await b.call('test-talk-key', { state: 'cancel' });
+    await bar.waitForTimeout(400);
+    expect((await measure(bar)).face).toBe('rest');
+    // Held and let go on its own: that was talk, so it says why it couldn't listen, on the pill.
+    await b.call('test-talk-key', { state: 'down' });
+    await bar.waitForTimeout(400);
     await b.call('test-talk-key', { state: 'up' });
+    await face('note');
     expect(await bar.textContent('#pill-text')).toMatch(/needs the speech model/);
     expect((await b.barBounds()).focused).toBe(false);
   });

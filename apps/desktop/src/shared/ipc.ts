@@ -80,8 +80,11 @@ export interface BarLayout {
   resting: boolean;
 }
 
-/** Main to the bar: the talk key, held in any app. */
-export type TalkAction = 'start' | 'release' | 'cancel';
+/**
+ * Main to the bar: the talk key, held in any app. "start", then "release" (send) or "cancel"
+ * (drop), or, for a hold that could not become talk, only why, once the key is let go.
+ */
+export type TalkAction = 'start' | 'release' | 'cancel' | { refused: string };
 
 /** What the bar hears back when it asks to start listening. */
 export type VoiceStart = { ok: true } | { ok: false; message: string };

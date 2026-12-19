@@ -66,7 +66,17 @@ export class TalkKeyHold {
     else this.hooks.cancel();
   }
 
-  /** Forgets the current hold without telling anyone, for when the key's reports stop (the engine restarted). */
+  /**
+   * The key's reports stopped (the engine or helper went away, or talk was turned off), so no
+   * "up" is coming. A hold that already started listening is dropped, never sent.
+   */
+  drop(): void {
+    const was = this.phase;
+    this.reset();
+    if (was === 'held') this.hooks.cancel();
+  }
+
+  /** Forgets the current hold without telling anyone. */
   reset(): void {
     if (this.timer !== null) this.timers.clear(this.timer);
     this.timer = null;

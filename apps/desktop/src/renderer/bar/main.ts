@@ -531,6 +531,7 @@ function startTalking(by: 'key' | 'button' | 'global'): void {
 
 // The talk key held in any app: Bungee hears it and tells the page.
 bungee.onTalk((a) => {
+  if (typeof a === 'object') return ptt.busy ? undefined : showVoice('problem', a.refused);
   if (a === 'start') return startTalking('global');
   if (ptt.by === 'global') ptt.release(a === 'release');
 });

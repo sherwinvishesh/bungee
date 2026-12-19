@@ -101,4 +101,21 @@ describe('the talk key from any app', () => {
     const voice = await import('../src/renderer/bar/voice');
     expect(voice.HOLD_MS).toBe(TALK_HOLD_MS);
   });
+
+  it('drops a hold in progress when the key’s reports stop, so the microphone is not left on and nothing is sent', () => {
+    const { h, seen, timers } = hold();
+    h.key('down');
+    timers.advance(TALK_HOLD_MS);
+    expect(seen).toEqual(['start']);
+    // The engine stopped: no "up" will ever come.
+    h.drop();
+    expect(seen).toEqual(['start', 'cancel']);
+    expect(h.held).toBe(false);
+    // A hold that had not started listening yet goes quietly.
+    h.key('down');
+    h.drop();
+    timers.advance(TALK_HOLD_MS);
+    expect(seen).toEqual(['start', 'cancel']);
+    expect(timers.pending()).toBe(0);
+  });
 });

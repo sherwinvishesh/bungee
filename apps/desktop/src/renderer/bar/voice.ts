@@ -93,7 +93,7 @@ export class PushToTalk {
     } catch {
       r = { ok: false, message: 'Bungee couldn’t start listening. Try again, or type instead.' };
     }
-    if (!r.ok) return this.stopWith(r.message);
+    if (!r.ok) return this.fail(r.message);
     if (this.pending === 'cancel') {
       this.bridge.voiceCancel();
       this.ui.hide();
@@ -103,7 +103,7 @@ export class PushToTalk {
       this.mic = await this.open();
     } catch (e) {
       this.bridge.voiceCancel();
-      return this.stopWith(micProblem(e));
+      return this.fail(micProblem(e));
     }
     this.phase = 'listening';
     this.ui.show('listening', 'Listening. Let go when you’re done.');
@@ -152,6 +152,13 @@ export class PushToTalk {
     samples.fill(0);
     this.idle();
     this.ui.result(r);
+  }
+
+  /** Listening couldn't start. Said only if the person still wants to talk, not after a chord or click dropped the hold. */
+  private fail(message: string): void {
+    if (this.pending !== 'cancel') return this.stopWith(message);
+    this.ui.hide();
+    this.idle();
   }
 
   private stopWith(message: string): void {

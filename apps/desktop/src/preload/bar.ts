@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('bungee', {
   onTalk: (cb: (a: TalkAction) => void) => {
     ipcRenderer.on(BAR.talk, (_e, a: unknown) => {
       if (a === 'start' || a === 'release' || a === 'cancel') cb(a);
+      else if (typeof a === 'object' && a !== null && typeof (a as { refused?: unknown }).refused === 'string') cb({ refused: (a as { refused: string }).refused.slice(0, 500) });
     });
   },
 });
