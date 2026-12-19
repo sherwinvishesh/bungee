@@ -350,8 +350,8 @@ export async function install(
     await fetchChecked(l, file, archive, hooks.progress, hooks.fetch);
     const before = p.os === 'darwin' ? sealOf(appIn(dir, p.os)) : null;
     const app = await installFrom(archive, file, p, staging, hooks.run);
-    // A different build took the place of one that was there.
-    return { app, release, file, newBuild: before !== null && sealOf(app) !== before };
+    // With no app there before, one may have been deleted by hand, leaving its switches behind.
+    return { app, release, file, newBuild: before === null || sealOf(app) !== before };
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }

@@ -486,7 +486,7 @@ async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall
     const privacy = result.newBuild && ownsPrivacy(here) ? await forget(result.app) : null;
     const lists =
       privacy === true
-        ? ' It is a new build, so the old switches in Privacy & Security were cleared: turn Bungee on again when it asks.'
+        ? ' It is a new build, so any old Bungee switches in Privacy & Security were cleared: turn Bungee on when it asks.'
         : privacy === false
           ? ' It is a new build: if a switch in Privacy & Security shows Bungee on but Bungee says it is off, remove Bungee there with the minus button and turn it on again.'
           : '';

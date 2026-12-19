@@ -274,7 +274,9 @@ describe.skipIf(process.platform !== 'darwin')('installing from a release server
     expect(await main(['install', '--release', from('up-a1', a), '--yes'], first)).toBe(EXIT.ok);
     const same = io(env, undefined, at);
     expect(await main(['install', '--release', from('up-a2', a), '--yes'], same)).toBe(EXIT.ok);
-    expect([...first.cleared, ...same.cleared]).toEqual([]);
+    // Nothing was there, but a copy deleted by hand leaves its switches behind.
+    expect(first.cleared).toEqual([{ app, there: true }]);
+    expect(same.cleared).toEqual([]);
     const next = io(env, undefined, at);
     expect(await main(['install', '--release', from('up-b', b), '--yes'], next)).toBe(EXIT.ok);
     expect(next.cleared).toEqual([{ app, there: true }]);
