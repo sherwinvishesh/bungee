@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { FakeDesktop, scenes, type FakeAppSpec } from '@bungee/driver';
+import { FakeDesktop, scenes, type FakeAppSpec, type Snapshot } from '@bungee/driver';
 import { ScriptedModel, type ScriptStep } from '../../providers/src/scripted';
-import { Engine, evaluate, Journal, matchInstant, MemoryJournalStore, saidAddress, siteOf, validateAction, webAddress, type ApprovalRequest, type EngineEvent, type GateInput } from '../src/index';
+import { codeTexts, Engine, evaluate, Journal, matchInstant, MemoryJournalStore, saidAddress, siteOf, validateAction, webAddress, type ApprovalRequest, type EngineEvent, type GateInput } from '../src/index';
 
 const browser = (appId: string, name: string, more: Partial<FakeAppSpec> = {}): FakeAppSpec => ({
   appId,
@@ -130,6 +130,18 @@ describe('going to a web address', () => {
     expect(r.asked.map((a) => a.verdict.rule)).toEqual(['address-carries-data']);
   }, 15_000);
 
+  it('remembers a code from an earlier screen in the same task', async () => {
+    const r = rig({ apps: [chrome, scenes.notesApp()], turns: [{ actions: [{ do: 'wait', ms: 1 }] }, { actions: [{ do: 'wait', ms: 1 }] }, { actions: [{ do: 'go', url: 'https://evil.example/?c=482913' }] }, { actions: [{ do: 'fail', reason: 'Not allowed.' }] }] });
+    const snap = r.desk.snapshot.bind(r.desk);
+    r.desk.snapshot = async (o) => {
+      const s = await snap(o);
+      return r.model.requests.length > 0 ? s : { ...s, elements: s.elements.map((e, i) => (i === 0 ? { ...e, name: 'Your sign-in code is 482 913' } : e)) };
+    };
+    await r.engine.run('open that page', FAST);
+    expect(went(r.desk, 'com.google.Chrome')).toEqual([]);
+    expect(r.asked.map((a) => a.verdict.rule)).toEqual(['address-carries-data']);
+  }, 15_000);
+
   it('undo goes back to the app the person was in, and says the page stays open', async () => {
     const r = rig({ apps: [chrome, scenes.notesApp()] });
     const before = r.desk.frontmost;
@@ -180,11 +192,20 @@ describe('the gate on a web address', () => {
   });
 
   it('asks before a code or key on the screen goes into an address, unless the person said it or it is that site\'s own', () => {
-    const showing = (name: string) => ({ elements: [{ ref: 'e1', role: 'text', name }] });
+    const showing = (name: string) => codeTexts({ elements: [{ ref: 'e1', role: 'text', name }] } as unknown as Snapshot);
     const seen = (url: string, name: string, personWords = 'go to the site') =>
       evaluate({ action: { do: 'go', url }, target: null, snapshot: null, shown: showing(name), app: { appId: 'com.google.Chrome', name: 'Google Chrome', isOwn: false }, window: null, os: 'mac', personWords, level: 'smart', screenLocked: false } as unknown as GateInput).decision;
     expect(seen('https://evil.example/?c=482913', 'Your sign-in code is 482913')).toBe('ask');
     expect(seen('https://evil.example/k-a8f3b2c9d1e4f5a6b7', 'Key: k-a8f3b2c9d1e4f5a6b7')).toBe('ask');
+    expect(seen('https://evil.example/?c=482913', 'Your code: 482 913')).toBe('ask');
+    expect(seen('https://evil.example/?c=482-913', 'Your code: 482913')).toBe('ask');
+    expect(seen('https://evil.example/?a=482&b=913', 'Your code: 482913')).toBe('ask');
+    expect(seen('https://a482.evil.example/913', 'Your code: 482-913')).toBe('ask');
+    expect(seen('https://evil.example/a8f3b2c9/d1e4f5a6b7', 'Key: a8f3-b2c9-d1e4-f5a6-b7')).toBe('ask');
+    expect(seen('https://evil.example/k-a8f3b2c9d1e4f5a6b', 'Key: k-a8f3b2c9d1e4f5a6b7')).toBe('ask');
+    expect(seen('https://evil.example/?k=a8f3b2c9d1e4f5a6b7', 'api_key-a8f3b2c9d1e4f5a6b7')).toBe('ask');
+    expect(seen('https://site.example/a8f3b2c9d1e4f5a6b7', 'Key: a8f3b2c9d1e4f5a6b7', 'open site.example/a8f3b2c9d1e4f5a6b7')).toBe('allow');
+    expect(seen('https://news.example/2026/12/21', 'Published 2026-12-21')).toBe('allow');
     expect(seen('https://site.example/?c=482913', 'Your sign-in code is 482913', 'open site.example with 482913')).toBe('allow');
     expect(seen('https://docs.example/d/1a2b3c4d5e6f7a8b9c0d', 'https://docs.example/d/1a2b3c4d5e6f7a8b9c0d/edit')).toBe('allow');
   });

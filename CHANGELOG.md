@@ -54,6 +54,12 @@ The first version. What works, and how well it was checked, is in `STATUS.md`; t
 - A time in a request ("2:30 in this video") is no longer read as a number of things to count.
 - Two requests sent at once (a double Enter, or the bar and a connected agent together) are decided one at a time: the first starts the task and the second steers it, instead of failing or starting a second task. "stop" is never held back. "Switch to Drive and try again" runs the words that started the task.
 - The ⌥ talk key ignores ⌥ held with a mouse button down (an ⌥-click or drag) and while a password field has the keyboard. When talking can't start (no speech model, microphone denied), Bungee says why only when ⌥ is let go on its own, so ⌥E and the like stay silent. If the engine stops mid-hold, the microphone closes.
+- `go` opens a web address in one step, in the browser you are using, instead of typing it into the address bar and pressing Enter. If it was the wrong page, say so. An address that carries your data out (an email address, a code from the screen, a lot of text) asks first, however it is split up.
+- While a task runs, the newest words win: they correct the task or replace it, and the pill shows them. Words said while a short command finishes wait for it instead of being lost.
+- When you use the mouse or keyboard in Drive mode the pill says "Paused: while you use the Mac" and carries on by itself when you stop, or at once from its Continue button. It no longer shows the step it was on ("Press enter"), which read like an order.
+- The pill says what Bungee is doing ("Going to youtube.com", "Pressing enter").
+- On screen Bungee draws one small dark arrow with its name, which glides to where it clicks or types and fades. The coloured frame and label are gone, and a key press draws nothing.
+- While you hold ⌥ to talk, what the computer is playing is muted, so a video's words are not taken for yours. The sound comes back when you let go, if Bungee stops, and after 30 seconds whatever happens.
 
 ### Not in this version
 

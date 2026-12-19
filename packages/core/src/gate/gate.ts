@@ -73,7 +73,7 @@ export interface GateInput {
   /** The observation the action was planned from. */
   snapshot: Snapshot | null;
   /** What was on the screen before a step that leaves it, such as opening a web address: only for noticing screen text on its way out. */
-  shown?: Snapshot | null;
+  shown?: readonly string[];
   /** The app that will receive the action. For open and switch, the app being opened. */
   app: GateApp | AppInfo | null;
   window: WindowInfo | null;
@@ -356,12 +356,32 @@ function namedSite(name: string, personWords: string): boolean {
 
 /** A sign-in code (6 to 8 digits) or a key or token (long, letters and digits together). */
 const isCode = (t: string): boolean => /^\d{6,8}$/.test(t) || (t.length >= 16 && /\d/.test(t) && /\p{L}/u.test(t));
+const squash = (t: string): string => basic(t).replace(/[^\p{L}\p{N}]/gu, '');
+
+/** A long key is still a secret with its ends cut off or a label stuck to it, so any run of this many characters counts. */
+const KEY_PIECE = 16;
+const pieces = (k: string): string[] => (k.length <= KEY_PIECE ? [k] : Array.from({ length: k.length - KEY_PIECE + 1 }, (_, i) => k.slice(i, i + KEY_PIECE)));
+
+/** The codes and keys in a text, without the spaces or dashes they are shown with ("482 913"). A date is not one. */
+function codesIn(text: string): string[] {
+  const found = [
+    ...(text.match(/(?<!\d)\d{6,8}(?!\d)/g) ?? []),
+    ...(text.match(/(?<!\d)\d(?:[\s-]?\d){5,7}(?!\d)/g) ?? []).filter((d) => !/^(?:19|20)\d\d-\d\d-\d\d$/.test(d)),
+    ...(text.match(/[\p{L}\p{N}_-]{16,}/gu) ?? []),
+  ];
+  return found.map(squash).filter(isCode);
+}
+
+/** The texts on a screen that hold a code or key. The engine keeps them for the whole task: a code read on one screen can leave from another. */
+export function codeTexts(s: Snapshot): string[] {
+  return s.elements.flatMap((e) => [e.name, e.value, e.description]).filter((t): t is string => Boolean(t) && codesIn(t!).length > 0);
+}
 
 /**
  * What an address would tell the site that the person did not say: an email address, a code
  * or key that is on the screen, or a lot of text, however it is split up.
  */
-function carriedNotGiven(url: string, personWords: string, shown: Snapshot | null): string | null {
+function carriedNotGiven(url: string, personWords: string, shown: readonly string[]): string | null {
   // An address the person gave is theirs, whatever is in it.
   if (personWords.includes(url) || !URL.canParse(url)) return null;
   const given = personWords.toLowerCase();
@@ -375,11 +395,16 @@ function carriedNotGiven(url: string, personWords: string, shown: Snapshot | nul
   const said = plain(personWords);
   const parts = [...host.front, ...u.pathname.split('/').map(decoded), ...[...u.searchParams].flat(), decoded(u.hash.slice(1))].filter((v) => v && !(v.length > 3 && said.includes(plain(v))));
 
-  const texts = (shown?.elements ?? []).map((e) => `${e.name ?? ''} ${e.value ?? ''} ${e.description ?? ''}`);
+  // In one piece, the values without their names, and the digits alone: a code split over several parts is still that code.
+  const whole = squash(parts.join(''));
+  const sent = [whole, squash([...u.searchParams.values()].join('')), whole.replace(/\D/g, '')];
+  const own = squash(personWords);
   const site = siteOf(url);
-  for (const code of parts.flatMap((v) => v.split(/[^\p{L}\p{N}_-]+/u)).filter(isCode)) {
+  for (const text of shown) {
     // Shown as part of an address on the same site, it is that page's own id.
-    if (texts.some((t) => t.includes(code) && !t.includes(site))) return code;
+    if (text.includes(site)) continue;
+    const code = codesIn(text).find((k) => pieces(k).some((p) => !own.includes(p) && sent.some((t) => t.includes(p))));
+    if (code) return code;
   }
   const most = namedSite(host.name, personWords) ? CARRIES_MOST : CARRIES_MOST_UNNAMED;
   return parts.reduce((n, v) => n + v.length, 0) > most ? parts.join(' ') : null;
@@ -672,7 +697,7 @@ export const RULES: Rule[] = [
     says: 'Opening a web address that carries an email address, a code from the screen or a lot of text the person did not give.',
     check: (c) => {
       if (c.action.do !== 'go') return null;
-      const carried = carriedNotGiven(c.action.url, c.input.personWords, c.input.shown ?? null);
+      const carried = carriedNotGiven(c.action.url, c.input.personWords, c.input.shown ?? []);
       return carried ? { category: 'personal-data', why: `That address would send "${carried.length > 60 ? `${carried.slice(0, 60)}…` : carried}" to ${siteOf(c.action.url)}, and it did not come from you.` } : null;
     },
   },

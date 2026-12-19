@@ -11,7 +11,7 @@ import { REPLY_SCHEMA } from '../actions/schema';
 import { siteOf } from '../actions/web';
 import { readGoal, readThought } from '../actions/stream-parser';
 import { matchAppName, appNameCloseness } from './app-names';
-import { evaluate, type ApprovalLevel, type Verdict } from '../gate/gate';
+import { codeTexts, evaluate, type ApprovalLevel, type Verdict } from '../gate/gate';
 import { appMatches, DEFAULT_EXCLUDED_APPS, type AppEntry } from '../gate/apps';
 import { WELL_KNOWN_FOLDERS, type InstantStep, type OsFamily } from '../instant/commands';
 import { basic } from '../gate/normalise';
@@ -293,6 +293,8 @@ interface Running {
   frames: number;
   /** Planted orders already reported to the person in this task. */
   planted: Set<string>;
+  /** Texts with a code or key seen on any screen in this task, for the gate: none may leave in a web address unasked. */
+  codes: Set<string>;
   /** Switches and checkboxes Bungee flipped in this task, and where it left them. */
   toggled: Map<string, { name: string; on: boolean }>;
   /** The last look at the window, as a fingerprint without focus and one of where things are, while nothing is known to have changed it since. */
@@ -615,6 +617,7 @@ export class Engine {
       canCapture: null,
       frames: 0,
       planted: new Set(),
+      codes: new Set(),
       toggled: new Map(),
       look: null,
       paused: false,
@@ -911,7 +914,7 @@ export class Engine {
       action: a,
       target: el,
       snapshot: a.do === 'go' ? null : snap,
-      ...(a.do === 'go' ? { shown: snap } : {}),
+      ...(a.do === 'go' ? { shown: [...r.codes, ...codeTexts(snap)] } : {}),
       app: app ? { appId: app.appId, name: app.name, isOwn: app.isOwn } : null,
       window: a.do === 'go' ? null : snap.window,
       os: this.d.os,
@@ -1435,6 +1438,7 @@ export class Engine {
     });
     this.checkStopped(r);
     r.look = look(snap);
+    for (const t of codeTexts(snap)) r.codes.add(t);
     return snap;
   }
 

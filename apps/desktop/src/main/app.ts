@@ -772,7 +772,7 @@ async function submit(text: string, from: From, o: { preview?: boolean; app?: st
   try {
     const out = await engine.call<SubmitOutcome>('submit', { text, options }, TASK_CALL_MS);
     if (out.kind === 'refused') setView({ message: out.message, tone: 'warn' });
-    else if (out.kind === 'steered') setView({ step: 'Got it. Changing course.' });
+    else if (out.kind === 'steered') setView({ step: `“${text}”` }); // the new words, so the person sees they were taken right
     else if (out.kind === 'carried-on') setView({ step: 'Carrying on.' });
     return out;
   } finally {

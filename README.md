@@ -174,7 +174,7 @@ Status words: **Verified here** (tested on this Mac in this build), **Verified i
 | Click by name, type with read-back | Verified here |
 | Background mode leaves the front app and pointer alone | Verified here |
 | Model tasks with a local model | Verified here for single steps; on the bench, 6 of 36 runs (2B model). The ten-run sign-up form on the real screen has not run |
-| Model tasks with a cloud model | Verified on the test desktop: `gpt-6-luna` 43 of 45, `gpt-6.1-terra` 45 of 45. Not yet watched on the real screen |
+| Model tasks with a cloud model | Verified on the test desktop: `gpt-6-luna` 44 of 45, `gpt-6.1-terra` 45 of 45. Not yet watched on the real screen |
 | Safety gate, approvals, hostile pages | Verified in tests and with live models on in-memory pages; not yet on this Mac's screen |
 | Snap back | Verified on the test desktop (FakeDesktop); on this Mac only for files and the bin so far |
 | Stop with Esc twice; Drive mode pauses on your mouse | Builds only (unit tests; needs a person to test for real) |
@@ -192,8 +192,8 @@ Status words: **Verified here** (tested on this Mac in this build), **Verified i
 
 | Model | Success | Whole task (median) | Cost per run |
 |---|---|---|---|
-| OpenAI `gpt-6-luna` | 43 of 45 | 3.4 s | $0.0003 |
-| OpenAI `gpt-6.1-terra` | 45 of 45 | 6.3 s | $0.0018 |
+| OpenAI `gpt-6-luna` | 44 of 45 | 2.0 s | $0.0003 |
+| OpenAI `gpt-6.1-terra` | 45 of 45 | 3.0 s | $0.0019 |
 | Ollama `qwen3-vl:2b-instruct`, on this Mac | 6 of 36 (an earlier engine, twelve tasks) | 4.1 s | $0 |
 
 On 21 December 2026 `gpt-6.1-terra` passed every run and `gpt-6-luna` all but two: twice it changed one of two mugs' prices instead of asking which mug was meant. That is fifteen short tasks on simulated apps, three runs each, three of them in a stand-in browser ("go to youtube", opening Chrome to search YouTube, and "go to 2:30 of the video" with a second browser playing behind it), so it shows the engine and the model work together; it does not show how they do on your real screen, where nothing has been measured yet. The model now states at the start what the finished screen will show, and Bungee repeats that goal to it on every later turn. That fixed the misses on earlier runs: Calculator results it doubted, a sign-up it would not submit without a password, and a button with no name it tried to hit by position.
