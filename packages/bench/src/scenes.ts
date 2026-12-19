@@ -337,6 +337,19 @@ export function browserApp(): { spec: FakeAppSpec; state: BrowserState } {
     desk.focusNode(app.appId, 'address');
   };
 
+  /** Cmd+W closes the tab in front, and the window only when it was the last one. */
+  const closeTab = (desk: FakeDesktop, app: FakeApp): void => {
+    state.tabs -= 1;
+    if (!earlier) {
+      app.windows = [];
+      return;
+    }
+    const to = earlier;
+    earlier = null;
+    desk.node(app.appId, 'tab-earlier').hidden = true;
+    show(desk, app, to.page, to.url, to.title);
+  };
+
   const textBox = (id: string, role: 'textfield' | 'searchfield', name: string): FakeNodeSpec => ({ id, role, name, value: '', onChange: 'typed', onPress: 'select-all' });
 
   const spec: FakeAppSpec = {
@@ -411,6 +424,7 @@ export function browserApp(): { spec: FakeAppSpec; state: BrowserState } {
         a.selection = { start: 0, end: (a.value ?? '').length };
       },
       'key:cmd+t': ({ desk, app }) => newTab(desk, app),
+      'key:cmd+w': ({ desk, app }) => closeTab(desk, app),
       'new-tab': ({ desk, app }) => newTab(desk, app),
       'other-tab': ({ desk, app }) => swapTabs(desk, app),
       'open-youtube': ({ desk, app }) => youtubeHome(desk, app),
@@ -530,4 +544,34 @@ export function profilesApp(): FakeAppSpec {
 /** Bungee's own bar, in front of whatever the person was using, as it is when they type a task. */
 export function bungeeBar(): FakeAppSpec {
   return { appId: 'app.bungee.desktop', name: 'Bungee', isOwn: true, windows: [{ id: 'bar', title: 'Bungee', bounds: { x: 400, y: 860, width: 600, height: 60 }, root: [] }] };
+}
+
+export const LESSONS = 'com.example.lessons';
+
+/** A course page whose buttons show nothing when pressed, as many real pages do. */
+export function lessonsApp(): FakeAppSpec {
+  const names = ['lm1', 'lm2', 'lm3', 'quiz'];
+  return {
+    appId: LESSONS,
+    name: 'Coursebook',
+    windows: [
+      {
+        id: 'lessons-main',
+        title: 'Week 4 - Coursebook',
+        bounds: { x: 60, y: 40, width: 1000, height: 700 },
+        root: [
+          {
+            role: 'webarea',
+            name: 'Week 4',
+            children: [
+              { role: 'heading', name: 'Week 4' },
+              { role: 'link', name: 'Course home' },
+              ...names.map((name) => ({ id: name, role: 'button' as const, name })),
+              { role: 'link', name: 'Next week' },
+            ],
+          },
+        ],
+      },
+    ],
+  };
 }

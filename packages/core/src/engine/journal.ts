@@ -158,7 +158,18 @@ export interface TaskEndRecord {
   summary: string;
 }
 
-export type JournalRecord = TaskStartRecord | IntentRecord | OutcomeRecord | WordsRecord | TaskEndRecord | ReversalRecord;
+/** Where the time went, so that a slow or stuck task can be explained later. No screen content. */
+export interface TimingRecord {
+  v: number;
+  type: 'timing';
+  task: string;
+  at: number;
+  /** `look` and `think` belong to a model turn; the pauses are the person's hands on the mouse or keyboard. */
+  what: 'look' | 'think' | 'pause-move' | 'pause-press';
+  ms: number;
+}
+
+export type JournalRecord = TaskStartRecord | IntentRecord | OutcomeRecord | WordsRecord | TimingRecord | TaskEndRecord | ReversalRecord;
 
 /** Results after which a step is not reversed again. */
 export const SETTLED: ReadonlySet<ReversalResult> = new Set(['reversed', 'already', 'nothing', 'cannot']);
@@ -323,6 +334,10 @@ export class Journal {
   /** Kept so that a step after new words can be understood later. */
   words(task: string, text: string, from: 'person' | 'agent'): void {
     this.store.append({ v: JOURNAL_VERSION, type: 'words', task, at: this.now(), text, from });
+  }
+
+  timing(task: string, what: TimingRecord['what'], ms: number): void {
+    this.store.append({ v: JOURNAL_VERSION, type: 'timing', task, at: this.now(), what, ms: Math.round(ms) });
   }
 
   endTask(task: string, status: string, summary: string): void {

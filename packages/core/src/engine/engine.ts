@@ -11,7 +11,7 @@ import { REPLY_SCHEMA } from '../actions/schema';
 import { siteOf } from '../actions/web';
 import { readGoal, readThought } from '../actions/stream-parser';
 import { matchAppName, appNameCloseness } from './app-names';
-import { codeTexts, evaluate, type ApprovalLevel, type Verdict } from '../gate/gate';
+import { codeTexts, evaluate, type ApprovalLevel, type Verdict, parseCombo } from '../gate/gate';
 import { appMatches, DEFAULT_EXCLUDED_APPS, type AppEntry } from '../gate/apps';
 import { WELL_KNOWN_FOLDERS, type InstantStep, type OsFamily } from '../instant/commands';
 import { basic } from '../gate/normalise';
@@ -192,7 +192,7 @@ export const DEFAULT_TASK: TaskOptions = {
   maxOutputTokens: 1400,
   approvalTimeoutMs: 60_000,
   source: 'agent',
-  carryOn: { moveMs: 1500, pressMs: 6000 },
+  carryOn: { moveMs: 1500, pressMs: 3000 },
 };
 
 /** How long the rest of a reply may take, once Bungee has its actions, before it is cut off. */
@@ -332,7 +332,22 @@ interface Running {
   /** Carries on by itself once the person's hands are off. */
   carryOn: ReturnType<typeof setTimeout> | undefined;
   resume: (() => void) | null;
+  pausedAt: number;
   stopReason: StopReason | null;
+}
+
+/** A turn held longer than this while the person moved the mouse is thrown away, and Bungee looks again. */
+const HELD_MS = 3000;
+
+/** The keys that close one tab or document. */
+const CLOSES_ONE = new Set(['cmd+w', 'ctrl+w']);
+
+/** Whether the request says little more than this element's name: "click LM2" for a button called "lm2". */
+export function onlyNames(request: string, name: string): boolean {
+  const words = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const asked = words(request);
+  const named = words(name);
+  return named.length > 0 && named.every((w) => asked.includes(w)) && asked.length <= named.length + 3;
 }
 
 /** Words that ask for one more of something, however many are there already. */
@@ -404,12 +419,29 @@ export class Engine {
     await this.d.driver.releaseAll().catch(() => undefined);
   }
 
-  /** The person took over the pointer or keyboard in Drive mode. */
-  async pause(): Promise<void> {
+  /**
+   * The person took over the pointer or keyboard in Drive mode. Nothing is done until they stop.
+   * A mouse that only moved changes nothing on the screen, so while Bungee is still looking or
+   * thinking that work carries on, and only the acting waits (`handsOff`).
+   */
+  async pause(by: 'move' | 'press' = 'press'): Promise<void> {
     const r = this.run_;
-    if (!r || r.paused) return;
+    if (!r) return;
+    if (r.paused) {
+      // A click or a key during a held turn may change the screen, so that turn is out of date after all.
+      if (by === 'press' && !r.pressedKeys && r.hears) {
+        this.generation += 1;
+        r.turnAc?.abort();
+      }
+      return;
+    }
     r.paused = true;
     r.pressedKeys = false;
+    r.pausedAt = this.now();
+    if (by === 'move' && r.hears && (this.state === 'looking' || this.state === 'thinking')) {
+      this.setState(r.task, 'paused');
+      return;
+    }
     this.generation += 1;
     r.turnAc?.abort();
     await this.d.driver.releaseAll().catch(() => undefined);
@@ -424,6 +456,8 @@ export class Engine {
     if (!r?.paused) return;
     clearTimeout(r.carryOn);
     r.paused = false;
+    this.d.journal.timing(r.task, r.pressedKeys ? 'pause-press' : 'pause-move', this.now() - r.pausedAt);
+    if (this.state === 'paused' && r.turnAc) this.setState(r.task, 'thinking');
     r.resume?.();
   }
 
@@ -479,7 +513,7 @@ export class Engine {
     // In Drive mode Bungee shares the real pointer and keyboard, so the person's input
     // pauses it at once. Answering Bungee's own question is not taking over.
     if (!r || r.o.mode !== 'drive' || this.state === 'asking') return;
-    if (!r.paused) void this.pause();
+    void this.pause(e.kind === 'key' || e.kind === 'mouse-button' ? 'press' : 'move');
     // It carries on once the person has stopped. A click or a key means they are doing
     // something of their own, so that wait is longer, and a nudge of the mouse can't shorten it.
     if (e.kind === 'key' || e.kind === 'mouse-button') r.pressedKeys = true;
@@ -667,6 +701,7 @@ export class Engine {
       pressedKeys: false,
       carryOn: undefined,
       resume: null,
+      pausedAt: 0,
       stopReason: null,
     };
     this.run_ = r;
@@ -720,6 +755,8 @@ export class Engine {
     let askedEvidence = false;
     // What the last step was, while nothing on the screen shows that it worked.
     let noEffect: string | null = null;
+    // That step was a click on the very thing the person named.
+    let askedClick = false;
     const repeats = new Map<string, number>();
     const seenLook = new Map<string, string>();
     r.hears = true;
@@ -735,7 +772,11 @@ export class Engine {
 
       // 1. Look.
       this.setState(r.task, 'looking');
+      const lookFrom = this.now();
       const snap = await this.observe(r);
+      this.d.journal.timing(r.task, 'look', this.now() - lookFrom);
+      // The person clicked or typed during the look, so it may be out of date already.
+      if (r.paused && r.pressedKeys) continue;
       if (!history.length) history.push({ role: 'user', text: [`Task: ${r.request}`, r.o.spoken ? await this.spokenNote(r, snap) : '', pastBlock(r.past), r.before ? beforeBlock(r.before) : '', await this.taskContext(r.o, snap)].filter(Boolean).join('\n\n') });
       if (r.steering.length) {
         const words = r.steering.splice(0);
@@ -778,7 +819,10 @@ export class Engine {
       let textSeen = '';
       let thought: string | null = null;
 
+      const askedAt = this.now();
       const stream = await this.openStream(r, req, signal);
+      // To the first piece of the reply: the rest is read while Bungee acts.
+      this.d.journal.timing(r.task, 'think', this.now() - askedAt);
       const it = stream[Symbol.asyncIterator]();
       try {
         for (;;) {
@@ -830,7 +874,7 @@ export class Engine {
             const sumMissing = sum && !screenShows(visible, sum.value) ? `The task asks for ${sum.text}, which is ${sum.value}, but nothing on the screen shows ${sum.value}. Look at what the screen shows. If it is wrong, start again and check each reference's name before pressing it.` : null;
             const noEvidence = !askedEvidence && r.steps > r.fileSteps + r.sureSteps && !(a.evidence ?? []).length ? 'You said done without naming, in evidence, the references on the current screen that show the task is finished. Look at the screen below and name them, or carry on if it is not finished.' : null;
             const oneMore = !r.steps && ASKS_FOR_ONE_MORE.test(r.asked) ? 'You said done without doing anything, but the task asks for a new or further one. One that was already there does not count: do it now. Say done again only if the task really asks for nothing to be done.' : null;
-            const slip = (a.summary ? (arithmeticSlip(a.summary) ?? resultNotShown(a.summary, visible)) : null) ?? sumMissing ?? (noEffect && `Your last step (${noEffect}) changed nothing Bungee could see, so it probably did not work. If the screen below really shows the result, say done again. If not, do it another way.`) ?? oneMore ?? noEvidence;
+            const slip = (a.summary ? (arithmeticSlip(a.summary) ?? resultNotShown(a.summary, visible)) : null) ?? sumMissing ?? (noEffect && `Your last step (${noEffect}) changed nothing Bungee could see, so it ${askedClick ? 'may' : 'probably did'} not ${askedClick ? 'have worked' : 'work'}. ${askedClick ? 'It was the click the person asked for, so do not click anything else in its place. Say done again, and say in your summary that nothing visible changed.' : 'If the screen below really shows the result, say done again. If not, do it another way.'}`) ?? oneMore ?? noEvidence;
             noEffect = null;
             if (slip && rejectedDone < 2) {
               rejectedDone += 1;
@@ -886,6 +930,7 @@ export class Engine {
           if (outcome.note) notes.push(outcome.note);
           if (outcome.kind === 'acted') {
             noEffect = outcome.unconfirmed && !mediaKey(a) ? describeAction(a) : null;
+            askedClick = outcome.asked === true;
             changedSinceLook = true;
             rejectedDone = 0;
             keysGo = focusAfter(a, snap, keysGo);
@@ -930,11 +975,12 @@ export class Engine {
     gen: number,
     keysGo: SnapshotElement | null = null,
   ): Promise<
-    | { kind: 'acted'; note?: string; endBatch: boolean; unconfirmed?: boolean }
+    | { kind: 'acted'; note?: string; endBatch: boolean; unconfirmed?: boolean; asked?: boolean }
     | { kind: 'not-acted'; note: string; final?: boolean }
     | { kind: 'stale' }
     | { kind: 'stop'; result: TaskResult }
   > {
+    if (!(await this.handsOff(r, gen))) return { kind: 'stale' };
     // A point the model read off the screenshot is in its pixels; the rest of Bungee works in desktop points.
     if (a.do === 'click' && 'x' in a && r.frame) {
       const p = modelToDesktop({ x: a.x, y: a.y }, r.frame, r.points);
@@ -1047,7 +1093,8 @@ export class Engine {
       }
     }
 
-    // Record before acting.
+    // Record before acting. From here on any touch of the mouse stops the step.
+    if (!(await this.handsOff(r, gen))) return { kind: 'stale' };
     this.setState(r.task, 'acting');
     const before = res.target && el && !el.secure ? await this.d.driver.readState(res.target).catch(() => null) : null;
     const frontmost = await this.frontmostApp();
@@ -1111,6 +1158,11 @@ export class Engine {
     // A click or a key can close the window it was meant for. The model must know at once, before it does that to the next one.
     const closed = (a.do === 'click' || a.do === 'key') && snap.window && !snap.window.popup ? await this.closedWindow(snap.window.id) : false;
     if (closed) check.note = `That closed the window "${clipTitle(snap.window!.title)}". If the person did not ask for that, do not do it again: tell them in your summary. The screen below may be a different window.`;
+    // The person named this very thing. Without a word here the model tends to go on clicking when nothing seems to change.
+    const asked = r.hears && a.do === 'click' && !!el?.name && onlyNames(r.asked, el.name);
+    if (asked) check.note = [check.note, `You clicked ${JSON.stringify(el!.name.slice(0, 60))}, which is what the person named. If that click was all they asked for, say done now, even if little changed. Do not click other things to make something happen.`].filter(Boolean).join(' ');
+    const closedTab = r.hears && a.do === 'key' && !closed && check.confirmed && CLOSES_ONE.has(parseCombo(a.keys).canonical);
+    if (closedTab) check.note = [check.note, 'That closed the one tab or document that was in front. What the screen shows now is a different one that was behind it. If the person asked to close one, say done: do not close this one or ask about it.'].filter(Boolean).join(' ');
     // Unless the check looked again, this step may have changed the window since the last look.
     r.look = check.look ?? null;
     const nowOn = check.after?.checked;
@@ -1128,7 +1180,7 @@ export class Engine {
     r.done.push(described);
     if (a.do === 'click' && targetInfo?.name) r.pressed = [...r.pressed.slice(-11), targetInfo.name];
     this.emit({ type: 'step', task: r.task, step, described, label, status: 'done', reversibility: plan.reversibility, target: targetInfo, ...(res.point ? { point: res.point } : {}) });
-    return { kind: 'acted', ...(check.note ? { note: check.note } : {}), ...(check.confirmed ? {} : { unconfirmed: true }), endBatch: closed || approved || verdict.decision === 'ask' };
+    return { kind: 'acted', ...(check.note ? { note: check.note } : {}), ...(check.confirmed ? {} : { unconfirmed: true }), ...(asked ? { asked } : {}), endBatch: closed || asked || closedTab || approved || verdict.decision === 'ask' };
   }
 
   /** Whether a window that was there is gone. False when Bungee can't tell. */
@@ -1759,6 +1811,16 @@ export class Engine {
     if (r.ac.signal.aborted) throw new Stopped(r.stopReason ?? 'person');
   }
 
+  /** Waits until the person's hands are off. False when the turn is out of date by then. */
+  private async handsOff(r: Running, gen: number): Promise<boolean> {
+    if (!r.paused || gen !== this.generation) return gen === this.generation;
+    const from = this.now();
+    await this.waitForResume(r);
+    // After a long wait the page may have moved on by itself.
+    if (this.now() - from > HELD_MS) this.generation += 1;
+    return gen === this.generation;
+  }
+
   private async waitForResume(r: Running): Promise<void> {
     while (r.paused) {
       await new Promise<void>((resolve) => {
@@ -1784,6 +1846,8 @@ export class Engine {
 
   private setState(task: string, state: EngineState): void {
     if (this.state === state) return;
+    // While the person's hands are on, the pill keeps saying so, though Bungee looks and thinks on.
+    if (this.run_?.paused && (state === 'looking' || state === 'thinking')) return;
     this.state = state;
     this.emit({ type: 'state', task, state });
   }

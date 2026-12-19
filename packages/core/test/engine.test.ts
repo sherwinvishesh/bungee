@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import net from 'node:net';
 import { DriverError, FakeDesktop, scenes, type FakeAppSpec } from '@bungee/driver';
 import { ScriptedModel, type ScriptStep } from '../../providers/src/scripted';
-import { DEFAULT_TASK, Engine, type ApprovalAnswer, type ApprovalRequest, type Approver, type EngineEvent, type TaskOptions, arithmeticSlip, countInRequest, limitText, requestedSum, resultNotShown } from '../src/engine/engine';
+import { DEFAULT_TASK, Engine, type ApprovalAnswer, type ApprovalRequest, type Approver, type EngineEvent, onlyNames, type TaskOptions, arithmeticSlip, countInRequest, limitText, requestedSum, resultNotShown } from '../src/engine/engine';
 import { Journal, MemoryJournalStore } from '../src/engine/journal';
 import { sayDoing } from '../src/engine/snapback';
 import type { ModelAction } from '../src/actions/types';
@@ -25,6 +25,7 @@ class TestApprover implements Approver {
 interface Rig {
   desk: FakeDesktop;
   model: ScriptedModel;
+  store: MemoryJournalStore;
   journal: Journal;
   approver: TestApprover;
   engine: Engine;
@@ -35,7 +36,8 @@ interface Rig {
 async function rig(apps: FakeAppSpec[], turns: ScriptStep[], o: { approver?: TestApprover; after?: 'error' | 'repeat-last'; now?: () => number } = {}): Promise<Rig> {
   const desk = new FakeDesktop({ apps });
   const model = new ScriptedModel({ turns, ...(o.after ? { after: o.after } : {}) });
-  const journal = new Journal(new MemoryJournalStore());
+  const store = new MemoryJournalStore();
+  const journal = new Journal(store);
   const approver = o.approver ?? new TestApprover('yes');
   const events: EngineEvent[] = [];
   const engine = new Engine({ driver: desk, model, journal, approver, os: 'mac', onEvent: (e) => events.push(e), ...(o.now ? { now: o.now } : {}) });
@@ -45,7 +47,7 @@ async function rig(apps: FakeAppSpec[], turns: ScriptStep[], o: { approver?: Tes
     if (!e) throw new Error(`no element ${name}`);
     return e.ref;
   };
-  return { desk, model, journal, approver, engine, events, ref };
+  return { desk, model, store, journal, approver, engine, events, ref };
 }
 
 /** Everything the model was told in one turn, as one string. */
@@ -744,7 +746,7 @@ describe('engine: stopping, steering and pausing', () => {
     const r = await rig([scenes.signUpApp()], [{ hang: true }, { actions: [{ do: 'fill', ref: r0.ref('Full name'), text: 'Ada' }] }, { actions: [{ do: 'done', summary: 'ok', evidence: [r0.ref('Full name')] }] }]);
     const p = r.engine.run('fill the name with Ada', { ...FAST, mode: 'drive' });
     await new Promise((res) => setTimeout(res, 20));
-    r.desk.simulateUserInput({ kind: 'mouse-move' });
+    r.desk.simulateUserInput({ kind: 'key', key: 'a' });
     await new Promise((res) => setTimeout(res, 20));
     expect(r.events.some((e) => e.type === 'state' && e.state === 'paused')).toBe(true);
     expect(r.desk.recorded).toHaveLength(0);
@@ -755,12 +757,50 @@ describe('engine: stopping, steering and pausing', () => {
     expect(r.desk.node('app.bungee.playground', 'full-name').value).toBe('Ada');
   });
 
+  it('a mouse that only moves while the model thinks costs no second turn, and nothing is done until it is still', async () => {
+    const r0 = await rig([scenes.signUpApp()], []);
+    const r = await rig([scenes.signUpApp()], [{ actions: [{ do: 'fill', ref: r0.ref('Full name'), text: 'Ada' }] }, { actions: [{ do: 'done', summary: 'ok', evidence: [r0.ref('Full name')] }] }]);
+    let nudged = false;
+    const stream = r.model.stream.bind(r.model);
+    r.model.stream = (req, signal) => {
+      if (!nudged) r.desk.simulateUserInput({ kind: 'mouse-move' });
+      nudged = true;
+      return stream(req, signal);
+    };
+    const p = r.engine.run('fill the name with Ada', { ...FAST, mode: 'drive', carryOn: { moveMs: 80, pressMs: 5000 } });
+    await new Promise((res) => setTimeout(res, 40));
+    expect(r.events.some((e) => e.type === 'state' && e.state === 'paused')).toBe(true);
+    expect(r.desk.recorded).toHaveLength(0);
+    expect((await p).status).toBe('done');
+    expect(r.model.requests).toHaveLength(2);
+    expect(r.desk.node('app.bungee.playground', 'full-name').value).toBe('Ada');
+    expect(r.store.read().some((x) => x.type === 'timing' && x.what === 'pause-move')).toBe(true);
+  });
+
+  it('a key pressed during a held turn throws that turn away', async () => {
+    const r0 = await rig([scenes.signUpApp()], []);
+    const r = await rig([scenes.signUpApp()], [{ hang: true }, { actions: [{ do: 'fill', ref: r0.ref('Full name'), text: 'Ada' }] }, { actions: [{ do: 'done', summary: 'ok', evidence: [r0.ref('Full name')] }] }]);
+    const p = r.engine.run('fill the name with Ada', { ...FAST, mode: 'drive', carryOn: { moveMs: 40, pressMs: 40 } });
+    await new Promise((res) => setTimeout(res, 20));
+    r.desk.simulateUserInput({ kind: 'mouse-move' });
+    r.desk.simulateUserInput({ kind: 'key', key: 'a' });
+    expect((await p).status).toBe('done');
+    expect(r.model.requests).toHaveLength(3);
+  });
+
+  it('knows a request that only names the thing to click', () => {
+    expect(onlyNames('Click LM2.', 'lm2')).toBe(true);
+    expect(onlyNames('press the Play button', 'Play')).toBe(true);
+    expect(onlyNames('fill in the form and then press Submit', 'Submit')).toBe(false);
+    expect(onlyNames('Click LM2.', 'lm3')).toBe(false);
+  });
+
   it('carries on by itself once the mouse is still, and tells the model its last action may not have happened', async () => {
     const r0 = await rig([scenes.signUpApp()], []);
     const r = await rig([scenes.signUpApp()], [{ hang: true }, { actions: [{ do: 'fill', ref: r0.ref('Full name'), text: 'Ada' }] }, { actions: [{ do: 'done', summary: 'ok', evidence: [r0.ref('Full name')] }] }]);
-    const p = r.engine.run('fill the name with Ada', { ...FAST, mode: 'drive', carryOn: { moveMs: 40, pressMs: 5000 } });
+    const p = r.engine.run('fill the name with Ada', { ...FAST, mode: 'drive', carryOn: { moveMs: 40, pressMs: 40 } });
     await new Promise((res) => setTimeout(res, 20));
-    r.desk.simulateUserInput({ kind: 'mouse-move' });
+    r.desk.simulateUserInput({ kind: 'key', key: 'a' });
     const res = await p; // nobody says "continue"
     expect(res.status).toBe('done');
     expect(told(r.model.requests[1])).toContain('your last action may not have happened');

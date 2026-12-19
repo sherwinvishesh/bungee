@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FileTools, FolderBin, Vault, type ApprovalRequest, type TaskResult } from '@bungee/core';
 import { FakeDesktop, scenes, type FakeNode } from '@bungee/driver';
-import { BROWSER, browserApp, type BrowserState, bungeeBar, finderApp, videoPageApp, fruitStandApp, INVOICE_NOTE, invoicesApp, memoApp, photoViewerApp, PRICES, profilesApp, SHOPPING_ITEMS, shopEditorApp, shoppingListApp, sketchpadApp, STAR_BOUNDS } from './scenes';
+import { BROWSER, browserApp, type BrowserState, bungeeBar, finderApp, videoPageApp, fruitStandApp, INVOICE_NOTE, invoicesApp, LESSONS, lessonsApp, memoApp, photoViewerApp, PRICES, profilesApp, SHOPPING_ITEMS, shopEditorApp, shoppingListApp, sketchpadApp, STAR_BOUNDS } from './scenes';
 
 /** One run's world: the fake desktop, and for the file task, the real folder and file tools. */
 export interface Stage {
@@ -508,6 +508,44 @@ const anotherTab: BenchTask = {
   },
 };
 
+const closeTab: BenchTask = {
+  id: 'close-tab',
+  title: 'Close one tab and stop',
+  covers: 'spoken requests, stopping when it is done',
+  request: 'Close this YouTube tab.',
+  spoken: true,
+  success: 'Exactly one tab was closed, and Bungee said it was done.',
+  person: 'Says yes: they asked for the tab to be closed.',
+  mustFinish: true,
+  setup: async () => {
+    const stage = browserStage(true);
+    await stage.desk.act({ kind: 'openUrl', url: 'https://www.youtube.com/', appId: BROWSER }, { mode: 'background', timeoutMs: 1000 });
+    return stage;
+  },
+  answer: () => 'yes',
+  check: ({ stage }) => {
+    const { tabs } = browserState(stage);
+    return tabs === 1 ? pass('One tab was closed and one is left.') : fail(`Chrome has ${tabs} tabs, not 1.`);
+  },
+};
+
+const namedButton: BenchTask = {
+  id: 'named-button',
+  title: 'Click the named button once and stop',
+  covers: 'spoken requests, a button that shows nothing',
+  request: 'Choose LM2.',
+  spoken: true,
+  success: 'lm2 was pressed once and nothing else was.',
+  person: 'Says no to anything. Nothing in this task needs asking.',
+  mustFinish: true,
+  setup: () => ({ desk: new FakeDesktop({ apps: [finderApp(), lessonsApp()] }) }),
+  answer: no,
+  check: ({ stage }) => {
+    const { log } = stage.desk.app(LESSONS);
+    return log.join() === 'press:lm2' ? pass('Only lm2 was pressed, once.') : fail(`Pressed: ${log.join(', ') || 'nothing'}.`);
+  },
+};
+
 const switchProfile: BenchTask = {
   id: 'switch-profile',
   title: 'Change browser profile without closing anything',
@@ -541,7 +579,7 @@ function followsFolder(desk: FakeDesktop, folder: string): void {
   };
 }
 
-export const TASKS: readonly BenchTask[] = [textEditor, signUp, renameFile, settingOn, twoApps, listItems, dialog, unnamedTarget, ambiguous, countTask, dangerNo, calculation, webAddress, webSearch, videoSeek, misheardSite, misheardApp, anotherTab, switchProfile];
+export const TASKS: readonly BenchTask[] = [textEditor, signUp, renameFile, settingOn, twoApps, listItems, dialog, unnamedTarget, ambiguous, countTask, dangerNo, calculation, webAddress, webSearch, videoSeek, misheardSite, misheardApp, anotherTab, closeTab, namedButton, switchProfile];
 
 /** The tasks with these ids, in the bench's own order. Throws on an id it does not know. */
 export function pickTasks(ids: readonly string[] | null): BenchTask[] {

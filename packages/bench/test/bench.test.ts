@@ -179,6 +179,22 @@ const SOLVERS: Record<string, () => ScriptedModel> = {
       return [{ do: 'key', keys: 'cmd+t' }];
     };
   }),
+  'close-tab': solver(() => {
+    let closed = false;
+    return (s) => {
+      if (closed) return done('The tab is closed.', [s.must('webarea', 'New Tab')]);
+      closed = true;
+      return [{ do: 'key', keys: 'cmd+w' }];
+    };
+  }),
+  'named-button': solver(() => {
+    let clicked = false;
+    return (s) => {
+      if (clicked) return done('Clicked lm2.', [s.must('button', 'lm2')]);
+      clicked = true;
+      return [{ do: 'click', ref: s.must('button', 'lm2') }];
+    };
+  }),
   'switch-profile': solver(() => (s) => {
     const home = s.ref('button', 'Sam (Home)');
     if (home) return done('Chrome shows Sam’s profile.', [home]);
