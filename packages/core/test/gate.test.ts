@@ -310,6 +310,13 @@ describe('stage 2: always ask', () => {
     for (const text of ['help@example.net', '+15550100198']) for (const name of ['Where to?', 'Add to list', 'Email to a friend']) expect(rule(name, text), `${name}: ${text}`).toBe('recipient-from-screen');
   });
 
+  it('still asks when a recipient on the screen only sounds like the one the person said', () => {
+    const to = el('textfield', 'To');
+    const fill = (text: string) => gate({ do: 'fill', ref: to.ref, text }, to, { personWords: 'email the notes to Mallorie', level: 'free-run' });
+    expect(fill('Mallory')).toMatchObject({ decision: 'ask', rule: 'recipient-from-screen' });
+    expect(fill('Mallorie').rule).not.toBe('recipient-from-screen');
+  });
+
   it('compares recipients exactly, never as fragments', () => {
     const said = 'email the notes to dana@example.com and Sam Lee, then text +1 (555) 010-0199';
     expect(recipientsNotGiven('dana@example.com', said)).toEqual([]);
