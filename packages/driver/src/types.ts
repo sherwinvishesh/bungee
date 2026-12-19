@@ -85,6 +85,8 @@ export interface WindowInfo {
   minimized: boolean;
   /** Full screen, where the OS reports it. */
   fullScreen?: boolean;
+  /** A bubble or drop-down that goes away by itself, not a window the person opened. */
+  popup?: boolean;
   /** Private or incognito browser window, where the OS lets us tell. */
   isPrivate?: boolean;
   /** The window is a system permission, security or elevation prompt. */

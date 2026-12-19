@@ -348,7 +348,7 @@ function asks(): AskLog {
 /**
  * Asking once is what puts Bungee in the system's list; the system's request
  * has its own button to the pane. So the first press for this build shows the
- * request and nothing else, and later presses open the pane. The person flips
+ * request and nothing else, and later presses ask again and open the pane. The person flips
  * the switch.
  */
 async function openPermission(pane: Pane): Promise<void> {
@@ -358,6 +358,11 @@ async function openPermission(pane: Pane): Promise<void> {
       () => false,
     );
     if (asked) return;
+  } else if (process.platform === 'darwin') {
+    // The system does not always list an app after one request. Asking again is silent when it did.
+    await engine.call('request-permission', { kind: pane }, 5000).catch(() => undefined);
+    // If it is still not listed, it has to be dragged in. Shown first, so the list opens on top.
+    if (pane === 'screenRecording' && app.isPackaged) shell.showItemInFolder(join(process.execPath, '..', '..', '..'));
   }
   await engine.call('open-settings', { pane }, 5000);
 }

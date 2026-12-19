@@ -62,6 +62,12 @@ func pointBelongs(_ p: CGPoint, to pid: pid_t?) -> Receipt? {
 
 func perform(_ el: AXUIElement, _ action: String) -> AXError { AXUIElementPerformAction(el, action as CFString) }
 
+/// Whether a press reached the control. An app that puts up a dialog, or is slow, does not answer in
+/// time although it took the press. Pressing again would do it twice, so no answer counts as pressed,
+/// and the next look at the screen shows what came of it.
+func pressReached(_ e: AXError) -> Bool { e == .success || e == .cannotComplete }
+func pressed(_ el: AXUIElement) -> Bool { pressReached(perform(el, "AXPress")) }
+
 /// The app that has the keyboard right now, Bungee included. Unlike frontApp(), this never
 /// stands in the app the person was using for Bungee, so "already in front" means it.
 func activePid() -> pid_t? {
@@ -90,6 +96,11 @@ func activate(pid: pid_t) -> Bool {
         cfg.activates = true
         NSWorkspace.shared.openApplication(at: url, configuration: cfg) { _, _ in sem.signal() }
         _ = sem.wait(timeout: .now() + 2)
+        // Moving to another desktop is animated, and the app is in front only at the end of it.
+        for _ in 0..<50 {
+            if activePid() == pid { return true }
+            usleep(20_000)
+        }
     }
     return activePid() == pid
 }
@@ -151,8 +162,10 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
     switch kind {
     case "press":
         return withTarget(a) { el, pid, _ in
-            if perform(el, "AXPress") == .success { return .good("accessibility") }
-            guard drive, let c = center(el) else { return .bad("background-not-possible", "This control has no accessibility press.") }
+            if let listed = showMenu(el, pid: pid) { return listed }
+            if pressed(el) { return .good("accessibility") }
+            guard drive else { return .bad("background-not-possible", "This control needs the real pointer.") }
+            guard let c = center(el) else { return .bad("target-gone", "The control has no place on the screen to click.") }
             if isOwnAt(c) { return .bad("own-window", "A Bungee window is in the way.") }
             _ = activate(pid: pid)
             clickAt(c, right: false, count: 1)
@@ -166,7 +179,7 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
             return withTarget(a) { el, pid, _ in
                 if !right, let listed = showMenu(el, pid: pid) { return listed }
                 if count == 1 {
-                    if !right && axActions(el).contains("AXPress") && perform(el, "AXPress") == .success { return .good("accessibility") }
+                    if !right && axActions(el).contains("AXPress") && pressed(el) { return .good("accessibility") }
                     if right && axActions(el).contains("AXShowMenu") && perform(el, "AXShowMenu") == .success { return .good("accessibility") }
                 }
                 guard drive else { return .bad("background-not-possible", "This click needs the real pointer. Switch to Drive mode.") }
@@ -191,7 +204,7 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
             var hit: AXUIElement?
             if count == 1, !right,
                AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(x), Float(y), &hit) == .success,
-               let el = hit, axActions(el).contains("AXPress"), perform(el, "AXPress") == .success {
+               let el = hit, axActions(el).contains("AXPress"), pressed(el) {
                 return .good("accessibility")
             }
             return .bad("background-not-possible", "Clicking at a point needs the real pointer. Switch to Drive mode.")
@@ -363,7 +376,7 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
         return withTarget(a) { el, _, _ in
             let now = (axGet(el, "AXValue") as? NSNumber)?.intValue
             if now == (want ? 1 : 0) { return .good("accessibility") }
-            return perform(el, "AXPress") == .success ? .good("accessibility") : .bad("not-supported", "This switch cannot be pressed through accessibility.")
+            return pressed(el) ? .good("accessibility") : .bad("not-supported", "This switch cannot be pressed through accessibility.")
         }
 
     case "select":
@@ -395,7 +408,7 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
         guard let id = a.str("window"), let (win, pid) = findWindow(id) else { return .bad("target-gone", "That window is gone.") }
         if ownPids.contains(pid) { return .bad("own-window", "Bungee does not move or close its own windows here.") }
         if kind == "closeWindow" {
-            guard let btn = axEl(win, "AXCloseButton"), perform(btn, "AXPress") == .success else { return .bad("not-supported", "The window has no close button.") }
+            guard let btn = axEl(win, "AXCloseButton"), pressed(btn) else { return .bad("not-supported", "The window has no close button.") }
             return .good("accessibility")
         }
         guard let r = rectFrom(a.obj("bounds")) else { return .bad("not-supported", "moveWindow needs bounds.") }
@@ -451,7 +464,7 @@ func selectOption(_ el: AXUIElement, role: String, option: String) -> Receipt {
     switch role {
     case "popup":
         if same(axStr(el, "AXValue")) { return .good("accessibility") }
-        guard perform(el, "AXPress") == .success else { return .bad("not-supported", "The menu did not open.") }
+        guard pressed(el) else { return .bad("not-supported", "The menu did not open.") }
         var menu: AXUIElement?
         for _ in 0..<25 {
             menu = axEls(el, "AXChildren").first { axStr($0, "AXRole") == "AXMenu" }
@@ -460,7 +473,7 @@ func selectOption(_ el: AXUIElement, role: String, option: String) -> Receipt {
         }
         guard let menu else { return .bad("not-supported", "The menu did not open.") }
         if let item = axEls(menu, "AXChildren").first(where: { same(axStr($0, "AXTitle")) }) {
-            return perform(item, "AXPress") == .success ? .good("accessibility") : .bad("not-supported", "The option could not be chosen.")
+            return pressed(item) ? .good("accessibility") : .bad("not-supported", "The option could not be chosen.")
         }
         _ = perform(menu, "AXCancel")
         return .bad("target-changed", "There is no option called \"\(clip(option, 60))\".")
@@ -472,7 +485,7 @@ func selectOption(_ el: AXUIElement, role: String, option: String) -> Receipt {
             let name = axStr(row, "AXTitle") ?? axStr(row, "AXDescription") ?? innerText(row)
             if same(name) {
                 if AXUIElementSetAttributeValue(row, "AXSelected" as CFString, kCFBooleanTrue) == .success { return .good("accessibility") }
-                if perform(row, "AXPress") == .success { return .good("accessibility") }
+                if pressed(row) { return .good("accessibility") }
             }
         }
         return .bad("not-supported", "Could not choose \"\(clip(option, 60))\" here.")

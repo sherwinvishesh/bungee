@@ -92,7 +92,7 @@ func pressMenuShortcut(_ c: Combo, pid: pid_t, budgetMs: Double = 250) -> MenuSh
         guard let menu = axEls(top, "AXChildren").first(where: { axStr($0, "AXRole") == "AXMenu" }) else { continue }
         if let item = search(menu, depth: 1) {
             let title = axStr(item, "AXTitle") ?? ""
-            return AXUIElementPerformAction(item, "AXPress" as CFString) == .success ? .pressed(title) : .notFound
+            return pressed(item) ? .pressed(title) : .notFound
         }
         if nowMs() - started > budgetMs { break }
     }

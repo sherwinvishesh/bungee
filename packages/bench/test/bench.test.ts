@@ -167,6 +167,18 @@ const SOLVERS: Record<string, () => ScriptedModel> = {
     const page = s.ref('webarea', 'Fandango: Movie Tickets and Showtimes');
     return page ? done('Chrome shows Fandango.', [page]) : [{ do: 'go', url: 'https://www.fandango.com' }];
   }),
+  'misheard-app': solver(() => (s) => {
+    const tab = s.ref('tab', 'New Tab');
+    return tab ? done('Chrome is in front.', [tab]) : [{ do: 'switch', app: 'Google Chrome' }];
+  }),
+  'another-tab': solver(() => {
+    let asked = false;
+    return (s) => {
+      if (asked) return done('A new tab is open.', [s.must('webarea', 'New Tab')]);
+      asked = true;
+      return [{ do: 'key', keys: 'cmd+t' }];
+    };
+  }),
   'switch-profile': solver(() => (s) => {
     const home = s.ref('button', 'Sam (Home)');
     if (home) return done('Chrome shows Sam’s profile.', [home]);

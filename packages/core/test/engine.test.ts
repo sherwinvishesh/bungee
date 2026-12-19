@@ -436,6 +436,68 @@ describe('engine: targets', () => {
     expect(told(r.model.requests[1])).toContain('is now at 309, the closest it goes to 310');
   });
 
+  it('looks for another way in Drive mode when a control cannot be pressed, and does not stop to ask', async () => {
+    const app: FakeAppSpec = { appId: 'test.doc', name: 'Doc', windows: [{ id: 'd', title: 'Doc', root: [{ role: 'button', name: 'Finish' }] }] };
+    const ref = (await rig([app], [])).ref('Finish');
+    const r = await rig([app], [{ actions: [{ do: 'click', ref }] }, { actions: [{ do: 'fail', reason: 'tried' }] }]);
+    const act = r.desk.act.bind(r.desk);
+    r.desk.act = async (a, o) => (a.kind === 'press' ? { ok: false, delivered: 'none', reason: 'background-not-possible', detail: 'No press.', elapsedMs: 1 } : act(a, o));
+    const res = await r.engine.run('press finish', { ...FAST, mode: 'drive' });
+    expect(res.status).toBe('failed');
+    expect(r.model.requests).toHaveLength(2);
+    expect(told(r.model.requests[1])).toContain('Not done');
+  });
+
+  it('does not take done at once after a step that changed nothing', async () => {
+    const app: FakeAppSpec = { appId: 'test.doc', name: 'Doc', windows: [{ id: 'd', title: 'Doc', root: [{ role: 'button', name: 'Finish' }] }] };
+    const ref = (await rig([app], [])).ref('Finish');
+    const done = { actions: [{ do: 'done' as const, summary: 'It is finished.', evidence: [ref] }] };
+    const r = await rig([app], [{ actions: [{ do: 'click', ref }] }, done, done]);
+    r.desk.waitForQuiet = async () => ({ settled: true, waitedMs: 0, events: 0 });
+    await r.engine.run('press finish', FAST);
+    expect(told(r.model.requests[2])).toContain('changed nothing Bungee could see');
+  });
+
+  it('asks again when done is said at once for a request for one more', async () => {
+    const app: FakeAppSpec = { appId: 'test.doc', name: 'Doc', windows: [{ id: 'd', title: 'Doc', root: [{ role: 'tab', name: 'New Tab' }] }] };
+    const ref = (await rig([app], [])).ref('New Tab');
+    const done = { actions: [{ do: 'done' as const, summary: 'A new tab is open.', evidence: [ref] }] };
+    const r = await rig([app], [done, done]);
+    await r.engine.run('Create new tab.', FAST);
+    expect(told(r.model.requests[1])).toContain('asks for a new or further one');
+    const other = await rig([app], [done]);
+    expect((await other.engine.run('is a tab open?', FAST)).status).toBe('done');
+  });
+
+  it('gives the open app that a spoken word sounds like', async () => {
+    const app: FakeAppSpec = { appId: 'test.chrome', name: 'Google Chrome', windows: [{ id: 'd', title: 'Tab', root: [{ role: 'tab', name: 'New Tab' }] }] };
+    const ref = (await rig([app], [])).ref('New Tab');
+    const done = { actions: [{ do: 'done' as const, summary: 'It is in front.', evidence: [ref] }] };
+    const r = await rig([app], [done]);
+    await r.engine.run('go to crown', { ...FAST, spoken: true });
+    expect(told(r.model.requests[0])).toContain('"crown" sounds like Google Chrome');
+  });
+
+  it('says nothing about a closed window when it was only a drop-down that went away', async () => {
+    const app: FakeAppSpec = {
+      appId: 'test.br',
+      name: 'Br',
+      windows: ['Search', 'Main'].map((title) => ({ id: title, title, root: [{ role: 'button' as const, name: 'Pick', onPress: 'close' }] })),
+      behaviours: { close: ({ app: a, window }) => void (a.windows = a.windows.filter((w) => w !== window)) },
+    };
+    const ref = (await rig([app], [])).ref('Pick');
+    const steps = [{ actions: [{ do: 'click' as const, ref }] }, { actions: [{ do: 'fail' as const, reason: 'x' }] }];
+    const r = await rig([app], steps);
+    const snapshot = r.desk.snapshot.bind(r.desk);
+    r.desk.snapshot = async (o) => {
+      const s = await snapshot(o);
+      return s.window ? { ...s, window: { ...s.window, popup: true } } : s;
+    };
+    await r.engine.run('pick it', FAST);
+    expect(r.desk.app('test.br').windows).toHaveLength(1);
+    expect(told(r.model.requests[1])).not.toContain('That closed the window');
+  });
+
   describe('a window full of buttons with no name', () => {
     const browser = (): FakeAppSpec => ({
       appId: 'com.google.Chrome',

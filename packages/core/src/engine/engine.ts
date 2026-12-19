@@ -17,8 +17,9 @@ import { WELL_KNOWN_FOLDERS, type InstantStep, type OsFamily } from '../instant/
 import { basic } from '../gate/normalise';
 import { ProviderError, type ChatMessage, type ContentPart, type ModelProvider, type TurnEvent, type TurnRequest, type Usage } from '../model/types';
 import { placeOf, samePlace, type Journal, type Reversibility, type Undo } from './journal';
-import { beforeBlock, contextBlock, DEFAULT_SCREEN, describeScreen, fileToolsBlock, inMenuBar, INSTRUCTIONS, pastBlock, screenBlock, SPOKEN, type ScreenOptions } from './prompt';
+import { beforeBlock, contextBlock, DEFAULT_SCREEN, describeScreen, fileToolsBlock, inMenuBar, INSTRUCTIONS, pastBlock, screenBlock, spokenBlock, type ScreenOptions } from './prompt';
 import { findPlanted } from './planted';
+import { soundsLike } from './sounds';
 import { recheckApproval } from './recheck';
 import { decideFrame, DEFAULT_SIGHT, frameNote, type SightOptions } from './sight';
 import { resolveTarget } from './targeting';
@@ -333,6 +334,9 @@ interface Running {
   resume: (() => void) | null;
   stopReason: StopReason | null;
 }
+
+/** Words that ask for one more of something, however many are there already. */
+const ASKS_FOR_ONE_MORE = /\b(?:new|another|one more|again)\b/i;
 
 export class Engine {
   private readonly now: () => number;
@@ -714,6 +718,8 @@ export class Engine {
     let emptyTurns = 0;
     let rejectedDone = 0;
     let askedEvidence = false;
+    // What the last step was, while nothing on the screen shows that it worked.
+    let noEffect: string | null = null;
     const repeats = new Map<string, number>();
     const seenLook = new Map<string, string>();
     r.hears = true;
@@ -730,9 +736,10 @@ export class Engine {
       // 1. Look.
       this.setState(r.task, 'looking');
       const snap = await this.observe(r);
-      if (!history.length) history.push({ role: 'user', text: [`Task: ${r.request}`, r.o.spoken ? SPOKEN : '', pastBlock(r.past), r.before ? beforeBlock(r.before) : '', await this.taskContext(r.o, snap)].filter(Boolean).join('\n\n') });
+      if (!history.length) history.push({ role: 'user', text: [`Task: ${r.request}`, r.o.spoken ? await this.spokenNote(r, snap) : '', pastBlock(r.past), r.before ? beforeBlock(r.before) : '', await this.taskContext(r.o, snap)].filter(Boolean).join('\n\n') });
       if (r.steering.length) {
         const words = r.steering.splice(0);
+        for (const w of words) this.d.journal.words(r.task, w.text, w.from);
         history.push({ role: 'user', text: `${words.map((w) => `${w.from === 'person' ? 'The person says' : 'The connected agent says'}: ${w.text}`).join('\n')}\n\n${NEWEST_WORDS}` });
         // The goal and the counts belonged to the words before these.
         r.asked = words.at(-1)!.text;
@@ -822,7 +829,9 @@ export class Engine {
             const sum = requestedSum(r.asked);
             const sumMissing = sum && !screenShows(visible, sum.value) ? `The task asks for ${sum.text}, which is ${sum.value}, but nothing on the screen shows ${sum.value}. Look at what the screen shows. If it is wrong, start again and check each reference's name before pressing it.` : null;
             const noEvidence = !askedEvidence && r.steps > r.fileSteps + r.sureSteps && !(a.evidence ?? []).length ? 'You said done without naming, in evidence, the references on the current screen that show the task is finished. Look at the screen below and name them, or carry on if it is not finished.' : null;
-            const slip = (a.summary ? (arithmeticSlip(a.summary) ?? resultNotShown(a.summary, visible)) : null) ?? sumMissing ?? noEvidence;
+            const oneMore = !r.steps && ASKS_FOR_ONE_MORE.test(r.asked) ? 'You said done without doing anything, but the task asks for a new or further one. One that was already there does not count: do it now. Say done again only if the task really asks for nothing to be done.' : null;
+            const slip = (a.summary ? (arithmeticSlip(a.summary) ?? resultNotShown(a.summary, visible)) : null) ?? sumMissing ?? (noEffect && `Your last step (${noEffect}) changed nothing Bungee could see, so it probably did not work. If the screen below really shows the result, say done again. If not, do it another way.`) ?? oneMore ?? noEvidence;
+            noEffect = null;
             if (slip && rejectedDone < 2) {
               rejectedDone += 1;
               if (slip === noEvidence) askedEvidence = true;
@@ -876,6 +885,7 @@ export class Engine {
           }
           if (outcome.note) notes.push(outcome.note);
           if (outcome.kind === 'acted') {
+            noEffect = outcome.unconfirmed && !mediaKey(a) ? describeAction(a) : null;
             changedSinceLook = true;
             rejectedDone = 0;
             keysGo = focusAfter(a, snap, keysGo);
@@ -1083,8 +1093,9 @@ export class Engine {
         return { kind: 'stop', result: this.result(r, 'needs-person', 'The screen is locked. Unlock it, then ask again.') };
       }
       if (receipt.reason === 'background-not-possible') {
+        // With the real pointer allowed there is nothing to ask the person for: find another way.
+        if (r.o.mode === 'drive') return { kind: 'not-acted', note };
         const why = receipt.detail ?? 'This app only accepts input when it is in front.';
-        if (r.o.mode === 'drive') return { kind: 'stop', result: this.result(r, 'needs-person', why) };
         return { kind: 'stop', result: { ...this.result(r, 'needs-person', `${why} Switch to Drive mode to let Bungee use the real pointer and keyboard.`), offer: 'drive' } };
       }
       return { kind: 'not-acted', note };
@@ -1098,7 +1109,7 @@ export class Engine {
     }
     r.did.push(a.do === 'go' ? `Opened ${a.url}` : (label ?? described));
     // A click or a key can close the window it was meant for. The model must know at once, before it does that to the next one.
-    const closed = (a.do === 'click' || a.do === 'key') && snap.window ? await this.closedWindow(snap.window.id) : false;
+    const closed = (a.do === 'click' || a.do === 'key') && snap.window && !snap.window.popup ? await this.closedWindow(snap.window.id) : false;
     if (closed) check.note = `That closed the window "${clipTitle(snap.window!.title)}". If the person did not ask for that, do not do it again: tell them in your summary. The screen below may be a different window.`;
     // Unless the check looked again, this step may have changed the window since the last look.
     r.look = check.look ?? null;
@@ -1393,7 +1404,7 @@ export class Engine {
         // A slider moved by a click lands within a few points of the spot; that is close enough.
         const span = el?.min !== undefined && el.max !== undefined ? Math.abs(el.max - el.min) : Math.abs(a.value);
         const near = Math.abs(now - a.value) <= Math.max(0.5, span * 0.015);
-        return near ? { confirmed: true, after, note: `${a.ref} is now at ${now}${now === a.value ? '' : `, the closest it goes to ${a.value}`}. That worked; do not set it again.` } : { confirmed: false, after, note: `${a.ref} is at ${now}, not ${a.value}.` };
+        return near ? { confirmed: true, after, note: `${a.ref} is now at ${now}${now === a.value ? '' : `, the closest it goes to ${a.value}`}. That worked; do not set it again or press keys to get closer.` } : { confirmed: false, after, note: `${a.ref} is at ${now}, not ${a.value}.` };
       }
       case 'open':
       case 'switch': {
@@ -1544,6 +1555,13 @@ export class Engine {
     const names = (await this.d.driver.installedApps?.().catch(() => [] as string[])) ?? [];
     const excluded = [...DEFAULT_EXCLUDED_APPS, ...(o.extraExcludedApps ?? [])];
     return names.filter((name) => !appMatches({ name }, excluded));
+  }
+
+  /** What to know about words that were spoken, with the open apps whose names sound like one of them. */
+  private async spokenNote(r: Running, first: Snapshot): Promise<string> {
+    const hide = this.hidden(first, r.o) ? first.app?.name : undefined;
+    const apps = await this.d.driver.apps().catch(() => [] as AppInfo[]);
+    return spokenBlock(soundsLike(r.asked, apps.filter((x) => !x.isOwn && !this.isExcluded(x, r.o) && x.name !== hide).map((x) => x.name)));
   }
 
   /**

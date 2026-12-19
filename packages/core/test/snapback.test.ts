@@ -90,9 +90,9 @@ async function refsOf(apps: FakeAppSpec[]): Promise<(name: string) => string> {
 
 /** A turn per action, then done. */
 function oneByOne(actions: ModelAction[]): ScriptStep[] {
-  // Done with no evidence is asked about once, so it is said twice.
+  // Done is asked about once with no evidence, and once after a step that changed nothing.
   const done = { actions: [{ do: 'done' as const, summary: 'Done.' }] };
-  return [...actions.map((a) => ({ actions: [a] })), done, done];
+  return [...actions.map((a) => ({ actions: [a] })), done, done, done];
 }
 
 /** Everything snap back should put back, read straight from the fake. */

@@ -139,6 +139,16 @@ export interface ReversalRecord {
   reason?: string;
 }
 
+/** New words from the person or a connected agent while the task ran. */
+export interface WordsRecord {
+  v: number;
+  type: 'words';
+  task: string;
+  at: number;
+  text: string;
+  from: 'person' | 'agent';
+}
+
 export interface TaskEndRecord {
   v: number;
   type: 'task-end';
@@ -148,7 +158,7 @@ export interface TaskEndRecord {
   summary: string;
 }
 
-export type JournalRecord = TaskStartRecord | IntentRecord | OutcomeRecord | TaskEndRecord | ReversalRecord;
+export type JournalRecord = TaskStartRecord | IntentRecord | OutcomeRecord | WordsRecord | TaskEndRecord | ReversalRecord;
 
 /** Results after which a step is not reversed again. */
 export const SETTLED: ReadonlySet<ReversalResult> = new Set(['reversed', 'already', 'nothing', 'cannot']);
@@ -308,6 +318,11 @@ export class Journal {
   /** Snap back is journaled too: before it tries a step, and with the result. */
   reversal(snapTask: string, of: { task: string; step: number }, phase: 'start' | 'end', result?: ReversalResult, reason?: string): void {
     this.store.append({ v: JOURNAL_VERSION, type: 'reversal', task: snapTask, of, at: this.now(), phase, ...(result ? { result } : {}), ...(reason ? { reason } : {}) });
+  }
+
+  /** Kept so that a step after new words can be understood later. */
+  words(task: string, text: string, from: 'person' | 'agent'): void {
+    this.store.append({ v: JOURNAL_VERSION, type: 'words', task, at: this.now(), text, from });
   }
 
   endTask(task: string, status: string, summary: string): void {

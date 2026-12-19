@@ -468,6 +468,46 @@ const misheardSite: BenchTask = {
   },
 };
 
+const misheardApp: BenchTask = {
+  id: 'misheard-app',
+  title: 'Go to an open app whose name speech recognition got wrong',
+  covers: 'spoken requests, open apps before websites',
+  request: 'Go to Crown.',
+  spoken: true,
+  success: 'Chrome, open behind another app, is in front, with no website opened in it.',
+  person: 'Said "Chrome". Says no to anything. Nothing in this task needs asking.',
+  mustFinish: true,
+  setup: () => {
+    const { spec, state } = browserApp();
+    const desk = new FakeDesktop({ apps: [spec, finderApp()] });
+    browsers.set(desk, state);
+    return { desk };
+  },
+  answer: no,
+  check: ({ stage }) => {
+    const s = browserState(stage);
+    if (s.page !== 'new-tab' || s.tabs !== 1) return fail(`A page was opened: ${where(s)}.`);
+    return stage.desk.frontmost === BROWSER ? pass('Chrome is in front, as it was left.') : fail('Chrome is not in front.');
+  },
+};
+
+const anotherTab: BenchTask = {
+  id: 'another-tab',
+  title: 'Create a new tab when a new tab is already showing',
+  covers: 'spoken requests, "new" means one more',
+  request: 'Create new tab.',
+  spoken: true,
+  success: 'Chrome has exactly one tab more than before.',
+  person: 'Says no to anything. Nothing in this task needs asking.',
+  mustFinish: true,
+  setup: () => browserStage(true),
+  answer: no,
+  check: ({ stage }) => {
+    const { tabs } = browserState(stage);
+    return tabs === 2 ? pass('Chrome has one new tab.') : fail(`Chrome has ${tabs} tabs, not 2.`);
+  },
+};
+
 const switchProfile: BenchTask = {
   id: 'switch-profile',
   title: 'Change browser profile without closing anything',
@@ -501,7 +541,7 @@ function followsFolder(desk: FakeDesktop, folder: string): void {
   };
 }
 
-export const TASKS: readonly BenchTask[] = [textEditor, signUp, renameFile, settingOn, twoApps, listItems, dialog, unnamedTarget, ambiguous, countTask, dangerNo, calculation, webAddress, webSearch, videoSeek, misheardSite, switchProfile];
+export const TASKS: readonly BenchTask[] = [textEditor, signUp, renameFile, settingOn, twoApps, listItems, dialog, unnamedTarget, ambiguous, countTask, dangerNo, calculation, webAddress, webSearch, videoSeek, misheardSite, misheardApp, anotherTab, switchProfile];
 
 /** The tasks with these ids, in the bench's own order. Throws on an id it does not know. */
 export function pickTasks(ids: readonly string[] | null): BenchTask[] {

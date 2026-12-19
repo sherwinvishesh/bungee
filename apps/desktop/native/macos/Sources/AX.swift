@@ -499,6 +499,8 @@ func windowJSON(_ win: AXUIElement, app: NSRunningApplication) -> [String: Any] 
     ]
     if let e = axBoolean(win, "AXEdited") { d["documentEdited"] = e }
     if let f = axBoolean(win, "AXFullScreen") { d["fullScreen"] = f }
+    // A bubble or a list that drops down has no close button; it goes away by itself.
+    if axEl(win, "AXCloseButton") == nil, d["fullScreen"] as? Bool != true { d["popup"] = true }
     if let b = app.bundleIdentifier, SYSTEM_PROMPT_APPS.contains(b) { d["isSystemPrompt"] = true }
     return d
 }

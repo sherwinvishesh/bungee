@@ -97,6 +97,9 @@ export async function runTask(m: ModelUnderTest, task: BenchTask, run: number, o
   let started = now();
   try {
     stage = await task.setup();
+    // The stand-in apps are Mac apps with Mac shortcuts, and on a real Mac the model is told so.
+    const caps = await stage.desk.capabilities();
+    stage.desk.capabilities = async () => ({ ...caps, platform: 'darwin' });
     const st = stage;
     model = m.make(task, run);
     // BUNGEE_BENCH_TRACE=2 also prints what the model is shown each turn.
