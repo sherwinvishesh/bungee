@@ -7,6 +7,7 @@ import { EXIT, exitForStatus, main, parseArgs, sourceRoot, UsageError } from '..
 
 describe('parseArgs', () => {
   it('opens a permission pane by its plain name', () => {
+    expect(parseArgs(['trace', 'show', 'sign-up/2', '--json']).command).toEqual({ cmd: 'trace', args: ['show', 'sign-up/2', '--json'] });
     expect(parseArgs(['bench', '--model', 'openai:gpt-6-luna', '--runs', '3']).command).toEqual({ cmd: 'bench', args: ['--model', 'openai:gpt-6-luna', '--runs', '3'] });
     expect(parseArgs(['permissions']).command).toEqual({ cmd: 'permissions' });
     expect(parseArgs(['permissions', 'open', 'screen-recording']).command).toEqual({ cmd: 'permissions-open', pane: 'screenRecording' });

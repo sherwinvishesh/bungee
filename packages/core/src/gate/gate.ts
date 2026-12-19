@@ -17,7 +17,7 @@ import type { AppInfo, Role, Snapshot, SnapshotElement, WindowInfo } from '@bung
 import { changesSomething, type ModelAction } from '../actions/types';
 import { siteOf } from '../actions/web';
 import type { OsFamily } from '../instant/commands';
-import { appMatches, BROWSERS, DEFAULT_EXCLUDED_APPS, MESSAGING_APPS, SYSTEM_PROMPT_APPS, TERMINAL_APPS, type AppEntry } from './apps';
+import { appMatches, BROWSERS, DEFAULT_EXCLUDED_APPS, FILE_MANAGERS, MESSAGING_APPS, SETTINGS_APPS, SYSTEM_PROMPT_APPS, TERMINAL_APPS, type AppEntry } from './apps';
 import {
   CANCEL_WORDS,
   CARD_FIELDS,
@@ -485,17 +485,6 @@ function keyIn(c: Ctx, table: Record<OsFamily, string[]>): boolean {
   return list.includes(c.key.canonical);
 }
 
-const FILE_MANAGERS: AppEntry[] = [
-  { name: 'Finder', ids: ['com.apple.finder'] },
-  { name: 'File Explorer', ids: ['explorer.exe'] },
-  { name: 'Files', ids: ['org.gnome.nautilus', 'nautilus'] },
-  { name: 'Dolphin', ids: ['org.kde.dolphin', 'dolphin'] },
-];
-
-const SETTINGS_APPS: AppEntry[] = [
-  { name: 'System Settings', ids: ['com.apple.systempreferences', 'com.apple.settings'] },
-  { name: 'Settings', ids: ['systemsettings.exe', 'immersivecontrolpanel', 'gnome-control-center', 'org.gnome.settings', 'systemsettings'] },
-];
 const isPrivacyPane = wordMatcher({ en: ['privacy*', 'security'], de: ['datenschutz', 'sicherheit'], fr: ['confidentialité', 'sécurité'], es: ['privacidad', 'seguridad'] });
 
 // ---------------------------------------------------------------------------

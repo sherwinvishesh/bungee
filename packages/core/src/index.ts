@@ -16,6 +16,7 @@ export * from './engine/prompt';
 export * from './engine/targeting';
 export * from './engine/app-names';
 export * from './engine/engine';
+export * from './engine/flags';
 export * from './engine/sight';
 export * from './engine/planted';
 export * from './engine/recheck';

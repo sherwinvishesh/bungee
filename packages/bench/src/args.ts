@@ -9,6 +9,9 @@ export interface BenchArgs {
   baseUrl: string | null;
   help: boolean;
   list: boolean;
+  /** Name of the sweep to record under sandbox/traces. */
+  record: string | null;
+  flags: string[];
 }
 
 export const HELP = `npm run bench -- [options]
@@ -28,6 +31,9 @@ writes RESULTS.md and the raw data. No real app is touched. See docs/bench/METHO
   --time-limit <s>      Longest one run may take, in seconds. Default 300.
   --base-url <url>      Server address for ollama and openai-compatible models,
                         e.g. http://127.0.0.1:1234/v1 for LM Studio.
+  --record <name>       Record every run under sandbox/traces/<name>, with a page to
+                        open. Read them with bungee trace.
+  --flag <a,no-b>       Turn behaviour flags on, or off with no- in front.
   --list                Print the tasks and stop.
   --help                Print this and stop.
 
@@ -50,7 +56,7 @@ function list(v: string): string[] {
 }
 
 export function parseArgs(argv: readonly string[]): BenchArgs {
-  const a: BenchArgs = { models: [], runs: 3, tasks: null, out: null, timeLimitS: 300, baseUrl: null, help: false, list: false };
+  const a: BenchArgs = { models: [], runs: 3, tasks: null, out: null, timeLimitS: 300, baseUrl: null, help: false, list: false, record: null, flags: [] };
   for (let i = 0; i < argv.length; i++) {
     let flag = argv[i]!;
     let inline: string | undefined;
@@ -87,6 +93,13 @@ export function parseArgs(argv: readonly string[]): BenchArgs {
         break;
       case '--time-limit':
         a.timeLimitS = whole(take(), flag, 5, 3600);
+        break;
+      case '--record':
+        a.record = take();
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(a.record)) throw new Error('--record takes a name of letters, digits, dots and dashes.');
+        break;
+      case '--flag':
+        a.flags.push(...list(take()));
         break;
       case '--base-url':
         a.baseUrl = take();

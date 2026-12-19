@@ -3,12 +3,13 @@
 //   npm run bench -- --model ollama:qwen3-vl:2b-instruct --runs 3
 
 import { relative, resolve } from 'node:path';
-import { DEFAULT_TASK } from '@bungee/core';
+import { DEFAULT_TASK, resolveFlags, type Flags } from '@bungee/core';
 import { HELP, parseArgs, type BenchArgs } from './args';
 import { defaultModels, parseModel, resolveModel, type ModelSpec } from './models';
 import { localDay, machineInfo, writeOutputs, type RawFile, type Skipped } from './report';
 import { BENCH_OS, runModel, type RunRecord } from './run';
 import { pickTasks, type BenchTask } from './tasks';
+import { listRuns, readTrace, trace, writeSweepPage } from './trace';
 
 declare const BUNGEE_VERSION: string;
 
@@ -19,7 +20,19 @@ function progress(r: RunRecord): string {
   return r.ok ? head : `${head}. ${r.why}`;
 }
 
+/** Never committed: sandbox/ is in .gitignore. */
+const TRACES = resolve('sandbox', 'traces');
+
 async function main(argv: readonly string[]): Promise<number> {
+  if (argv[0] === 'trace') {
+    try {
+      return trace(argv.slice(1), TRACES, say);
+    } catch (e) {
+      process.stderr.write(`${(e as Error).message}\n`);
+      return 2;
+    }
+  }
+  let flags: Flags;
   let args: BenchArgs;
   let tasks: BenchTask[];
   let specs: ModelSpec[];
@@ -29,6 +42,7 @@ async function main(argv: readonly string[]): Promise<number> {
       process.stdout.write(HELP);
       return 0;
     }
+    flags = resolveFlags(args.flags);
     tasks = pickTasks(args.tasks);
     if (args.list) {
       for (const t of tasks) say(`${t.id.padEnd(15)} ${t.title}\n${' '.repeat(16)}${t.request}`);
@@ -57,7 +71,7 @@ async function main(argv: readonly string[]): Promise<number> {
     }
     say(`${spec.spec} (${r.facts.label}${r.facts.screenshots ? ', with screenshots' : ', text only'}):`);
     const start = new Date();
-    const runs = await runModel(r.model, { tasks, runs: args.runs, timeLimitMs: args.timeLimitS * 1000, onRun: (x) => say(progress(x)) });
+    const runs = await runModel(r.model, { tasks, runs: args.runs, timeLimitMs: args.timeLimitS * 1000, taskOptions: { flags }, record: args.record ? { root: TRACES, sweep: specs.length > 1 ? `${args.record}/${spec.spec.replace(/[^A-Za-z0-9._-]+/g, '-')}` : args.record } : null, onRun: (x) => say(progress(x)) });
     say(`  ${runs.filter((x) => x.ok).length} of ${runs.length} runs passed.`);
     files.push({
       bench: 1,
@@ -66,10 +80,14 @@ async function main(argv: readonly string[]): Promise<number> {
       model: r.facts,
       machine,
       versions: { bungee, node: process.version, ollama: r.ollama },
-      settings: { runs: args.runs, timeLimitMs: args.timeLimitS * 1000, mode: DEFAULT_TASK.mode, level: DEFAULT_TASK.level, os: BENCH_OS },
+      settings: { runs: args.runs, timeLimitMs: args.timeLimitS * 1000, mode: DEFAULT_TASK.mode, level: DEFAULT_TASK.level, os: BENCH_OS, flags },
       tasks: tasks.map((t) => ({ id: t.id, title: t.title, covers: t.covers, request: t.request, success: t.success })),
       runs,
     });
+  }
+  if (args.record && files.length) {
+    const dir = resolve(TRACES, args.record);
+    say(`Recorded. Open ${writeSweepPage(args.record, listRuns(dir).map(readTrace), dir)}`);
   }
   const written = await writeOutputs(out, files, skipped);
   const here = (p: string): string => {

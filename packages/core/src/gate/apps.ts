@@ -114,3 +114,17 @@ export function appMatches(app: AppRef | null | undefined, list: AppEntry[]): Ap
 export function userExclusions(items: string[]): AppEntry[] {
   return items.filter((s) => s.trim()).map((s) => ({ name: s.trim(), ids: [s.trim()] }));
 }
+
+/** Where the delete key moves real files, so it is asked about. */
+export const FILE_MANAGERS: AppEntry[] = [
+  { name: 'Finder', ids: ['com.apple.finder'] },
+  { name: 'File Explorer', ids: ['explorer.exe'] },
+  { name: 'Files', ids: ['org.gnome.nautilus', 'nautilus'] },
+  { name: 'Dolphin', ids: ['org.kde.dolphin', 'dolphin'] },
+];
+
+/** Where privacy and security switches live; those are the person's to flip. */
+export const SETTINGS_APPS: AppEntry[] = [
+  { name: 'System Settings', ids: ['com.apple.systempreferences', 'com.apple.settings'] },
+  { name: 'Settings', ids: ['systemsettings.exe', 'immersivecontrolpanel', 'gnome-control-center', 'org.gnome.settings', 'systemsettings'] },
+];

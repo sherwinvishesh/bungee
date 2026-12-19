@@ -17,7 +17,8 @@ export type Command =
   | { cmd: 'uninstall'; data: boolean; yes: boolean }
   | { cmd: 'models'; action: 'list' }
   | { cmd: 'models-pull'; name: string; yes: boolean }
-  | { cmd: 'bench'; args: string[] };
+  | { cmd: 'bench'; args: string[] }
+  | { cmd: 'trace'; args: string[] };
 
 export interface Parsed {
   command: Command;
@@ -66,6 +67,8 @@ Usage:
                                to fix what is missing. Works when Bungee is not running
   bungee bench [options]       Run the benchmark on practice scenes. Needs a copy of the
                                source; bungee bench --help lists the options
+  bungee trace show|diff|why   Look at recorded benchmark runs. Needs a copy of the source;
+                               bungee trace help lists the rest
   bungee look [--app <name>]   Describe what Bungee can see in the front app
   bungee permissions           Show which permissions Bungee has
   bungee permissions open accessibility|screen-recording
@@ -108,7 +111,8 @@ Approvals are never given from here. Bungee asks you in its own window.
 `;
 
 export function parseArgs(argv: string[]): Parsed {
-  // The bench has its own options, so everything after the word goes to it untouched.
+  // The bench and its traces have their own options, so everything after the word goes to them untouched.
+  if (argv[0] === 'trace') return { command: { cmd: 'trace', args: argv.slice(1) }, json: false, dev: false, quiet: false, timeoutMs: null };
   if (argv[0] === 'bench') return { command: { cmd: 'bench', args: argv.slice(1) }, json: false, dev: false, quiet: false, timeoutMs: null };
   const flags = { json: false, dev: false, quiet: false, preview: false, elements: false, session: false, yes: false, data: false, fromSource: false };
   let app: string | null = null;

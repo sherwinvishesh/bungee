@@ -18,6 +18,7 @@ import { basic } from '../gate/normalise';
 import { ProviderError, type ChatMessage, type ContentPart, type ModelProvider, type TurnEvent, type TurnRequest, type Usage } from '../model/types';
 import { placeOf, samePlace, type Journal, type Reversibility, type Undo } from './journal';
 import { beforeBlock, contextBlock, DEFAULT_SCREEN, describeScreen, fileToolsBlock, inMenuBar, INSTRUCTIONS, pastBlock, screenBlock, spokenBlock, type ScreenOptions } from './prompt';
+import { resolveFlags, type Flags } from './flags';
 import { findPlanted } from './planted';
 import { screenSoundsLike, soundsLike } from './sounds';
 import { recheckApproval } from './recheck';
@@ -172,6 +173,8 @@ export interface TaskOptions {
    * carries on by itself: after moving the mouse or scrolling, and after a click or a key.
    */
   carryOn: { moveMs: number; pressMs: number };
+  /** Behaviour changes that are being measured. See flags.ts. */
+  flags: Flags;
 }
 
 export const DEFAULT_TASK: TaskOptions = {
@@ -193,6 +196,7 @@ export const DEFAULT_TASK: TaskOptions = {
   approvalTimeoutMs: 60_000,
   source: 'agent',
   carryOn: { moveMs: 1500, pressMs: 3000 },
+  flags: resolveFlags(),
 };
 
 /** How long the rest of a reply may take, once Bungee has its actions, before it is cut off. */

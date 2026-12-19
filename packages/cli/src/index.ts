@@ -278,6 +278,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
     return EXIT.ok;
   }
   if (p.command.cmd === 'bench') return bench(p.command.args, io);
+  if (p.command.cmd === 'trace') return bench(['trace', ...p.command.args], io);
   if (p.command.cmd === 'doctor') {
     const checks = await doctor(io.probes ?? nodeProbes({ dev: p.dev, env: io.env, ...(p.timeoutMs ? { timeoutMs: p.timeoutMs } : {}) }));
     print(p, io, { version: io.version, checks }, `bungee ${io.version}\n${doctorText(checks)}`);

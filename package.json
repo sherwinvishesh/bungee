@@ -15,7 +15,8 @@
   "scripts": {
     "setup": "node scripts/setup.mjs",
     "typecheck": "tsc -p tsconfig.json",
-    "lint": "eslint .",
+    "lint": "eslint . && node scripts/generality-check.mjs",
+    "generality": "node scripts/generality-check.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "BUNGEE_E2E=1 vitest run -c vitest.e2e.config.ts",
