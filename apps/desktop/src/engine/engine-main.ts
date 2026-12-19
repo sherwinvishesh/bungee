@@ -471,6 +471,9 @@ async function call(m: string, p: Record<string, unknown>): Promise<unknown> {
     case 'stop':
       await engine.stop((p.reason as 'person') ?? 'person');
       return true;
+    case 'resume':
+      engine.resume();
+      return true;
     case 'steer':
       return engine.steer(String(p.text ?? ''), p.from === 'person' ? 'person' : 'agent');
     case 'status':
@@ -524,6 +527,8 @@ async function call(m: string, p: Record<string, unknown>): Promise<unknown> {
       return true;
     case 'talk-key':
       return talkKey(p.on === true);
+    case 'quiet-sound':
+      return driver.quietSound(p.on === true, typeof p.was === 'object' && p.was !== null ? (p.was as Record<string, unknown>) : null);
     default:
       throw new Error(`Unknown engine call ${m}.`);
   }

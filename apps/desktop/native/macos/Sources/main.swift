@@ -67,6 +67,11 @@ let urgentHandlers: [String: Handler] = [
     "trash": { p in try trash(p) },
     "untrash": { p in try untrash(p) },
     "releaseAll": { _ in releaseAll(); return true },
+    "quiet": { p in
+        if p.flag("on") == true { return Quiet.shared.hold() ?? NSNull() }
+        Quiet.shared.restore(from: p.obj("was"))
+        return NSNull()
+    },
     "listen": { p in
         if p.flag("on") == true { return startListening() }
         stopListening()
@@ -108,12 +113,23 @@ func handle(_ line: String) {
     }
 }
 
+/// Asked to stop: what was held or muted is let go first.
+let termination = DispatchSource.makeSignalSource(signal: SIGTERM, queue: urgentQueue)
+signal(SIGTERM, SIG_IGN)
+termination.setEventHandler {
+    Quiet.shared.restore()
+    releaseAll()
+    exit(0)
+}
+termination.resume()
+
 let reader = Thread {
     while let line = readLine(strippingNewline: true) {
         if line.isEmpty { continue }
         handle(line)
     }
     // Bungee closed the pipe or exited: finish what was asked (briefly), let go of everything and leave.
+    Quiet.shared.restore()
     let drained = DispatchSemaphore(value: 0)
     workQueue.async { drained.signal() }
     _ = drained.wait(timeout: .now() + 3)

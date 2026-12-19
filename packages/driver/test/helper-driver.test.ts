@@ -42,6 +42,14 @@ describe('HelperDriver', () => {
     await expect(d.call('nope', {})).rejects.toMatchObject({ code: 'unsupported' });
   });
 
+  it('mutes for talking, and hands back what was muted to put it right', async () => {
+    const d = helper();
+    await d.start();
+    const was = await d.quietSound(true);
+    expect(was).toEqual({ device: 7, mute: true });
+    expect(await d.quietSound(false, was)).toEqual({ restored: was });
+  });
+
   it('times out a slow call without killing the helper', async () => {
     const d = helper();
     await d.start();

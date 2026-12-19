@@ -23,6 +23,7 @@ const shotFailures: string[] = [];
 function view(over: Partial<BarView> = {}): BarView {
   return {
     busy: false,
+    paused: false,
     status: 'Ready',
     step: '',
     message: '',

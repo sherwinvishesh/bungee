@@ -33,6 +33,8 @@ rl.on('line', (line) => {
     case 'act':
       if (p.action.kind === 'key' && p.action.combo === 'slow') return setTimeout(() => ok({ ok: true, delivered: 'event-to-app', elapsedMs: 1 }), 2000);
       return ok({ ok: true, delivered: 'accessibility', elapsedMs: 1, detail: JSON.stringify(p) });
+    case 'quiet':
+      return ok(p.on ? { device: 7, mute: true } : { restored: p.was ?? null });
     case 'listen':
       if (p.on) setTimeout(() => out({ ev: 'input', kind: 'key', key: 'escape', at: 123 }), 10);
       return ok(Boolean(p.on));

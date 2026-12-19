@@ -73,8 +73,11 @@ body {
   border: 0; border-radius: 50%; background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--muted); cursor: pointer;
   transition: background 120ms, color 120ms;
 }
+.pill-go { margin-right: 4px; }
 .pill-stop svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.pill-go svg { fill: currentColor; stroke: none; }
 .pill-stop:hover, .pill-stop:focus-visible { outline: none; background: var(--bad); color: #fff; }
+.pill-go:hover, .pill-go:focus-visible { background: var(--ink); color: var(--panel); }
 
 /* What each face shows. Anything not named here stays out. */
 [data-face="rest"] .pill-main { padding: 0 13px; }
@@ -84,7 +87,11 @@ body {
 [data-face="listen"] .pill-text, [data-face="hear"] .pill-text, [data-face="listen"] .pill-mode, [data-face="hear"] .pill-mode { display: none; }
 .pill-mode { display: none; }
 [data-face="work"] .pill-mode { display: block; }
-[data-face="work"] .pill-stop { display: grid; }
+[data-face="work"] .pill-stop:not([hidden]) { display: grid; }
+/* Paused: nothing turns or runs until it carries on. */
+.paused[data-face="work"] .orbit { animation: none; opacity: 0.35; }
+.bar.busy.paused .sweep { background: transparent; animation: none; }
+.paused .pill-status { color: var(--warn); }
 [data-face="work"] .pill-main { padding-right: 10px; }
 [data-face="listen"] .pill .eq, [data-face="hear"] .pill .eq { display: flex; }
 [data-face="listen"] .pill-main, [data-face="hear"] .pill-main { padding: 0 16px 0 12px; gap: 11px; }

@@ -37,6 +37,8 @@ export interface BarView {
   busy: boolean;
   /** A few words: "Looking at the screen", "Waiting for your answer". */
   status: string;
+  /** The task is waiting for the person to stop using the mouse or keyboard. */
+  paused: boolean;
   /** The current or last step, in plain words. */
   step: string;
   /** The result or a problem, shown when the task ends. */
@@ -101,14 +103,13 @@ export interface VoiceResult {
   message: string;
 }
 
+/** Where Bungee's own pointer goes. */
 export interface OverlayMark {
   /** In the overlay window's own coordinates (CSS pixels). */
-  rect: { x: number; y: number; width: number; height: number } | null;
-  point: { x: number; y: number } | null;
-  label: string;
-  kind: 'about-to-act' | 'done' | 'refused' | 'preview';
-  /** Background mode draws Bungee's own pointer so the person's stays where it is. */
-  ghostPointer: boolean;
+  x: number;
+  y: number;
+  /** Words beside the pointer in place of Bungee's name: what a preview would do here. */
+  note: string | null;
 }
 
 export interface ApprovalView {
@@ -136,6 +137,8 @@ export interface ApprovalPicture {
 export const BAR = {
   submit: 'bar:submit',
   stop: 'bar:stop',
+  /** Carry on now with a task that is paused. */
+  resume: 'bar:resume',
   /** Esc or a click away: the panel folds back into the pill and the keyboard goes back to the person's app. */
   hide: 'bar:hide',
   /** The page's measured size and what it shows (BarLayout). */

@@ -4,6 +4,8 @@ import { DriverError, FakeDesktop, scenes, type FakeAppSpec } from '@bungee/driv
 import { ScriptedModel, type ScriptStep } from '../../providers/src/scripted';
 import { DEFAULT_TASK, Engine, type ApprovalAnswer, type ApprovalRequest, type Approver, type EngineEvent, type TaskOptions, arithmeticSlip, countInRequest, limitText, requestedSum, resultNotShown } from '../src/engine/engine';
 import { Journal, MemoryJournalStore } from '../src/engine/journal';
+import { sayDoing } from '../src/engine/snapback';
+import type { ModelAction } from '../src/actions/types';
 import { ProviderError, type TurnRequest } from '../src/model/types';
 import { installNetworkGuard, isLoopback, NetworkRefused, type NetworkGuard } from '../src/privacy/network-guard';
 
@@ -1121,5 +1123,30 @@ describe('instant commands and the network guard', () => {
   it('knows which addresses are loopback', () => {
     for (const h of ['localhost', '127.0.0.1', '127.1.2.3', '::1', '[::1]', '0:0:0:0:0:0:0:1', '::ffff:127.0.0.1', 'ollama.localhost']) expect(isLoopback(h)).toBe(true);
     for (const h of ['example.com', '10.0.0.1', '192.168.1.1', '::ffff:10.0.0.1', '128.0.0.1', 'localhost.example.com', '0.0.0.0']) expect(isLoopback(h)).toBe(false);
+  });
+});
+
+describe('engine: what the bar and the pointer are told', () => {
+  it('words a running step as what Bungee is doing, and points only at places on the screen', async () => {
+    const setup = await rig([scenes.notesApp()], []);
+    const field = (await setup.desk.snapshot({ maxElements: 500, timeoutMs: 1000 })).elements.find((e) => e.role === 'textarea' || e.role === 'textfield')!;
+    const r = await rig([scenes.notesApp()], [
+      { actions: [{ do: 'click', ref: field.ref }] },
+      { actions: [{ do: 'key', keys: 'cmd+a' }] },
+      { actions: [{ do: 'fail', reason: 'Enough.' }] },
+    ]);
+    await r.engine.run('try it', FAST);
+    const acting = r.events.filter((e) => e.type === 'acting');
+    expect(acting.map((e) => [e.doing.split(' ')[0], e.points])).toEqual([['Clicking', true], ['Pressing', false]]);
+  });
+
+  it('never words a running step as an order to the person', () => {
+    const all: ModelAction[] = [
+      { do: 'click', ref: 'e1' }, { do: 'fill', ref: 'e1', text: 'x' }, { do: 'type', text: 'x' }, { do: 'check', ref: 'e1', on: true }, { do: 'select', ref: 'e1', option: 'A' },
+      { do: 'set', ref: 'e1', value: 3 }, { do: 'key', keys: 'enter' }, { do: 'scroll', direction: 'down' }, { do: 'open', app: 'Notes' }, { do: 'go', url: 'https://www.youtube.com/' }, { do: 'switch', app: 'Notes' },
+      { do: 'wait', ms: 100 }, { do: 'list', path: '/a' }, { do: 'rename', path: '/a/b', name: 'c' }, { do: 'move', path: '/a/b', to: '/c' }, { do: 'copy', path: '/a/b', to: '/c' }, { do: 'bin', path: '/a/b' },
+    ] as ModelAction[];
+    for (const a of all) expect(sayDoing(a, null).split(' ')[0]).toMatch(/ing$/);
+    expect(sayDoing({ do: 'go', url: 'https://www.youtube.com/' } as ModelAction, null)).toBe('Going to youtube.com');
   });
 });

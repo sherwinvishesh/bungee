@@ -1,4 +1,5 @@
-// The overlay shows where Bungee is about to act. It never takes clicks.
+// Bungee's own pointer. It glides to where Bungee is about to click or type, then fades.
+// The page never takes clicks, and draws nothing else on the person's screen.
 
 import type { OverlayMark } from '../../shared/ipc';
 
@@ -8,47 +9,29 @@ interface Bridge {
 }
 
 const bungee = (window as unknown as { bungee: Bridge }).bungee;
-const box = document.getElementById('box') as HTMLElement;
-const label = document.getElementById('label') as HTMLElement;
 const pointer = document.getElementById('pointer') as HTMLElement;
+const tag = document.getElementById('tag') as HTMLElement;
 
-function px(n: number): string {
-  return `${Math.round(n)}px`;
-}
+/** Where the pointer comes in from the first time, so it arrives instead of popping up. */
+const ARRIVES_FROM = 36;
+
+const place = (x: number, y: number): void => {
+  pointer.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+};
 
 function mark(m: OverlayMark): void {
-  box.className = `box ${m.kind}`;
-  if (m.rect && m.rect.width > 0 && m.rect.height > 0) {
-    const pad = 4;
-    box.style.left = px(m.rect.x - pad);
-    box.style.top = px(m.rect.y - pad);
-    box.style.width = px(m.rect.width + pad * 2);
-    box.style.height = px(m.rect.height + pad * 2);
-    box.hidden = false;
-  } else {
-    box.hidden = true;
+  if (pointer.classList.contains('away')) {
+    pointer.classList.add('jump');
+    place(m.x + ARRIVES_FROM, m.y + ARRIVES_FROM);
+    void pointer.offsetWidth;
+    pointer.classList.remove('jump', 'away');
   }
-  const at = m.point ?? (m.rect ? { x: m.rect.x + m.rect.width / 2, y: m.rect.y + m.rect.height / 2 } : null);
-  pointer.hidden = !(m.ghostPointer && at);
-  if (at) {
-    pointer.style.left = px(at.x);
-    pointer.style.top = px(at.y);
-  }
-  label.textContent = m.label;
-  label.hidden = !m.label || !at;
-  if (at) {
-    const below = (m.rect ? m.rect.y + m.rect.height : at.y) + 12;
-    const y = below + 28 < window.innerHeight ? below : (m.rect ? m.rect.y : at.y) - 36;
-    label.style.top = px(Math.max(4, y));
-    label.style.left = px(Math.max(4, Math.min(window.innerWidth - 370, at.x - 40)));
-  }
-}
-
-function clear(): void {
-  box.hidden = true;
-  label.hidden = true;
-  pointer.hidden = true;
+  place(m.x, m.y);
+  tag.textContent = m.note ?? 'Bungee';
+  // Near an edge the words go on the other side of the arrow.
+  pointer.classList.toggle('left', m.x + 30 + tag.offsetWidth > window.innerWidth);
+  pointer.classList.toggle('up', m.y + 50 > window.innerHeight);
 }
 
 bungee.onMark(mark);
-bungee.onClear(clear);
+bungee.onClear(() => pointer.classList.add('away'));

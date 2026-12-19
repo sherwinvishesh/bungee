@@ -5,6 +5,7 @@ import type { BarView } from '../src/shared/ipc';
 function view(over: Partial<BarView> = {}): BarView {
   return {
     busy: false,
+    paused: false,
     status: 'Ready',
     step: '',
     message: '',
@@ -73,6 +74,13 @@ describe('the pill', () => {
       const w = pillWords(f, view({ status: 'Done', message: 'Opened it.' }), { ...o, note: 'Too short to hear.' });
       expect(w.label).not.toMatch(/undefined|null/);
     }
+  });
+
+  it('says it is paused and what ends the pause, never the step it was on', () => {
+    const o = { mac: true, heard: '', note: '' };
+    const w = pillWords('work', view({ busy: true, paused: true, status: 'Paused', step: 'Pressing enter' }), o);
+    expect(w).toMatchObject({ status: 'Paused', text: 'Carries on when you stop' });
+    expect(`${w.text} ${w.label} ${w.live}`).not.toMatch(/enter/i);
   });
 
   it('keeps a short status as a label and writes a long one out', () => {

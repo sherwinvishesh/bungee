@@ -196,7 +196,13 @@ export class Bar {
 }
 
 // ---------------------------------------------------------------------------
-// The overlay: transparent, click-through, one window per display.
+// The overlay: transparent, click-through, one window per display. It shows one thing,
+// Bungee's own pointer, and only while Bungee is clicking or typing somewhere.
+
+/** How long the pointer stays where it last acted, how long a preview's words do, and the page's own fade. */
+const POINTER_STAYS_MS = 1200;
+const NOTE_STAYS_MS = 4000;
+const FADE_MS = 240;
 
 export class Overlays {
   private readonly wins = new Map<number, { win: BrowserWindow; display: Display; loaded: Promise<void> }>();
@@ -249,10 +255,8 @@ export class Overlays {
     if (!w.win.isDestroyed()) w.win.destroy();
   }
 
-  /** Marks a spot given in global screen points. */
-  mark(m: Omit<OverlayMark, 'rect' | 'point'> & { rect: OverlayMark['rect']; point: OverlayMark['point'] }): void {
-    if (this.hideTimer) clearTimeout(this.hideTimer);
-    this.hideTimer = null;
+  /** Moves Bungee's pointer to a spot given in global screen points. It fades by itself soon after. */
+  point(m: { rect: { x: number; y: number; width: number; height: number } | null; point: { x: number; y: number } | null; note: string | null }): void {
     const at = m.point ?? (m.rect ? { x: m.rect.x + m.rect.width / 2, y: m.rect.y + m.rect.height / 2 } : null);
     if (!at) return;
     const target = screen.getDisplayNearestPoint({ x: Math.round(at.x), y: Math.round(at.y) });
@@ -262,32 +266,29 @@ export class Overlays {
         continue;
       }
       const o = w.display.bounds;
-      const local: OverlayMark = {
-        ...m,
-        rect: m.rect ? { x: m.rect.x - o.x, y: m.rect.y - o.y, width: m.rect.width, height: m.rect.height } : null,
-        point: m.point ? { x: m.point.x - o.x, y: m.point.y - o.y } : null,
-      };
+      const local: OverlayMark = { x: at.x - o.x, y: at.y - o.y, note: m.note };
       void w.loaded.then(() => {
         if (w.win.isDestroyed()) return;
         if (!w.win.isVisible()) w.win.showInactive();
         w.win.webContents.send(OVERLAY.mark, local);
       });
     }
+    this.clear(m.note ? NOTE_STAYS_MS : POINTER_STAYS_MS);
   }
 
-  /** Clears every mark now, or after a short delay so the last one can be seen. */
+  /** Fades the pointer out, now or after a moment, then takes the windows away. */
   clear(afterMs = 0): void {
     if (this.hideTimer) clearTimeout(this.hideTimer);
-    const run = () => {
-      this.hideTimer = null;
-      for (const w of this.wins.values()) {
-        if (w.win.isDestroyed()) continue;
-        w.win.webContents.send(OVERLAY.clear);
-        w.win.hide();
-      }
+    const each = (f: (w: BrowserWindow) => void) => {
+      for (const w of this.wins.values()) if (!w.win.isDestroyed()) f(w.win);
     };
-    if (afterMs > 0) this.hideTimer = setTimeout(run, afterMs);
-    else run();
+    this.hideTimer = setTimeout(() => {
+      each((w) => w.webContents.send(OVERLAY.clear));
+      this.hideTimer = setTimeout(() => {
+        this.hideTimer = null;
+        each((w) => w.hide());
+      }, FADE_MS);
+    }, afterMs);
   }
 
   windowIds(): number[] {

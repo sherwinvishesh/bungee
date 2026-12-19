@@ -289,6 +289,14 @@ export class HelperDriver implements DesktopDriver {
     return this.call<AppInfo[]>('apps', {});
   }
 
+  /**
+   * Mutes the sound going out while the person talks, or puts it back. Returns what was
+   * changed, for a new helper to put back if this one stops in between; null when nothing was.
+   */
+  quietSound(on: boolean, was: Record<string, unknown> | null = null): Promise<Record<string, unknown> | null> {
+    return this.call('quiet', { on, ...(was ? { was } : {}) }, 2000);
+  }
+
   browsers(): Promise<BrowserInfo[]> {
     return this.call<BrowserInfo[]>('browsers', {});
   }

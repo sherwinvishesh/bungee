@@ -10,6 +10,8 @@ import { HOLD_MS, PushToTalk, type VoiceBridge, type VoicePhase } from './voice'
 interface Bridge extends VoiceBridge {
   submit(text: string): void;
   stop(): void;
+  /** Carries on now with a paused task. */
+  resume(): void;
   /** Closes the panel and gives the keyboard back; the pill stays when it should. */
   hide(): void;
   resize(width: number, height: number, panel: boolean, resting: boolean): void;
@@ -33,6 +35,8 @@ const shell = $<HTMLElement>('shell');
 const barEl = $<HTMLElement>('bar');
 const pillMain = $<HTMLButtonElement>('pill-main');
 const pillStop = $<HTMLButtonElement>('pill-stop');
+const pillGo = $<HTMLButtonElement>('pill-go');
+const go = $<HTMLButtonElement>('go');
 const pillStatus = $<HTMLElement>('pill-status');
 const pillText = $<HTMLElement>('pill-text');
 const pillMode = $<HTMLElement>('pill-mode');
@@ -108,7 +112,7 @@ let seenSummary = '';
 
 const MODE_HELP: Record<ModeName, string> = {
   background: 'Background: Bungee works without moving your pointer or switching apps when it can.',
-  drive: 'Drive: Bungee uses the real pointer and keyboard. Move the mouse to pause it.',
+  drive: 'Drive: Bungee uses the real pointer and keyboard. It waits while you use the mouse or keyboard.',
   preview: 'Preview: Bungee shows what it would do and does nothing.',
 };
 
@@ -140,6 +144,8 @@ function render(v: BarView): void {
   if (mode.value !== v.mode) mode.value = v.mode;
   mode.title = MODE_HELP[v.mode];
   stop.hidden = !v.busy;
+  go.hidden = pillGo.hidden = !(v.busy && v.paused);
+  barEl.classList.toggle('paused', v.busy && v.paused);
   const showStatus = v.busy || Boolean(v.message) || Boolean(v.step);
   status.hidden = !showStatus;
   state.textContent = v.status;
@@ -267,6 +273,10 @@ barEl.addEventListener('pointerleave', () => {
 pillMain.addEventListener('click', () => {
   openPanel();
   bungee.expand();
+});
+pillGo.addEventListener('click', (e) => {
+  e.stopPropagation();
+  bungee.resume();
 });
 pillStop.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -638,6 +648,7 @@ window.addEventListener('keydown', (e) => {
 
 mode.addEventListener('change', () => bungee.setMode(mode.value as ModeName));
 stop.addEventListener('click', () => bungee.stop());
+go.addEventListener('click', () => bungee.resume());
 collapse.addEventListener('click', () => letGo());
 offer.addEventListener('click', () => bungee.acceptOffer());
 permAx.addEventListener('click', () => bungee.openSettings('accessibility'));

@@ -22,7 +22,7 @@ function buildMac() {
   const srcDir = join(root, 'apps', 'desktop', 'native', 'macos', 'Sources');
   const sources = readdirSync(srcDir).filter((f) => f.endsWith('.swift')).map((f) => join(srcDir, f));
   const sdk = execFileSync('xcrun', ['--show-sdk-path'], { encoding: 'utf8' }).trim();
-  const frameworks = ['AppKit', 'ApplicationServices', 'ScreenCaptureKit', 'Carbon', 'AVFoundation'].flatMap((f) => ['-framework', f]);
+  const frameworks = ['AppKit', 'ApplicationServices', 'ScreenCaptureKit', 'Carbon', 'AVFoundation', 'CoreAudio'].flatMap((f) => ['-framework', f]);
   const archs = universal ? ['arm64', 'x86_64'] : [process.arch === 'arm64' ? 'arm64' : 'x86_64'];
   const out = join(outDir, 'bungee-helper');
   const parts = [];

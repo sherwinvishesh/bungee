@@ -363,6 +363,49 @@ export function say(s: StepView): string {
   return sayAction(s.action, s.target?.name || null) ?? s.described;
 }
 
+/** What Bungee is doing now, for the bar: 'Clicking "Search"'. Never an order, which reads as one for the person ("Press enter"). */
+export function sayDoing(a: ModelAction, targetName: string | null): string {
+  const name = targetName ? `"${clip(targetName)}"` : null;
+  switch (a.do) {
+    case 'fill':
+      return name ? `Filling in ${name}` : 'Filling in a field';
+    case 'type':
+      return name ? `Typing in ${name}` : 'Typing';
+    case 'check':
+      return `Turning ${a.on ? 'on' : 'off'} ${name ?? 'a setting'}`;
+    case 'select':
+      return `Choosing "${clip(a.option)}"${name ? ` in ${name}` : ''}`;
+    case 'set':
+      return `Setting ${name ?? 'a slider'} to ${a.value}`;
+    case 'click':
+      return name ? `Clicking ${name}` : 'name' in a && a.name ? `Clicking "${clip(a.name)}"` : 'Clicking';
+    case 'key':
+      return `Pressing ${a.keys}`;
+    case 'open':
+      return `Opening ${clip(a.app.includes('/') ? leaf(a.app) : a.app)}`;
+    case 'go':
+      return `Going to ${clip(siteOf(a.url))}`;
+    case 'switch':
+      return `Switching to ${clip(a.app)}`;
+    case 'scroll':
+      return `Scrolling ${a.direction}`;
+    case 'rename':
+      return `Renaming "${clip(leaf(a.path))}"`;
+    case 'move':
+      return `Moving "${clip(leaf(a.path))}" to ${clip(leaf(a.to))}`;
+    case 'copy':
+      return `Copying "${clip(leaf(a.path))}" to ${clip(leaf(a.to))}`;
+    case 'bin':
+      return `Moving "${clip(leaf(a.path))}" to the bin`;
+    case 'list':
+      return `Looking in ${clip(leaf(a.path))}`;
+    case 'wait':
+      return 'Waiting for the app';
+    default:
+      return 'Working';
+  }
+}
+
 /** An action in plain words, past tense, for the timeline: 'Filled in "Email"'. */
 export function sayAction(a: ModelAction, targetName: string | null): string | null {
   const name = targetName ? `"${clip(targetName)}"` : null;

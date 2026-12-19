@@ -23,7 +23,7 @@ import { recheckApproval } from './recheck';
 import { decideFrame, DEFAULT_SIGHT, frameNote, type SightOptions } from './sight';
 import { resolveTarget } from './targeting';
 import { isWindowKey, planUndo } from './undo-plan';
-import { sayAction, snapBack, timeline, type SnapBackOptions, type SnapBackResult, type StepResult, type Timeline } from './snapback';
+import { sayAction, sayDoing, snapBack, timeline, type SnapBackOptions, type SnapBackResult, type StepResult, type Timeline } from './snapback';
 import { isFileAction, type FileAction, type FileTools } from '../files/tools';
 
 export type TaskStatus = 'done' | 'done-unconfirmed' | 'failed' | 'stopped' | 'paused' | 'needs-person' | 'limit' | 'previewed';
@@ -107,7 +107,8 @@ export type EngineEvent =
       point?: { x: number; y: number };
     }
   /** Just before an action reaches the desktop, so the overlay can show where. */
-  | { type: 'acting'; task: string; described: string; target: { name: string; role: string; bounds?: SnapshotElement['bounds'] } | null; point?: { x: number; y: number } }
+  /** `doing`: the step in words for the person. */
+  | { type: 'acting'; task: string; described: string; doing: string; /** It acts at a place on the screen, not with the keyboard or on a whole app. */ points: boolean; target: { name: string; role: string; bounds?: SnapshotElement['bounds'] } | null; point?: { x: number; y: number } }
   | { type: 'note'; task: string; text: string }
   /** What the model says it sees and will do next, in a sentence or three. */
   | { type: 'thought'; task: string; text: string }
@@ -910,6 +911,7 @@ export class Engine {
       action: a,
       target: el,
       snapshot: a.do === 'go' ? null : snap,
+      ...(a.do === 'go' ? { shown: snap } : {}),
       app: app ? { appId: app.appId, name: app.name, isOwn: app.isOwn } : null,
       window: a.do === 'go' ? null : snap.window,
       os: this.d.os,
@@ -1000,7 +1002,7 @@ export class Engine {
     if ('problem' in driverAction) {
       receipt = { ok: false, delivered: 'none', reason: 'target-gone', detail: driverAction.problem, elapsedMs: 0 };
     } else {
-      this.emit({ type: 'acting', task: r.task, described, target: targetInfo, ...(res.point ? { point: res.point } : {}) });
+      this.emit({ type: 'acting', task: r.task, described, doing: sayDoing(a, el?.name || null), points: POINTS_AT.has(a.do) && (el !== null || !!res.point), target: targetInfo, ...(res.point ? { point: res.point } : {}) });
       receipt = await this.d.driver.act(driverAction, { mode: r.o.mode === 'drive' ? 'drive' : 'background', timeoutMs: driverAction.kind === 'openApp' || driverAction.kind === 'openUrl' ? Math.max(r.o.actTimeoutMs, OPEN_TIMEOUT_MS) : r.o.actTimeoutMs });
       if (receipt.ok && (driverAction.kind === 'openApp' || driverAction.kind === 'activateApp' || driverAction.kind === 'openUrl')) r.appPin = null;
     }
@@ -1125,7 +1127,7 @@ export class Engine {
       this.d.journal.outcome(r.task, step, { ok: false, reason: 'stopped before acting' });
       return { kind: 'stale' };
     }
-    this.emit({ type: 'acting', task: r.task, described, target: targetInfo });
+    this.emit({ type: 'acting', task: r.task, described, doing: sayDoing(a, null), points: false, target: targetInfo });
     const done = await tools.perform(p, kept);
     r.steps += 1;
     r.fileSteps += 1;
@@ -1775,6 +1777,9 @@ export function focusAfter(a: ModelAction, snap: Snapshot, before: SnapshotEleme
   }
   return null;
 }
+
+/** Actions with a place on the screen to show. */
+const POINTS_AT: ReadonlySet<ModelAction['do']> = new Set(['click', 'fill', 'type', 'check', 'select', 'set']);
 
 /** How long to wait for a browser to show a web address, then for its page to stop filling in, looking this often. */
 const WENT_MS = 6000;

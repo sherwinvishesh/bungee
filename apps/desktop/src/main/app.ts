@@ -205,6 +205,7 @@ async function ready(): Promise<void> {
   const s = settings.get();
   view = {
     busy: false,
+    paused: false,
     status: 'Ready',
     step: '',
     message: '',
@@ -464,8 +465,7 @@ function talkRelease(): void {
 function talkCancel(): void {
   talkRefused = null;
   bar.talk('cancel');
-  listening = false;
-  micUntil = 0;
+  stopListening();
 }
 
 /** The key's reports stopped (the engine or helper went away, or talk was turned off): a hold in progress is dropped, never sent. */
@@ -535,6 +535,26 @@ function speechProblem(sp: SpeechStatus): string | null {
   return null;
 }
 
+const HUSH_WAIT_MS = 250;
+/** What was muted while the person talks. Kept here because the engine and its helper can stop in between; a new one puts it back. */
+let soundWas: Record<string, unknown> | null = null;
+
+/** Mutes what the computer is playing while the person talks, and puts it back after. */
+async function hush(on: boolean): Promise<void> {
+  try {
+    soundWas = await engine.call<Record<string, unknown> | null>('quiet-sound', { on, was: soundWas }, 3000);
+  } catch (e) {
+    console.error(`The sound could not be ${on ? 'muted' : 'put back'}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+/** The microphone is closed, or about to be: nothing more is heard, and the sound comes back. */
+function stopListening(): void {
+  if (listening) void hush(false);
+  listening = false;
+  micUntil = 0;
+}
+
 /** The person started holding the talk key or the microphone button in the bar. */
 async function voiceBegin(): Promise<VoiceStart> {
   const s = settings.get();
@@ -553,6 +573,8 @@ async function voiceBegin(): Promise<VoiceStart> {
   }
   listening = true;
   micUntil = Date.now() + 25_000;
+  // Before the microphone opens, so what is playing is not taken for the person's words. Never waited for long.
+  await Promise.race([hush(true), new Promise((r) => setTimeout(r, HUSH_WAIT_MS))]);
   // Loads the model while the person speaks, so the words come back sooner.
   void engine.call('speech-prepare', {}, 5000).catch(() => undefined);
   return { ok: true };
@@ -561,8 +583,7 @@ async function voiceBegin(): Promise<VoiceStart> {
 /** The recording, when the key is let go. Turned into text on this computer, then dropped. */
 async function voiceEnd(raw: unknown): Promise<VoiceResult> {
   const was = listening;
-  listening = false;
-  micUntil = 0;
+  stopListening();
   const fail = (message: string): VoiceResult => ({ kind: 'error', heard: '', text: '', corrected: false, message });
   if (!was) return fail('Hold the key again and speak.');
   const a = check.audio(raw);
@@ -626,9 +647,11 @@ function onEvent(e: EngineEvent): void {
       lastRequest = by ?? null;
       setView({
         busy: true,
+        paused: false,
         asking: false,
         status: 'Starting',
-        step: e.request,
+        // What was heard or typed, until the first step: the person sees it was taken right.
+        step: `“${e.request}”`,
         message: '',
         tone: 'neutral',
         mode: e.mode,
@@ -640,20 +663,26 @@ function onEvent(e: EngineEvent): void {
       return;
     }
     case 'state':
-      setView({ status: STATE_WORDS[e.state] ?? e.state });
+      // While paused the last step is not shown: "Pressing enter" would look like where it is stuck.
+      if (e.state === 'paused') setView({ paused: true, status: STATE_WORDS.paused!, step: '' });
+      else setView({ status: STATE_WORDS[e.state] ?? e.state, ...(view.paused ? { paused: false, message: '' } : {}) });
       return;
     case 'acting':
-      setView({ step: sentence(e.described) });
-      overlays.mark({ rect: e.target?.bounds ?? null, point: e.point ?? null, label: sentence(e.described), kind: 'about-to-act', ghostPointer: view.mode === 'background' });
+      setView({ step: e.doing });
+      // The pointer goes only where there is something to point at: a key press has no place on the screen.
+      if (e.points) overlays.point({ rect: e.target?.bounds ?? null, point: e.point ?? null, note: null });
       return;
     case 'step':
       if (e.status === 'previewed') {
         setView({ step: `Would ${e.described}` });
-        overlays.mark({ rect: e.target?.bounds ?? null, point: e.point ?? null, label: `Would ${e.described}`, kind: 'preview', ghostPointer: false });
-      } else if (e.status === 'refused' || e.status === 'declined' || e.status === 'failed') {
-        setView({ step: `${sentence(e.described)}: ${e.reason ?? e.status}` });
-      } else {
-        setView({ step: sentence(e.described) });
+        overlays.point({ rect: e.target?.bounds ?? null, point: e.point ?? null, note: `Would ${e.described}` });
+      } else if (e.status === 'refused' || e.status === 'declined') {
+        setView({ step: e.status === 'declined' ? 'Skipped, as you said' : 'Bungee won’t do that step', ...(e.reason ? { message: e.reason } : {}) });
+      } else if (e.status === 'failed') {
+        // One step that did not work is not the end: the model looks again and goes on.
+        setView({ step: 'That didn’t work. Trying another way' });
+      } else if (e.status === 'done') {
+        setView({ step: e.label ?? sentence(e.described) });
       }
       if (e.step !== null && e.status === 'done' && view.timeline?.task === e.task) {
         const row: TimelineRow = { step: e.step, label: e.label ?? sentence(e.described), mark: e.reversibility ?? 'may-not', why: null, back: null };
@@ -675,10 +704,9 @@ function onEvent(e: EngineEvent): void {
       const offer = offered ? { label: offered.from === 'bar' ? 'Switch to Drive and try again' : `Switch to Drive and try again (asked from ${offered.from === 'command line' ? 'the command line' : 'a connected agent'})`, request: offered.text } : null;
       // A question for the person: the bar opens for the answer, typed or spoken.
       const asking = e.result.status === 'needs-person' && Boolean(e.result.question);
-      setView({ busy: false, status: w.status, tone: w.tone, message: e.result.summary, offer, asking });
+      setView({ busy: false, paused: false, step: '', status: w.status, tone: w.tone, message: e.result.summary, offer, asking });
       keepDisplayAwake(false);
       pendingFrom = null;
-      overlays.clear(view.mode === 'preview' ? 4000 : 900);
       void refreshTimeline();
       if (asking) void showBar(true);
       return;
@@ -858,8 +886,7 @@ function registerIpc(): void {
   );
   ipcMain.on(BAR.voiceCancel, (e) => {
     if (!fromBar(e)) return;
-    listening = false;
-    micUntil = 0;
+    stopListening();
   });
   ipcMain.on(BAR.submit, (e, raw: unknown) => {
     const t = check.text(raw);
@@ -877,6 +904,9 @@ function registerIpc(): void {
   });
   ipcMain.on(BAR.stop, (e) => {
     if (fromBar(e)) void stopAll();
+  });
+  ipcMain.on(BAR.resume, (e) => {
+    if (fromBar(e) && view.paused) void engine.call('resume', {}, 3000).catch(() => undefined);
   });
   ipcMain.on(BAR.snapBack, (e, raw: unknown) => {
     const how = check.snapBack(raw);

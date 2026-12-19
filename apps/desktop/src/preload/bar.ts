@@ -6,6 +6,7 @@ import { BAR, type BarView, type TalkAction, type VoiceResult, type VoiceStart }
 contextBridge.exposeInMainWorld('bungee', {
   submit: (text: string) => ipcRenderer.send(BAR.submit, { text: String(text) }),
   stop: () => ipcRenderer.send(BAR.stop),
+  resume: () => ipcRenderer.send(BAR.resume),
   hide: () => ipcRenderer.send(BAR.hide),
   resize: (width: number, height: number, panel: boolean, resting: boolean) =>
     ipcRenderer.send(BAR.resize, { width: Number(width), height: Number(height), panel: panel === true, resting: resting === true }),

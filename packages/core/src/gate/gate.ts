@@ -72,6 +72,8 @@ export interface GateInput {
   target: SnapshotElement | null;
   /** The observation the action was planned from. */
   snapshot: Snapshot | null;
+  /** What was on the screen before a step that leaves it, such as opening a web address: only for noticing screen text on its way out. */
+  shown?: Snapshot | null;
   /** The app that will receive the action. For open and switch, the app being opened. */
   app: GateApp | AppInfo | null;
   window: WindowInfo | null;
@@ -328,19 +330,59 @@ function addressText(url: string): string {
   return decoded(`${u.pathname} ${u.search} ${u.hash}`);
 }
 
-/** Longer than any search a person would ask for: more likely a page's or a document's text. */
-const LONG_VALUE = 200;
+/**
+ * How much an address may carry that the person did not say, all its pieces together. More
+ * than any search a person would ask for is likely a page's or a document's text. A site
+ * the person did not name gets less.
+ */
+const CARRIES_MOST = 200;
+const CARRIES_MOST_UNNAMED = 100;
+/** Name endings with two parts: "bbc" is the name in bbc.co.uk. */
+const SECOND_LEVEL = new Set(['co', 'com', 'org', 'net', 'gov', 'edu', 'ac']);
 
-/** What an address would tell the site that the person did not say: an email address, or a long text. */
-function carriedNotGiven(url: string, personWords: string): string | null {
+/** The name in a host ("youtube"), and any names put in front of it, which can carry text of their own. */
+function hostParts(host: string): { name: string; front: string[] } {
+  const labels = host.toLowerCase().split('.');
+  const ending = labels.length > 2 && SECOND_LEVEL.has(labels.at(-2)!) ? 2 : 1;
+  return { name: labels.at(-1 - ending) ?? '', front: labels.slice(0, Math.max(0, labels.length - 1 - ending)).filter((l) => l !== 'www') };
+}
+
+/** Whether the person said a site's name, as one word or two ("you tube"). */
+function namedSite(name: string, personWords: string): boolean {
+  const words = basic(personWords).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const want = basic(name).replace(/[^\p{L}\p{N}]/gu, '');
+  return want !== '' && words.some((w, i) => w === want || w + (words[i + 1] ?? '') === want);
+}
+
+/** A sign-in code (6 to 8 digits) or a key or token (long, letters and digits together). */
+const isCode = (t: string): boolean => /^\d{6,8}$/.test(t) || (t.length >= 16 && /\d/.test(t) && /\p{L}/u.test(t));
+
+/**
+ * What an address would tell the site that the person did not say: an email address, a code
+ * or key that is on the screen, or a lot of text, however it is split up.
+ */
+function carriedNotGiven(url: string, personWords: string, shown: Snapshot | null): string | null {
   // An address the person gave is theirs, whatever is in it.
   if (personWords.includes(url) || !URL.canParse(url)) return null;
   const given = personWords.toLowerCase();
   const email = (addressText(url).match(/[\p{L}\p{N}._%-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu) ?? []).find((e) => !given.includes(e.toLowerCase()));
   if (email) return email;
+
   const u = new URL(url);
-  const values = [...[...u.searchParams.values()], ...u.pathname.split('/').map(decoded), decoded(u.hash.slice(1))];
-  return values.find((v) => v.length > LONG_VALUE && !basic(personWords).includes(basic(v))) ?? null;
+  const host = hostParts(u.hostname);
+  // Whole words only, and not the shortest: letter by letter, any text is "in" what the person said.
+  const plain = (t: string) => ` ${basic(t).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+  const said = plain(personWords);
+  const parts = [...host.front, ...u.pathname.split('/').map(decoded), ...[...u.searchParams].flat(), decoded(u.hash.slice(1))].filter((v) => v && !(v.length > 3 && said.includes(plain(v))));
+
+  const texts = (shown?.elements ?? []).map((e) => `${e.name ?? ''} ${e.value ?? ''} ${e.description ?? ''}`);
+  const site = siteOf(url);
+  for (const code of parts.flatMap((v) => v.split(/[^\p{L}\p{N}_-]+/u)).filter(isCode)) {
+    // Shown as part of an address on the same site, it is that page's own id.
+    if (texts.some((t) => t.includes(code) && !t.includes(site))) return code;
+  }
+  const most = namedSite(host.name, personWords) ? CARRIES_MOST : CARRIES_MOST_UNNAMED;
+  return parts.reduce((n, v) => n + v.length, 0) > most ? parts.join(' ') : null;
 }
 
 /** One spelling per address, so that only the same address compares equal. */
@@ -627,10 +669,10 @@ export const RULES: Rule[] = [
   {
     id: 'address-carries-data',
     stage: 'always-ask',
-    says: 'Opening a web address that carries an email address or a long piece of text the person did not give.',
+    says: 'Opening a web address that carries an email address, a code from the screen or a lot of text the person did not give.',
     check: (c) => {
       if (c.action.do !== 'go') return null;
-      const carried = carriedNotGiven(c.action.url, c.input.personWords);
+      const carried = carriedNotGiven(c.action.url, c.input.personWords, c.input.shown ?? null);
       return carried ? { category: 'personal-data', why: `That address would send "${carried.length > 60 ? `${carried.slice(0, 60)}…` : carried}" to ${siteOf(c.action.url)}, and it did not come from you.` } : null;
     },
   },
