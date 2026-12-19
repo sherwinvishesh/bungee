@@ -46,6 +46,7 @@ import { AskLog, buildId, ownBundleId, TCC_SERVICE, type Pane } from './permissi
 import { registerScheme } from './pages';
 import { ORIGIN } from './page-path';
 import { ApprovalWindow, Bar, hardenSessions, OnboardingWindow, Overlays, SettingsWindow } from './windows';
+import { SentRequests } from './sent-requests';
 import { TalkKeyHold, type TalkKeyState } from './talk-key';
 
 type From = NonNullable<BarView['from']>;
@@ -70,6 +71,8 @@ let view: BarView;
 let pendingFrom: From | null = null;
 /** The words of the task now running or last run, and who asked, for the offer to try again. */
 let lastRequest: { text: string; from: From } | null = null;
+/** Requests sent to the engine and not answered yet: the task that starts says which one it was. */
+const sent = new SentRequests<From>();
 /** What the offer in the bar would run again. Kept here, not in the view, so the source can't be changed from the bar. */
 let offered: { text: string; from: From } | null = null;
 const approvals = new Map<string, ApprovalWindow>();
@@ -616,7 +619,11 @@ function keepDisplayAwake(on: boolean): void {
 function onEvent(e: EngineEvent): void {
   control?.broadcast({ ev: 'engine', e });
   switch (e.type) {
-    case 'task-start':
+    case 'task-start': {
+      const by = sent.starter(e.request);
+      if (by) pendingFrom = by.from;
+      // A task started some other way (a connected agent's single step) is never offered again.
+      lastRequest = by ?? null;
       setView({
         busy: true,
         asking: false,
@@ -631,6 +638,7 @@ function onEvent(e: EngineEvent): void {
       keepDisplayAwake(true);
       void bar.show(false);
       return;
+    }
     case 'state':
       setView({ status: STATE_WORDS[e.state] ?? e.state });
       return;
@@ -715,11 +723,11 @@ function onProblem(text: string): void {
 async function submit(text: string, from: From, o: { preview?: boolean; app?: string; instantOnly?: boolean } = {}): Promise<SubmitOutcome> {
   const s = settings.get();
   if (!view.busy) {
-    pendingFrom = from;
-    lastRequest = { text, from };
     offered = null;
     if (view.offer) setView({ offer: null });
   }
+  // Who asked is settled when the task starts: of two requests sent together, only one starts it.
+  const answered = sent.add(text, from);
   const options: SubmitOptions = {
     // Only words typed into Bungee's own bar are the person's own words.
     source: from === 'bar' ? 'person' : 'agent',
@@ -731,10 +739,14 @@ async function submit(text: string, from: From, o: { preview?: boolean; app?: st
     ...(o.app ? { app: o.app } : {}),
     ...(o.instantOnly ? { instantOnly: true } : {}),
   };
-  const out = await engine.call<SubmitOutcome>('submit', { text, options }, TASK_CALL_MS);
-  if (out.kind === 'refused') setView({ message: out.message, tone: 'warn' });
-  else if (out.kind === 'steered') setView({ step: 'Got it. Changing course.' });
-  return out;
+  try {
+    const out = await engine.call<SubmitOutcome>('submit', { text, options }, TASK_CALL_MS);
+    if (out.kind === 'refused') setView({ message: out.message, tone: 'warn' });
+    else if (out.kind === 'steered') setView({ step: 'Got it. Changing course.' });
+    return out;
+  } finally {
+    answered();
+  }
 }
 
 /** Reads the last task back from the journal, so the timeline is right after a restart and after a snap back. */
