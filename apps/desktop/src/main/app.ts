@@ -34,7 +34,7 @@ import {
 import type { PermissionState, PermissionStatus } from '@bungee/driver';
 import type { EngineConfig, EngineModel, FilesConfig, SnapBackHow, SpeechStatus, SubmitOptions, SubmitOutcome, Transcript } from '../shared/engine-protocol';
 import { APPROVE, BAR, ONBOARD, SETTINGS, type ApprovalView, type BarView, type PermissionView, type TimelineRow, type TimelineView, type VoiceResult, type VoiceStart, type VoiceView } from '../shared/ipc';
-import { KINDS, cleanUrl, kindInfo, pullable, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type LocalServerView, type KeyStatus, type ModelKind, type ModelStatus, type ProbeView, type SettingsView, type VoiceSettingsView } from '../shared/models';
+import { KINDS, cleanUrl, kindInfo, pullable, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type KeyCheck, type LocalServerView, type KeyStatus, type ModelKind, type ModelStatus, type ProbeView, type SettingsView, type VoiceSettingsView } from '../shared/models';
 import { KeyStore, NoSecretStore } from './keys';
 import { EngineHost } from './engine-host';
 import { appName, asset, dataDir, helperPath, isRelease, playgroundDataDir, speechModuleDir } from './paths';
@@ -1112,7 +1112,7 @@ function registerSettingsIpc(): void {
   });
   ipcMain.handle(SETTINGS.check, async (e) => {
     if (!own(e)) return refuse();
-    return engine.call<{ ok: boolean; message: string }>('check-model', {}, 35_000).catch(() => ({ ok: true, message: '' }));
+    return engine.call<KeyCheck>('check-model', {}, 35_000).catch((): KeyCheck => ({ ok: true, checked: false, message: 'The check did not finish.' }));
   });
   ipcMain.handle(SETTINGS.test, async (e) => {
     if (!own(e)) return refuse();

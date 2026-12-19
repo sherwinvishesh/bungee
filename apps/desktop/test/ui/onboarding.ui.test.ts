@@ -174,13 +174,18 @@ describe.skipIf(!ENABLED)('first-run guide, in Bungee itself', () => {
       });
       expect(msg).toContain('Key kept until Bungee quits.');
       expect(msg).toContain('gpt-6-luna');
+      // The check request was the only way out, and the test's guard blocked it, so setup
+      // must not claim the key works.
+      expect(msg).toContain('couldn’t check the key just now');
+      expect(msg).not.toContain('It works');
       expect(await page.inputValue('#key-input')).toBe('');
       expect(await page.textContent('#key-help')).toBe('A key for OpenAI is kept until Bungee quits. Paste a new one to replace it, or continue.');
       await shot(page, 'dark-1-key-saved', shotFailures);
 
       const s = await b.status();
       expect(s.model).toMatchObject({ label: 'gpt-6-luna · OpenAI', where: 'cloud', problem: null });
-      expect(s.networkGuard?.refused).toEqual([]);
+      // The key may go to its own provider and nowhere else.
+      expect(s.networkGuard?.refused).toEqual(['api.openai.com:443']);
 
       await next(page);
       await onStep(page, 2);

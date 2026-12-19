@@ -3,7 +3,7 @@
 
 import { contextBridge, ipcRenderer } from 'electron';
 import { ONBOARD, SETTINGS, type PermissionView } from '../shared/ipc';
-import type { LocalServerView, ModelChoice, ProbeView, PullProgress, SettingsView } from '../shared/models';
+import type { KeyCheck, LocalServerView, ModelChoice, ProbeView, PullProgress, SettingsView } from '../shared/models';
 
 contextBridge.exposeInMainWorld('bungee', {
   get: (): Promise<SettingsView> => ipcRenderer.invoke(SETTINGS.get),
@@ -12,7 +12,7 @@ contextBridge.exposeInMainWorld('bungee', {
   setKey: (kind: string, key: string, session: boolean): Promise<{ ok: boolean; message: string; view: SettingsView }> =>
     ipcRenderer.invoke(SETTINGS.setKey, { kind: String(kind), key: String(key), session: session === true }),
   test: (): Promise<ProbeView> => ipcRenderer.invoke(SETTINGS.test),
-  check: (): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke(SETTINGS.check),
+  check: (): Promise<KeyCheck> => ipcRenderer.invoke(SETTINGS.check),
   pull: (model: string): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke(ONBOARD.pull, { model: String(model) }),
   cancelPull: () => ipcRenderer.send(ONBOARD.cancelPull),
   permissions: (): Promise<PermissionView | null> => ipcRenderer.invoke(ONBOARD.permissions),

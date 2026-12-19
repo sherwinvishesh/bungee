@@ -30,7 +30,8 @@ import {
 import { DriverError, HelperDriver, type Snapshot, type Target } from '@bungee/driver';
 import { createProvider, OllamaProvider, type ProviderConfig } from '@bungee/providers';
 import type { EngineConfig, EngineModel, FilesConfig, FromEngine, SnapBackHow, SubmitOptions, SubmitOutcome, ToEngine } from '../shared/engine-protocol';
-import type { ModelStatus, ProbeView } from '../shared/models';
+import type { KeyCheck, ModelStatus, ProbeView } from '../shared/models';
+import { checkKey } from './key-check';
 import { SpeechService } from './speech';
 
 interface ParentPort {
@@ -336,16 +337,9 @@ async function snapBackNow(h: SnapBackHow): Promise<SubmitOutcome> {
  * when it is saved rather than in the middle of a task. Only those problems count: being
  * offline for a moment is not the key's fault.
  */
-async function checkModel(): Promise<{ ok: boolean; message: string }> {
-  if (!model.usable) return { ok: false, message: model.status().problem ?? 'No model is set up.' };
-  try {
-    const req = { system: 'Answer with one word.', messages: [{ role: 'user' as const, content: [{ type: 'text' as const, text: 'Say ok.' }] }], maxOutputTokens: 16, temperature: 0, thinking: 'off' as const };
-    for await (const ev of model.stream(req, AbortSignal.timeout(30_000))) if (ev.type === 'done') break;
-    return { ok: true, message: '' };
-  } catch (e) {
-    const keyProblem = e instanceof ProviderError && (e.code === 'auth' || e.code === 'quota' || e.code === 'model-missing');
-    return { ok: !keyProblem, message: keyProblem ? e.message : '' };
-  }
+async function checkModel(): Promise<KeyCheck> {
+  if (!model.usable) return { ok: false, checked: true, message: model.status().problem ?? 'No model is set up.' };
+  return checkKey(model, AbortSignal.timeout(30_000));
 }
 
 async function probe(): Promise<ProbeView> {

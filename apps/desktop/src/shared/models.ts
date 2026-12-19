@@ -154,6 +154,17 @@ export interface KeyStatus {
   where: 'file' | 'keychain' | 'session' | 'environment' | null;
 }
 
+/**
+ * One tiny request with the key just saved. `checked` is false when the provider
+ * could not be reached (offline, a firewall, its servers down): the key is neither
+ * good nor bad yet, and `message` says why.
+ */
+export interface KeyCheck {
+  ok: boolean;
+  checked: boolean;
+  message: string;
+}
+
 export interface ProbeView {
   ok: boolean;
   message: string;

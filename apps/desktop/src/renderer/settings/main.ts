@@ -2,7 +2,7 @@
 // A key typed here goes to the main process once and is never shown again, only its state.
 
 import { prettyShortcut, shortcutFromKeys, shortcutProblem } from '../../shared/shortcut';
-import { kindInfo, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type KindInfo, type ModelChoice, type ModelKind, type ProbeView, type SettingsView } from '../../shared/models';
+import { kindInfo, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type KeyCheck, type KindInfo, type ModelChoice, type ModelKind, type ProbeView, type SettingsView } from '../../shared/models';
 
 interface Bridge {
   get(): Promise<SettingsView>;
@@ -11,7 +11,7 @@ interface Bridge {
   clearKey(kind: string): Promise<SettingsView>;
   setKeyLock(on: boolean): Promise<{ ok: boolean; message: string; view: SettingsView }>;
   test(): Promise<ProbeView>;
-  check(): Promise<{ ok: boolean; message: string }>;
+  check(): Promise<KeyCheck>;
   localModels(baseUrl: string): Promise<{ name: string; bytes: number }[]>;
   setBehaviour(b: { mode?: string; level?: string; screenshots?: string }): Promise<SettingsView>;
   openPermission(pane: 'accessibility' | 'screenRecording'): void;
@@ -249,7 +249,8 @@ async function saveKey(session: boolean): Promise<boolean> {
       say(c.message, 'bad');
       return false;
     }
-    say(`${r.message} It works.`, 'good');
+    if (c.checked) say(`${r.message} It works.`, 'good');
+    else say(`${r.message} It couldn’t be checked just now: ${c.message} It’s tried again with the first task.`, 'warn');
   }
   return true;
 }

@@ -2,7 +2,7 @@
 // Every step works from the keyboard. A key typed here goes to the main process once and is never shown again.
 
 import type { PermissionView } from '../../shared/ipc';
-import { kindInfo, type LocalServerView, type ModelChoice, type ModelKind, type ProbeView, type PullProgress, type SettingsView } from '../../shared/models';
+import { kindInfo, type KeyCheck, type LocalServerView, type ModelChoice, type ModelKind, type ProbeView, type PullProgress, type SettingsView } from '../../shared/models';
 
 interface Bridge {
   get(): Promise<SettingsView>;
@@ -10,7 +10,7 @@ interface Bridge {
   setModel(choice: ModelChoice): Promise<SettingsView>;
   setKey(kind: string, key: string, session: boolean): Promise<{ ok: boolean; message: string; view: SettingsView }>;
   test(): Promise<ProbeView>;
-  check(): Promise<{ ok: boolean; message: string }>;
+  check(): Promise<KeyCheck>;
   pull(model: string): Promise<{ ok: boolean; message: string }>;
   cancelPull(): void;
   permissions(): Promise<PermissionView | null>;
@@ -374,7 +374,8 @@ async function saveKey(): Promise<boolean> {
         keyInput.focus();
         return false;
       }
-      say(keyMsg, `${r.message} It works: Bungee will use ${v.model.label}.`, 'good');
+      if (c.checked) say(keyMsg, `${r.message} It works: Bungee will use ${v.model.label}.`, 'good');
+      else say(keyMsg, `${r.message} Bungee will use ${v.model.label}, but couldn’t check the key just now: ${c.message} It’s tried again with the first task.`, 'warn');
     }
     renderKeyHelp();
     reveal(keyMsg);

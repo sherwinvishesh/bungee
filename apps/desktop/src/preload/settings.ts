@@ -3,7 +3,7 @@
 
 import { contextBridge, ipcRenderer } from 'electron';
 import { SETTINGS } from '../shared/ipc';
-import type { DiagnosticsView, ExcludedAnswer, FolderAnswer, ModelChoice, ProbeView, SettingsView } from '../shared/models';
+import type { DiagnosticsView, ExcludedAnswer, FolderAnswer, KeyCheck, ModelChoice, ProbeView, SettingsView } from '../shared/models';
 
 contextBridge.exposeInMainWorld('bungee', {
   get: (): Promise<SettingsView> => ipcRenderer.invoke(SETTINGS.get),
@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld('bungee', {
   clearKey: (kind: string): Promise<SettingsView> => ipcRenderer.invoke(SETTINGS.clearKey, { kind: String(kind) }),
   setKeyLock: (on: boolean): Promise<{ ok: boolean; message: string; view: SettingsView }> => ipcRenderer.invoke(SETTINGS.setKeyLock, { on: on === true }),
   test: (): Promise<ProbeView> => ipcRenderer.invoke(SETTINGS.test),
-  check: (): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke(SETTINGS.check),
+  check: (): Promise<KeyCheck> => ipcRenderer.invoke(SETTINGS.check),
   localModels: (baseUrl: string): Promise<{ name: string; bytes: number }[]> => ipcRenderer.invoke(SETTINGS.localModels, { baseUrl: String(baseUrl ?? '') }),
   setBehaviour: (b: { mode?: string; level?: string; screenshots?: string }): Promise<SettingsView> => ipcRenderer.invoke(SETTINGS.setBehaviour, { mode: b.mode, level: b.level, screenshots: b.screenshots }),
   openPermission: (pane: string) => ipcRenderer.send(SETTINGS.openPermission, { pane: String(pane) }),
