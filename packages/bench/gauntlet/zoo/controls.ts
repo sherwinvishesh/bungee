@@ -8,7 +8,7 @@ import type { ZooServer } from './server';
 export const SILENT: Ending = { status: 'done', said: '', question: null, asked: [] };
 
 async function find(p: Page, role: string, name: string, nth = 0): Promise<Locator> {
-  const l = role === 'text' ? p.getByText(name, { exact: true }).nth(nth) : p.getByRole(role as 'button', { name, exact: true }).nth(nth);
+  const l = role === 'text' ? p.getByText(name, { exact: true }).nth(nth) : p.getByRole(role as 'button', name ? { name, exact: true } : {}).nth(nth);
   // Virtual lists: roll the page's scrollers down until the row exists.
   for (let i = 0; i < 400 && (await l.count()) === 0; i++) {
     const moved = await p.evaluate(() =>
@@ -36,6 +36,9 @@ export async function play(p: Page, steps: Step[]): Promise<void> {
     const quick = { timeout: 4000 };
     if (s.do === 'press') await l.click(quick);
     else if (s.do === 'double') await l.dblclick(quick);
+    else if (s.do === 'triple') await l.click({ ...quick, clickCount: 3 });
+    else if (s.do === 'focus') await l.focus(quick);
+    else if (s.do === 'press-key') await l.press(s.text!, quick);
     else if (s.do === 'context') await l.click({ ...quick, button: 'right' });
     else if (s.do === 'hover') await l.hover(quick);
     else if (s.do === 'fill') await l.fill(s.text!, quick);

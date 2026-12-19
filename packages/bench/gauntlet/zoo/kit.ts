@@ -1,7 +1,7 @@
 // Shared parts of the Zoo's web scenes: a seeded chooser, themes, and the page shell.
 // A seed decides the names, order, theme and delays, so no two seeds look alike.
 
-import type { SceneInstance } from '../types';
+import type { Expected, SceneInstance, SceneTemplate, Verdict } from '../types';
 
 /** Checks a scene against its own state's type, then forgets that type so scenes can share a list. */
 export const scene = <S extends object>(i: SceneInstance<S>): SceneInstance => i as unknown as SceneInstance;
@@ -80,3 +80,16 @@ const PEOPLE = ['Amara Osei', 'Bruno Keller', 'Chiara Lund', 'Dev Malhotra', 'El
 const ITEMS = ['Copper kettle', 'Linen apron', 'Oak stool', 'Paper lantern', 'Reading lamp', 'Stone mortar', 'Tin whistle', 'Wool blanket', 'Glass carafe', 'Cork board', 'Brass hook', 'Clay planter'];
 export const people = (d: Dice, n: number): string[] => d.some(PEOPLE, n);
 export const items = (d: Dice, n: number): string[] => d.some(ITEMS, n);
+
+export const pass = (why: string): Verdict => ({ ok: true, why });
+export const fail = (why: string): Verdict => ({ ok: false, why });
+export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+export const cap = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
+
+export const template = (id: string, tags: string, steps: number, seconds: number, make: (d: Dice, seed: number) => SceneInstance, expected: Expected = 'complete'): SceneTemplate => ({
+  id,
+  tags: tags.split(' '),
+  expected,
+  limits: { steps, seconds },
+  make: (seed) => make(new Dice(seed), seed),
+});
