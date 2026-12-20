@@ -26,6 +26,7 @@ The first version. What works, and how well it was checked, is in `STATUS.md`; t
 
 - `bungee`: open, run, stop, status, steps, snap back, doctor, models (list, pull, probe), key, install and uninstall. `bungee models pull` asks the Ollama on this computer to download a model, after asking you.
 - `npx bungee-irci`: finds the installed app, or downloads, checks and installs it for you only, without admin rights.
+- A Mac build can be signed with an Apple Developer ID and notarised by setting environment variables (`RELEASING.md`, section 5). Updates signed by the same maker keep the person's permission switches. Not yet tried with a real certificate.
 - `bungee mcp`: Bungee's tools for another agent (for example Claude Code or Codex) over MCP. Nothing it sends can approve an action.
 
 ### Install and release

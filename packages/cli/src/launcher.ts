@@ -294,6 +294,17 @@ export function sealOf(app: string): string | null {
   }
 }
 
+/**
+ * The rule macOS knows a signed app by, which every build from the same Developer
+ * ID shares. Null for an ad hoc app: its rule is its own hash, so each build is a
+ * different app to macOS.
+ */
+export async function signerRule(app: string, run: Exec = exec): Promise<string | null> {
+  const said = await run('/usr/bin/codesign', ['-d', '-r-', app]).catch(() => '');
+  const rule = /^designated => (.+)$/m.exec(said)?.[1];
+  return rule && !rule.includes('cdhash') ? rule : null;
+}
+
 /** The privacy lists macOS keeps Bungee in: Accessibility, Screen Recording, Input Monitoring, posting input, the microphone. */
 export const PRIVACY_LISTS = ['Accessibility', 'ScreenCapture', 'ListenEvent', 'PostEvent', 'Microphone'] as const;
 
@@ -305,7 +316,7 @@ const LSREGISTER = '/System/Library/Frameworks/CoreServices.framework/Frameworks
 /**
  * Takes Bungee off the system's privacy lists. It never turns anything on.
  *
- * Bungee is signed ad hoc, so macOS knows each build by its code hash. After a
+ * macOS knows an ad hoc build by its code hash (signerRule). After a
  * new build, or a reinstall, the old switch stays on in System Settings while
  * meaning nothing, and Bungee reads "off" under a switch that shows "on".
  * Clearing the entries lets the installed build ask again. macOS takes the
@@ -348,10 +359,13 @@ export async function install(
   try {
     const archive = join(staging, file.name);
     await fetchChecked(l, file, archive, hooks.progress, hooks.fetch);
-    const before = p.os === 'darwin' ? sealOf(appIn(dir, p.os)) : null;
+    const old = appIn(dir, p.os);
+    const before = p.os === 'darwin' ? sealOf(old) : null;
+    const signer = before === null ? null : await signerRule(old, hooks.run);
     const app = await installFrom(archive, file, p, staging, hooks.run);
+    const known = before !== null && (sealOf(app) === before || (signer !== null && (await signerRule(app, hooks.run)) === signer));
     // With no app there before, one may have been deleted by hand, leaving its switches behind.
-    return { app, release, file, newBuild: before === null || sealOf(app) !== before };
+    return { app, release, file, newBuild: !known };
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }

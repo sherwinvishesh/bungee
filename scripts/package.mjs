@@ -3,19 +3,20 @@
 //
 //   node scripts/package.mjs            this platform and architecture
 //
-// Output goes to ./release/. On macOS: Bungee.app and a zip of it, signed ad hoc
-// (no Apple Developer ID; see RELEASING.md for what that means for people
-// downloading it).
+// Output goes to ./release/. On macOS: a zip of Bungee.app, signed ad hoc unless
+// the environment names an Apple Developer ID (scripts/signing.mjs; RELEASING.md
+// says what each means for people downloading it).
 //
 // The app is staged first in build/release-app/ with only what it runs: the
 // minified bundles and a package.json with no dependencies. esbuild has already
 // inlined every library, so electron-builder has nothing to collect or rebuild.
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkSignature, signingFrom } from './signing.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
@@ -32,7 +33,9 @@ const out = join(root, 'release');
 const helperName = process.platform === 'win32' ? 'bungee-helper.exe' : 'bungee-helper';
 const helper = join(root, 'build', 'helper', helperName);
 
-// Never let electron-builder look through the keychain for a signing identity.
+// Before the slow part, so settings that can't work stop it here.
+const signing = signingFrom(process.env);
+// Never let electron-builder look through the keychain for a signing identity: it gets the one named, or none.
 process.env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
 
 console.log('• Building release bundles');
@@ -107,9 +110,7 @@ const config = {
   afterPack: join(root, 'scripts', 'after-pack.cjs'),
   mac: {
     target: 'dir',
-    // Ad hoc: there is no Apple Developer ID. Hardened runtime only matters for notarising.
-    identity: '-',
-    hardenedRuntime: false,
+    ...signing.mac,
     category: 'public.app-category.productivity',
     minimumSystemVersion: '14.0',
     darkModeSupport: true,
@@ -135,6 +136,13 @@ if (!existsSync(appPath)) throw new Error(`electron-builder finished but ${appPa
 
 // Checks: signature, fuses, identity.
 run('codesign', ['--verify', '--deep', '--strict', appPath]);
+// codesign describes a signature on stderr.
+const wrong = checkSignature(signing, spawnSync('codesign', ['-dvv', appPath], { encoding: 'utf8' }).stderr);
+if (wrong.length) throw new Error(`The app is not signed as asked: ${wrong.join('; ')}.`);
+if (signing.notarize) {
+  run('xcrun', ['stapler', 'validate', appPath]);
+  run('spctl', ['--assess', '--type', 'execute', appPath]);
+}
 const exe = join(appPath, 'Contents', 'MacOS', 'Bungee');
 const wire = await getCurrentFuseWire(exe);
 const fuseState = Object.fromEntries(
@@ -169,4 +177,4 @@ console.log(`
 Packaged in ${((Date.now() - t) / 1000).toFixed(1)} s
   ${zip}  (${(statSync(zip).size / 1048576).toFixed(0)} MB; the app inside is ${appMb} MB)
   Install it with: node packages/cli/dist/bungee.cjs install --release ./release
-  signed ad hoc, fuses: ${Object.entries(fuseState).map(([k, v]) => `${k}=${v}`).join(' ')}`);
+  ${signing.words}, fuses: ${Object.entries(fuseState).map(([k, v]) => `${k}=${v}`).join(' ')}`);

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { EXIT, main, type Io } from '../src/index';
-import { MANIFEST, parseRelease, pickFile, progressBar, releaseLocation, type Place, type Release } from '../src/launcher';
+import { exec, MANIFEST, parseRelease, pickFile, progressBar, releaseLocation, type Place, type Release } from '../src/launcher';
 
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 const good = { version: '0.1.0', files: [{ os: 'darwin', arch: 'arm64', name: 'Bungee-0.1.0-mac-arm64.zip', sha256: 'a'.repeat(64), size: 10 }] };
@@ -281,5 +281,30 @@ describe.skipIf(process.platform !== 'darwin')('installing from a release server
     expect(await main(['install', '--release', from('up-b', b), '--yes'], next)).toBe(EXIT.ok);
     expect(next.cleared).toEqual([{ app, there: true }]);
     expect(next.text()).toMatch(/new build[\s\S]*Privacy & Security/);
+  });
+
+  it('keeps the switches when the new build comes from the same signer, which macOS treats as the same app', async () => {
+    const { env, at } = ownPlace('own-signed');
+    mkdirSync(join(tmp, 'signed-a'));
+    mkdirSync(join(tmp, 'signed-b'));
+    const a = fakeApp(join(tmp, 'signed-a'), 'app.bungee.desktop', 'signed a');
+    const b = fakeApp(join(tmp, 'signed-b'), 'app.bungee.desktop', 'signed b');
+    const from = (name: string, body: Buffer) => serve(name, release([{ name: 'Bungee-0.1.0-mac-arm64.zip', body }]), { 'Bungee-0.1.0-mac-arm64.zip': body });
+    /** The system's tools, with codesign answering as it would for this signer. */
+    const signer = (rule: string): Io => {
+      const t = io(env, undefined, at);
+      t.launcher!.run = (cmd, args) => (cmd.endsWith('codesign') ? Promise.resolve(rule) : exec(cmd, args));
+      return t;
+    };
+    const mine = 'designated => identifier "app.bungee.desktop" and anchor apple generic and certificate leaf[subject.OU] = AB12CD34EF\n';
+    const install = async (name: string, body: Buffer, rule: string) => {
+      const t = signer(rule) as ReturnType<typeof io>;
+      expect(await main(['install', '--release', from(name, body), '--yes'], t)).toBe(EXIT.ok);
+      return t.cleared.length;
+    };
+    expect(await install('sg-1', a, mine)).toBe(1);
+    expect(await install('sg-2', b, mine)).toBe(0);
+    // An ad hoc app is known by its own hash, so the next build is a different app to macOS.
+    expect(await install('sg-3', a, '# designated => cdhash H"0123456789abcdef0123456789abcdef01234567"\n')).toBe(1);
   });
 });

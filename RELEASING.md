@@ -80,14 +80,31 @@ Afterwards, check from a clean folder on a Mac without Bungee: `npx bungee-irci 
 
 ## 5. Signing, later
 
-The Mac app is ad hoc signed. macOS will warn the first time it opens a downloaded copy. Apps installed by `npx bungee-irci` are downloaded by Node, which does not mark them as downloaded, so this warning may not appear for them; the checksum is the check in that case.
+The Mac app is ad hoc signed unless you set the names below. For people who download it, that means two things:
 
-To remove the warning for everyone:
+- macOS blocks the first launch. They open **System Settings › Privacy & Security**, scroll down and press **Open Anyway** ([Apple's steps](https://support.apple.com/en-us/102445)). Apps installed by `npx bungee-irci` are downloaded by Node, which does not mark them as downloaded, so they may not see this; the checksum is the check in that case.
+- Every update looks like a new app to macOS, so Accessibility and Screen Recording have to be switched on again each time.
 
-1. Join the Apple Developer Program and create a Developer ID Application certificate.
-2. In `scripts/package.mjs`, replace the ad hoc identity (`identity: '-'`) with the certificate's name, and stop switching off identity discovery (the line after "Never let electron-builder look through the keychain").
-3. Add notarisation (`notarytool`) with an App Store Connect API key kept in CI secrets, then staple the ticket.
-4. Grants from Accessibility and Screen Recording are tied to the signature. People who installed an ad hoc build will need to grant them again once.
+A Developer ID certificate with notarising removes both. The build is ready for it, so nothing in the code changes:
+
+1. Join the [Apple Developer Program](https://developer.apple.com/programs/) ($99 a year when this was checked on 22 December 2026; an individual can join). Create a **Developer ID Application** certificate and install it in your keychain.
+2. In App Store Connect, create a **team** API key and download its `.p8` file. Keep it outside this folder.
+3. Package with these set:
+   ```sh
+   export CSC_NAME="Your Name (TEAMID)"            # as Keychain Access shows it
+   export APPLE_API_KEY="$HOME/keys/AuthKey_XXXX.p8"  # the path, not the text
+   export APPLE_API_KEY_ID="XXXXXXXXXX"
+   export APPLE_API_ISSUER="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+   node scripts/package.mjs
+   ```
+   It turns on the hardened runtime with `apps/desktop/native/macos/entitlements.plist`, signs, sends the app to Apple's notary service, attaches the ticket, and then checks all of that. It stops with a reason if anything is missing. The last line it prints must say "signed with Developer ID and notarised".
+4. Run `node scripts/check-release.mjs`, then open the installed app and hold ⌥ to talk once, before you upload anything.
+5. People who installed an ad hoc build grant the permissions once more. After that, updates keep them.
+6. Change "not notarised" in `README.md` and in the release notes text in `scripts/release.mjs`.
+
+In CI, also set `CSC_LINK` (the certificate as a base64 `.p12`) and `CSC_KEY_PASSWORD`, and keep all of them as secrets. The workflow in this repository sets none, so its builds are ad hoc.
+
+**Not tested:** signing with a real certificate and notarising, because there is no certificate on this computer. Tested here: the settings and the checks on the result, and that Electron runs under the hardened runtime with these permissions (with the library check off, which ad hoc signing needs). The first signed build is also the first time macOS checks that the speech library carries the same signature as the app, so step 4 matters.
 
 Windows builds should be signed with an Authenticode certificate before they are offered; until then, Windows SmartScreen will warn.
 
