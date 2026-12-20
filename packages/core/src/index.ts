@@ -28,3 +28,4 @@ export * from './files/bin';
 export * from './files/tools';
 export * from './doctor/doctor';
 export * from './doctor/system';
+export * from './report/bad-run';
