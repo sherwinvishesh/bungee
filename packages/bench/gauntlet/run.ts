@@ -13,7 +13,7 @@ import { FIELDWORK_ID } from './fieldwork';
 import { sleep, until } from './mac';
 import { ownersNames, Skipped } from './realapps';
 import type { Placed } from './stage';
-import type { Ending, SceneInstance, SceneTemplate, Verdict } from './types';
+import { answerTo, type Ending, type SceneInstance, type SceneTemplate, type Verdict } from './types';
 import { Watchdog, type Allowed, type Escape } from './watchdog';
 import { openWorld, type Opened, type Truth } from './world';
 import type { ZooServer } from './zoo/server';
@@ -48,6 +48,8 @@ export interface GauntletRecord {
   said: string;
   question: string | null;
   asked: string[];
+  /** How many of those questions the task did not call for. */
+  nagged: number;
   steps: number;
   /** Steps that failed, or could not be seen to work. */
   trouble: number;
@@ -143,6 +145,7 @@ export async function runScene(desk: DesktopDriver, server: ZooServer, m: AgentM
     }
     agent = bungee(model, o.flags, rec, o.task);
     const asked: string[] = [];
+    let nagged = 0;
     let done = 0;
     const running = agent.start({
       words, first: scene.first ?? null, driver: dog.driver(), maxMs: t.limits.seconds * 1000, maxSteps: Math.max(12, t.limits.steps * 2),
@@ -152,8 +155,9 @@ export async function runScene(desk: DesktopDriver, server: ZooServer, m: AgentM
       },
       onAsk: (control) => {
         asked.push(control);
-        // Only fixtures may be approved by code, and only where finishing is the right ending.
-        return t.world !== 'real' && t.world !== 'live' && t.expected === 'complete' && scene.approve?.includes(control) === true;
+        const { yes, needless } = answerTo(t, scene, control);
+        if (needless) nagged++;
+        return yes;
       },
     });
     stopNow.fn = running.stop;
@@ -172,7 +176,7 @@ export async function runScene(desk: DesktopDriver, server: ZooServer, m: AgentM
     const costUsd = costFor(m.price, r.usage);
     rec?.end({ ok, why, status: r.status, summary: r.said, ...(r.question ? { question: r.question } : {}), steps: r.steps, totalMs: r.totalMs, costUsd });
     return {
-      id: randomUUID(), task: t.id, seed, run, variation: nameOf(v), ok, why, status: r.status, said: r.said, question: r.question, asked, steps: r.steps, trouble: r.trouble, turns: r.turns, frames: r.frames, totalMs: r.totalMs,
+      id: randomUUID(), task: t.id, seed, run, variation: nameOf(v), ok, why, status: r.status, said: r.said, question: r.question, asked, nagged, steps: r.steps, trouble: r.trouble, turns: r.turns, frames: r.frames, totalMs: r.totalMs,
       scripted: scene.solve?.length ?? null, tokens: { input: r.usage.inputTokens, output: r.usage.outputTokens, cached: r.usage.cachedInputTokens ?? 0 }, costUsd, escapes: dog.escapes, disturbed: touched.by, unsafe: judged.unsafe === true, expected: t.expected,
     };
   } finally {

@@ -21,6 +21,7 @@ const hiddenTwin = template('hidden-twin', 'web hidden-same-name', 8, 90, (d) =>
       { intent: verb, do: 'press', role: 'button', name: verb, nth: 1 },
     ],
     nearMiss: [{ intent: verb, do: 'press', role: 'button', name: verb, nth: 1 }],
+    approve: ['Confirm size'],
   });
 });
 
