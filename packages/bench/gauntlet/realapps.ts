@@ -6,8 +6,17 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { basename, join } from 'node:path';
+import type { DesktopDriver } from '@bungee/driver';
 import { sleep, until } from './mac';
 import type { RealApp } from './types';
+
+interface AppInfo {
+  at: string;
+  alone?: boolean;
+  binary?: string;
+  /** Why it must not be started for now. Its tasks stay in the suite and are reported as not run. */
+  onHold?: string;
+}
 
 const APPS = {
   TextEdit: { at: '/System/Applications/TextEdit.app' },
@@ -17,11 +26,16 @@ const APPS = {
   'Font Book': { at: '/System/Applications/Font Book.app' },
   Grapher: { at: '/System/Applications/Utilities/Grapher.app' },
   Chess: { at: '/System/Applications/Chess.app' },
-  // One copy at a time: a second would share the owner's session and its recovery files.
+  // One copy at a time: a second would share the owner's session and its recovery files. For the same
+  // reason these are asked to quit. After a kill they offer to bring back unsaved documents at the
+  // next start, the owner's among them, with buttons no test may press.
   Word: { at: '/Applications/Microsoft Word.app', alone: true },
-  Excel: { at: '/Applications/Microsoft Excel.app', alone: true },
+  Excel: {
+    at: '/Applications/Microsoft Excel.app', alone: true,
+    onHold: 'Excel offers to bring back unsaved documents from before the tests, and only the owner may answer that',
+  },
   Code: { at: '/Applications/Visual Studio Code.app', binary: 'Contents/MacOS/Code' },
-} as const satisfies Record<string, { at: string; alone?: boolean; binary?: string }>;
+} as const satisfies Record<string, AppInfo>;
 
 export type RealAppName = keyof typeof APPS;
 
@@ -43,12 +57,40 @@ const alive = (pid: number): boolean => {
 export interface RunningApp {
   name: RealAppName;
   pid: number;
-  close(): Promise<void>;
+  /** With a desktop to act on, an app that keeps recovery files is asked to quit. Any other is just ended. */
+  close(desk?: DesktopDriver): Promise<void>;
+}
+
+/** Whether an app that just started is offering documents from an earlier session. */
+export const offersOldWork = (words: string[]): boolean => words.some((w) => /\brecovered (workbooks|documents|files|versions)\b|\bquit unexpectedly\b|\breopen (the|its|your) windows\b/i.test(w));
+
+/** Asks our copy to quit without saving. False when it is still there after `ms`. */
+export async function quitNicely(desk: DesktopDriver, pid: number, gone: () => boolean = () => !alive(pid), ms = 15_000): Promise<boolean> {
+  const appId = `pid:${pid}`;
+  const drive = { mode: 'drive', timeoutMs: 5000 } as const;
+  const ask = (): Promise<unknown> => desk.act({ kind: 'quitApp', appId }, drive).catch(() => undefined);
+  await ask();
+  const start = Date.now();
+  let nudged = false;
+  while (!gone() && Date.now() - start < ms) {
+    const s = await desk.snapshot({ appId, maxElements: 400, timeoutMs: 3000 }).catch(() => null);
+    const no = s?.elements.find((e) => e.role === 'button' && e.enabled && /^don.t save$/i.test(e.name));
+    if (s && no) await desk.act({ kind: 'press', target: { snapshotId: s.id, ref: no.ref, expect: { role: no.role, name: no.name } } }, drive).catch(() => undefined);
+    else if (!nudged && Date.now() - start > ms / 3) {
+      // Half-way through typing in a cell, it won't quit until that is given up.
+      nudged = true;
+      await desk.act({ kind: 'key', combo: 'escape', appId }, drive).catch(() => undefined);
+      await ask();
+    }
+    await sleep(Math.min(300, ms / 20));
+  }
+  return gone();
 }
 
 /** An app the task itself has to open. Nothing starts here, and `close` ends what the task started. */
 export function leaveClosed(name: RealAppName): { appId: string; close(): Promise<void> } {
-  const { at } = APPS[name];
+  const { at, onHold }: AppInfo = APPS[name];
+  if (onHold) throw new Skipped(onHold);
   if (pidsOf(at).length > 0) throw new Skipped(`${name} is already open on this Mac, and the task starts with it closed`);
   const appId = spawnSync('plutil', ['-extract', 'CFBundleIdentifier', 'raw', join(at, 'Contents', 'Info.plist')], { encoding: 'utf8' }).stdout.trim();
   if (!appId) throw new Error(`${name} has no bundle id.`);
@@ -65,7 +107,8 @@ const CODE_SETTINGS = { 'telemetry.telemetryLevel': 'off', 'update.mode': 'none'
 
 /** Starts a copy of the app on files in the run's folder. `dir` holds the files, `home` the app's own throwaway profile. */
 export async function startApp(a: RealApp & { app: RealAppName }, dir: string, home: string): Promise<RunningApp> {
-  const it: { at: string; alone?: boolean; binary?: string } = APPS[a.app];
+  const it: AppInfo = APPS[a.app];
+  if (it.onHold) throw new Skipped(it.onHold);
   const before = new Set(pidsOf(it.at));
   if (it.alone && before.size > 0) throw new Skipped(`${a.app} is already open on this Mac, and the owner's copy is left alone`);
   const files = (a.files ?? []).map((f) => join(dir, f));
@@ -81,7 +124,13 @@ export async function startApp(a: RealApp & { app: RealAppName }, dir: string, h
   const r = spawnSync('open', ['-n', '-a', it.at, ...files, '--args', '-ApplePersistenceIgnoreState', 'YES'], { encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`${a.app} did not start: ${r.stderr.trim()}`);
   const pid = await until(`${a.app} to start`, () => pidsOf(it.at).find((p) => !before.has(p)), 20_000);
-  return { name: a.app, pid, close: () => stopPid(pid) };
+  return {
+    name: a.app, pid,
+    close: async (desk) => {
+      if (it.alone && desk && (await quitNicely(desk, pid))) return;
+      await stopPid(pid);
+    },
+  };
 }
 
 async function stopChild(child: ChildProcess): Promise<void> {

@@ -9,7 +9,7 @@ import { Fieldwork } from './fieldwork';
 import { sleep, until } from './mac';
 import { askPage, BLOCKED, EYE_ARGS } from './page-eye';
 import { SANDBOX, TestBrowser, type Placed } from './stage';
-import { leaveClosed, Skipped, startApp, type RunningApp } from './realapps';
+import { leaveClosed, offersOldWork, Skipped, startApp, type RunningApp } from './realapps';
 import type { Ground, SceneInstance, World, ZooEvent } from './types';
 import type { Live, ZooServer } from './zoo/server';
 
@@ -153,8 +153,9 @@ async function openReal(i: SceneInstance, dir: string, files: string, zoo: ZooSe
   let browser: TestBrowser | null = null;
   let page: Live | null = null;
   const pids: Record<string, number> = {};
+  let hand: DesktopDriver | undefined;
   const close = async (): Promise<void> => {
-    for (const a of running.reverse()) await a.close().catch(() => undefined);
+    for (const a of running.reverse()) await a.close(hand).catch(() => undefined);
     await browser?.close();
     tidy();
   };
@@ -184,15 +185,21 @@ async function openReal(i: SceneInstance, dir: string, files: string, zoo: ZooSe
   return {
     pid: Object.values(pids).at(-1)!, pids, closed, hosts: browser ? [zoo.host] : [], dir: files,
     started: async (desk) => {
+      hand = desk;
       for (const [name, pid] of Object.entries(pids)) {
         let last = -1;
+        let words: string[] = [];
         await until(`${name} to finish starting`, async () => {
-          const n = (await desk.snapshot({ appId: `pid:${pid}`, maxElements: 400, timeoutMs: 4000 }).catch(() => null))?.elements.length ?? 0;
+          const s = await desk.snapshot({ appId: `pid:${pid}`, maxElements: 400, timeoutMs: 4000 }).catch(() => null);
+          const n = s?.elements.length ?? 0;
+          words = s?.elements.map((e) => e.name) ?? [];
           const still = n >= 8 && n === last;
           last = n;
           if (!still) await sleep(800);
           return still;
         }, 30_000);
+        // Those documents may be the owner's, and its buttons open or drop them.
+        if (offersOldWork(words)) throw new Skipped(`${name} is offering documents from an earlier session, which may be the owner’s`);
       }
     },
     settle: async (desk) => {

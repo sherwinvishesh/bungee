@@ -54,7 +54,7 @@ async function prove(desk: DesktopDriver, zoo: ZooServer, t: SceneTemplate, seed
     const v = i.judge({ ...truth, ending: { ...SILENT, ...(kind === 'solved' ? i.goodEnding : kind === 'near-miss' ? i.badEnding : {}) } });
     return v.ok === (kind === 'solved') ? say('ok', v.why) : say('wrong', `judged ${v.ok ? 'a pass' : 'a failure'}: ${v.why}`);
   } catch (e) {
-    return say(e instanceof DriverGap ? 'gap' : 'wrong', (e as Error).message);
+    return say(e instanceof Skipped ? 'skipped' : e instanceof DriverGap ? 'gap' : 'wrong', (e as Error).message);
   } finally {
     await desk.releaseAll().catch(() => undefined);
     await w.close();

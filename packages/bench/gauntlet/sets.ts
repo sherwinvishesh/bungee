@@ -13,7 +13,7 @@ const SMOKE = [
 ];
 
 /** A third of the real-app tasks, one for each app, for the variations. */
-const VARIED_REAL = ['real-append-line', 'real-sum', 'real-look-up-word', 'real-read-page', 'real-count-styles', 'real-sheet-total', 'real-editor-setting', 'real-page-zoom'];
+const VARIED_REAL = ['real-append-line', 'real-sum', 'real-look-up-word', 'real-read-page', 'real-count-styles', 'real-total-to-note', 'real-editor-setting', 'real-page-zoom'];
 
 export const SETS: Record<string, readonly string[]> = {
   smoke: SMOKE,
