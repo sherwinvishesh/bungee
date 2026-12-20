@@ -19,7 +19,7 @@ describe('the Zoo', () => {
       const i = t.make(1);
       expect(new Set(i.wordings).size, t.id).toBe(3);
       expect(i.nearMiss ?? i.badEnding, t.id).toBeDefined();
-      expect([i.html, i.mac, i.real].filter(Boolean).length, t.id).toBe(1);
+      expect([i.html, i.mac, i.real, i.live].filter(Boolean).length, t.id).toBe(1);
     }
   });
 

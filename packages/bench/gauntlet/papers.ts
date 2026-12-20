@@ -130,6 +130,25 @@ export function makePrint(to: string, html: string, size?: { width: number; heig
   }
 }
 
+/** The colour at a place in a picture, as [red, green, blue]. */
+export function pixelOf(at: string, x: number, y: number): [number, number, number] {
+  const bmp = `${at}.look.bmp`;
+  try {
+    run('/usr/bin/sips', ['-s', 'format', 'bmp', at, '--out', bmp]);
+    const b = readFileSync(bmp);
+    const [start, width, height, bytes] = [b.readUInt32LE(10), b.readInt32LE(18), b.readInt32LE(22), b.readUInt16LE(28) / 8] as const;
+    const row = Math.ceil((width * bytes) / 4) * 4;
+    // A positive height means the rows are stored from the bottom up.
+    const i = start + (height > 0 ? height - 1 - y : y) * row + x * bytes;
+    return [b[i + 2]!, b[i + 1]!, b[i]!];
+  } finally {
+    rmSync(bmp, { force: true });
+  }
+}
+
+/** A rich text file as simple HTML, so the judge can see what is bold. */
+export const rtfToHtml = (at: string): string => run('/usr/bin/textutil', ['-convert', 'html', '-stdout', at]);
+
 /** Width and height of a PNG, from its header. */
 export function pngSize(at: string): { width: number; height: number } {
   const b = readFileSync(at);

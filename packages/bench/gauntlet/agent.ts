@@ -1,7 +1,7 @@
 // The one narrow door between the runner and whatever is being tested. The runner starts a
 // task, hears what happens, and gets the final answer. Bungee is the only agent today.
 
-import { DEFAULT_TASK, Engine, Journal, matchInstant, MemoryJournalStore, type Flags, type ModelProvider, type TaskOptions, type TaskStatus, type Usage } from '@bungee/core';
+import { DEFAULT_TASK, Engine, Journal, matchInstant, MemoryJournalStore, type Flags, type JournalRecord, type ModelProvider, type TaskOptions, type TaskStatus, type Usage } from '@bungee/core';
 import type { DesktopDriver } from '@bungee/driver';
 import type { PriceInfo } from '../src/prices';
 import type { Recorder } from '../src/trace/record';
@@ -24,6 +24,8 @@ export interface Answer {
   said: string;
   question: string | null;
   steps: number;
+  /** Steps that failed, or could not be seen to work. */
+  trouble: number;
   turns: number;
   frames: number;
   totalMs: number;
@@ -56,10 +58,12 @@ export function bungee(model: ModelProvider & { close?(): Promise<void> }, flags
     start: (t) => {
       let ask: (control: string) => boolean = () => false;
       let step = (): void => undefined;
+      const store = new MemoryJournalStore();
+      let from = 0;
       const engine: Engine = new Engine({
         driver: rec ? rec.driver(t.driver) : t.driver,
         model: rec ? rec.model(model) : model,
-        journal: new Journal(new MemoryJournalStore()), os: 'mac', files: null,
+        journal: new Journal(store), os: 'mac', files: null,
         onEvent: (e) => {
           rec?.event(e);
           if (e.type === 'step' && e.status === 'done') step();
@@ -81,17 +85,21 @@ export function bungee(model: ModelProvider & { close?(): Promise<void> }, flags
         }
         ask = t.onAsk;
         step = t.onStep;
+        from = store.records.length;
         const began = performance.now();
         const short = matchInstant(t.words, { os: 'mac' });
         const fits = short && !short.steps.some((x) => x.kind === 'control') && (await engine.instantFits(short.steps, opts));
         const r = await inTime(fits ? engine.runInstant(t.words, short.steps, { ...opts, orModel: true }) : engine.run(t.words, opts), t.maxMs + GRACE_MS, stop);
-        return { status: r.status, said: r.summary, question: r.question ?? null, steps: r.steps, turns: r.turns, frames: r.frames, totalMs: Math.round(performance.now() - began), usage: r.usage };
+        return { status: r.status, said: r.summary, question: r.question ?? null, steps: r.steps, trouble: troubled(store.records.slice(from)), turns: r.turns, frames: r.frames, totalMs: Math.round(performance.now() - began), usage: r.usage };
       };
       return { answer: go(), say: (w) => void engine.steer(w, 'person'), stop };
     },
     close: async () => model.close?.(),
   };
 }
+
+/** Steps that failed, or that the look afterwards could not see working. */
+const troubled = (records: readonly JournalRecord[]): number => records.filter((x) => x.type === 'outcome' && (!x.ok || x.confirmed === false)).length;
 
 async function inTime<T>(run: Promise<T>, ms: number, stop: () => void): Promise<T> {
   let timer: NodeJS.Timeout | undefined;

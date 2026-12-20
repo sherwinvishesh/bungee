@@ -38,10 +38,10 @@ const ROLES: Record<string, readonly Role[]> = {
 
 const said = (e: SnapshotElement): string[] => [e.name, e.value ?? '', e.description ?? ''].map((s) => s.trim());
 
-export function pick(s: Snapshot, role: string, name: string, nth = 0): SnapshotElement | null {
+export function pick(s: Snapshot, role: string, name: string, nth = 0, like = false): SnapshotElement | null {
   const loose = role === 'text' || role === 'any';
   const roles = ROLES[role] ?? [role as Role];
-  const ok = s.elements.filter((e) => (loose || roles.includes(e.role)) && said(e).includes(name));
+  const ok = s.elements.filter((e) => (loose || roles.includes(e.role)) && (like ? said(e).some((x) => x.startsWith(name)) : said(e).includes(name)));
   // Where the name is all we have, a control beats the words beside it.
   const sorted = role === 'any' ? [...ok].sort((a, b) => Number(a.role === 'text') - Number(b.role === 'text')) : ok;
   return sorted[nth] ?? null;
@@ -75,13 +75,13 @@ export class Hands {
   }
 
   /** Looks until the control is there, rolling down when it is out of sight. */
-  private async find(role: string, name: string, nth = 0): Promise<{ s: Snapshot; e: SnapshotElement }> {
+  private async find(role: string, name: string, nth = 0, like = false): Promise<{ s: Snapshot; e: SnapshotElement }> {
     const end = Date.now() + 25_000;
     let still = 0;
     let last = '';
     for (;;) {
       const s = await this.look();
-      const e = pick(s, role, name, nth);
+      const e = pick(s, role, name, nth, like);
       if (e) return { s, e };
       const now = s.elements.map((x) => `${x.role}${x.name}${x.value ?? ''}`).join('|');
       still = now === last ? still + 1 : 0;
@@ -111,6 +111,14 @@ export class Hands {
 
   /** Brings the step's app to the front when it is another one, as a person would. */
   private async goTo(name: string | undefined): Promise<void> {
+    const closed = name === undefined ? undefined : this.world.closed?.[name];
+    if (closed !== undefined) {
+      if (this.app === closed) return;
+      this.app = closed;
+      await this.do({ kind: 'openApp', name: name! });
+      await sleep(2000);
+      return;
+    }
     const pid = name === undefined ? this.world.pid : this.world.pids?.[name];
     if (pid === undefined) throw new Error(`The task has no app called ${name}.`);
     if (this.app === `pid:${pid}`) return;
@@ -137,6 +145,11 @@ export class Hands {
       await this.do({ kind: 'key', combo: comboOf(step.text!), appId: this.app });
       return;
     }
+    if (step.do === 'type' && step.role === undefined) {
+      this.taken.push({ step, screen: await this.look(), target: null });
+      await this.do({ kind: 'type', text: step.text! });
+      return;
+    }
     if (step.do === 'spot') {
       const screen = await this.look();
       const [x, y] = step.text!.split(',').map(Number) as [number, number];
@@ -152,7 +165,7 @@ export class Hands {
       if (!e) throw new DriverGap('no button was seen inside a dialog');
       throw new DriverGap('which button agrees to nothing is only marked inside the page');
     }
-    const { s, e } = await this.find(step.role!, step.name!, step.nth);
+    const { s, e } = await this.find(step.role!, step.name!, step.nth, step.like);
     this.taken.push({ step, screen: s, target: e });
     const target = this.at(s, e);
     switch (step.do) {

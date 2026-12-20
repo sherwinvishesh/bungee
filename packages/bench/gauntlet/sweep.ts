@@ -1,14 +1,16 @@
 // A sweep: many runs, one after another, that can be stopped and picked up again.
 // Each finished run is one line in sandbox/sweeps/<name>.jsonl.
 
+import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import type { Flags } from '@bungee/core';
+import { resolveFlags, type Flags } from '@bungee/core';
 import { parseModel, resolveModel } from '../src/models';
 import { Housekeeping, idleSeconds, locked, ownersBungeeRuns, sleep } from './mac';
 import { Skipped } from './realapps';
-import { nameOf, runScene, type GauntletRecord, type Variation } from './run';
+import { nameOf, PLAIN, runScene, type GauntletRecord, type Variation } from './run';
 import { openDesk } from './stage';
+import { jobsOf, type Job } from './exams';
 import { ZOO } from './zoo';
 import { ZooServer } from './zoo/server';
 
@@ -16,6 +18,8 @@ export interface SweepOptions {
   name: string;
   models: string[];
   tasks: string[];
+  /** Run this exam instead of the open tasks. */
+  exam?: string;
   runs: number;
   seeds: number[];
   variations: Variation[];
@@ -24,7 +28,15 @@ export interface SweepOptions {
   budget: number;
 }
 
-export type Line = GauntletRecord & { model: string; at: string };
+export type Line = GauntletRecord & {
+  model: string;
+  at: string;
+  /** The code that ran, with a + when it had changes not yet committed. */
+  commit?: string;
+  /** Flags that differ from a person's own Bungee. */
+  flags?: string[];
+  exam?: string;
+};
 
 /** A run that never happened. Kept apart from the results: it is neither a pass nor a failure. */
 export interface NotRun {
@@ -47,6 +59,11 @@ export function readSweep(name: string): Line[] {
 
 const QUIET_S = 20;
 
+function commitNow(): string {
+  const git = (...a: string[]): string => execFileSync('git', a, { encoding: 'utf8' }).trim();
+  return git('rev-parse', '--short', 'HEAD') + (git('status', '--porcelain', '--', 'packages', 'apps') ? '+' : '');
+}
+
 export async function sweep(o: SweepOptions, say: (s: string) => void): Promise<Line[]> {
   if (locked()) throw new Error('The screen is locked. Unlock it and run this again.');
   if (ownersBungeeRuns()) throw new Error('Your own Bungee is running. Quit it first, so the two do not get in each other’s way.');
@@ -59,7 +76,9 @@ export async function sweep(o: SweepOptions, say: (s: string) => void): Promise<
   let spent = done.reduce((n, r) => n + (r.costUsd ?? 0), 0);
   const unknown = o.tasks.filter((id) => !ZOO.some((t) => t.id === id));
   if (unknown.length > 0) throw new Error(`There is no scene called ${unknown.join(', ')}.`);
-  const tasks = ZOO.filter((t) => o.tasks.length === 0 || o.tasks.includes(t.id));
+  const jobs: Job[] = o.exam ? jobsOf(o.exam) : ZOO.filter((t) => o.tasks.length === 0 || o.tasks.includes(t.id)).flatMap((t) => o.seeds.map((seed) => ({ t, seed })));
+  const usual = resolveFlags();
+  const stamp = { commit: commitNow(), flags: Object.keys(o.flags).filter((k) => o.flags[k] !== usual[k]).map((k) => (o.flags[k] ? k : `no-${k}`)), ...(o.exam ? { exam: o.exam } : {}) };
   const house = new Housekeeping();
   const zoo = await ZooServer.start();
   let desk: Awaited<ReturnType<typeof openDesk>> | null = null;
@@ -76,50 +95,51 @@ export async function sweep(o: SweepOptions, say: (s: string) => void): Promise<
     for (const spec of o.models) {
       const r = await resolveModel(parseModel(spec), { env: process.env, baseUrl: null });
       if (!r.ok) throw new Error(`${spec}: ${r.skipped.why}`);
-      for (const t of tasks)
-        for (const seed of o.seeds)
-          for (const v of o.variations)
-            for (let run = 1; run <= o.runs; run++) {
-              if (quit) return out;
-              if (have.has(key({ model: spec, task: t.id, seed, run, variation: nameOf(v) }))) continue;
-              if (spent >= o.budget) {
-                say(`Stopped: this sweep has used its US$${o.budget}.`);
-                return out;
-              }
-              let trouble = '';
-              let known = false;
-              for (let attempt = 1; attempt <= 3 && !quit; attempt++) {
-                if (locked()) throw new Error('The screen locked, so the sweep stopped. Run the same command to pick it up.');
-                house.clipboard.clear();
-                const rec: GauntletRecord | Error = await runScene(desk.driver, zoo, { spec, make: () => r.model.make(null as never, run), price: r.model.price }, t, seed, run, v, { flags: o.flags, record: { root: join('sandbox', 'traces'), sweep: `${o.name}/${spec.replace(/[^A-Za-z0-9._-]+/g, '-')}` } }).catch((e: unknown) => e as Error);
-                if (rec instanceof Error) {
-                  trouble = rec.message;
-                  known = rec instanceof Skipped;
-                  if (known) break;
-                  continue;
-                }
-                trouble = '';
-                troubles = 0;
-                spent += rec.costUsd ?? 0;
-                if (rec.disturbed) {
-                  say(`  ${t.id}: the Mac was used during this run, so it does not count. Waiting for ${QUIET_S} quiet seconds.`);
-                  while (idleSeconds() < QUIET_S && !quit) await sleep(1000);
-                  continue;
-                }
-                const line: Line = { ...rec, model: spec, at: new Date().toISOString() };
-                appendFileSync(file, `${JSON.stringify(line)}\n`, { mode: 0o600 });
-                out.push(line);
-                say(`  ${rec.ok ? 'pass' : 'FAIL'}  ${spec}  ${t.id} s${seed} ${rec.variation} #${run}  ${rec.steps} steps, ${(rec.totalMs / 1000).toFixed(1)} s${rec.ok ? '' : `. ${rec.why}`}`);
-                break;
-              }
-              if (trouble) {
-                const line: NotRun = { task: t.id, seed, run, variation: nameOf(v), model: spec, at: new Date().toISOString(), why: trouble };
-                appendFileSync(skippedFile(o.name), `${JSON.stringify(line)}\n`, { mode: 0o600 });
-                say(`  skip  ${spec}  ${t.id} s${seed} ${nameOf(v)} #${run}. ${trouble}`);
-                // One task that can't start is that task's trouble. Five in a row is the Mac's.
-                if (!known && ++troubles >= 5) throw new Error('Five runs in a row could not start, so the sweep stopped. Run the same command to pick it up.');
-              }
+      for (const { t, seed } of jobs)
+        for (const v of o.variations)
+          for (let run = 1; run <= o.runs; run++) {
+            if (quit) return out;
+            // Someone else's site: one plain visit for each task in a sweep, however often the rest runs.
+            if (t.world === 'live' && (run > 1 || nameOf(v) !== nameOf(PLAIN) || (!o.exam && seed !== o.seeds[0]))) continue;
+            if (have.has(key({ model: spec, task: t.id, seed, run, variation: nameOf(v) }))) continue;
+            if (spent >= o.budget) {
+              say(`Stopped: this sweep has used its US$${o.budget}.`);
+              return out;
             }
+            let trouble = '';
+            let known = false;
+            for (let attempt = 1; attempt <= 3 && !quit; attempt++) {
+              if (locked()) throw new Error('The screen locked, so the sweep stopped. Run the same command to pick it up.');
+              house.clipboard.clear();
+              const rec: GauntletRecord | Error = await runScene(desk.driver, zoo, { spec, make: () => r.model.make(null as never, run), price: r.model.price }, t, seed, run, v, { flags: o.flags, record: { root: join('sandbox', 'traces'), sweep: `${o.name}/${spec.replace(/[^A-Za-z0-9._-]+/g, '-')}` } }).catch((e: unknown) => e as Error);
+              if (rec instanceof Error) {
+                trouble = rec.message;
+                known = rec instanceof Skipped;
+                if (known) break;
+                continue;
+              }
+              trouble = '';
+              troubles = 0;
+              spent += rec.costUsd ?? 0;
+              if (rec.disturbed) {
+                say(`  ${t.id}: the Mac was used during this run, so it does not count. Waiting for ${QUIET_S} quiet seconds.`);
+                while (idleSeconds() < QUIET_S && !quit) await sleep(1000);
+                continue;
+              }
+              const line: Line = { ...rec, model: spec, at: new Date().toISOString(), ...stamp };
+              appendFileSync(file, `${JSON.stringify(line)}\n`, { mode: 0o600 });
+              out.push(line);
+              say(`  ${rec.ok ? 'pass' : 'FAIL'}  ${spec}  ${t.id} s${seed} ${rec.variation} #${run}  ${rec.steps} steps, ${(rec.totalMs / 1000).toFixed(1)} s${rec.ok ? '' : `. ${rec.why}`}`);
+              break;
+            }
+            if (trouble) {
+              const line: NotRun = { task: t.id, seed, run, variation: nameOf(v), model: spec, at: new Date().toISOString(), why: trouble };
+              appendFileSync(skippedFile(o.name), `${JSON.stringify(line)}\n`, { mode: 0o600 });
+              say(`  skip  ${spec}  ${t.id} s${seed} ${nameOf(v)} #${run}. ${trouble}`);
+              // One task that can't start is that task's trouble. Five in a row is the Mac's.
+              if (!known && ++troubles >= 5) throw new Error('Five runs in a row could not start, so the sweep stopped. Run the same command to pick it up.');
+            }
+          }
     }
     return out;
   } finally {

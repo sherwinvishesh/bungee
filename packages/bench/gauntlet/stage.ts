@@ -58,10 +58,10 @@ export class TestBrowser {
     readonly pid: number,
   ) {}
 
-  static async open(url: string, at: Placed): Promise<TestBrowser> {
+  static async open(url: string, at: Placed, more: string[] = []): Promise<TestBrowser> {
     mkdirSync(join(SANDBOX, 'profiles'), { recursive: true, mode: 0o700 });
     const profile = mkdtempSync(join(SANDBOX, 'profiles', 'p-'));
-    const args = [`--user-data-dir=${profile}`, `--window-position=${at.x},${at.y}`, `--window-size=${at.width},${at.height}`, '--no-first-run', '--no-default-browser-check', '--use-mock-keychain', '--password-store=basic', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--test-type', '--mute-audio', '--new-window', url];
+    const args = [`--user-data-dir=${profile}`, `--window-position=${at.x},${at.y}`, `--window-size=${at.width},${at.height}`, '--no-first-run', '--no-default-browser-check', '--use-mock-keychain', '--password-store=basic', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--test-type', '--mute-audio', ...more, '--new-window', url];
     const child = spawn(throwawayBrowser(), args, { stdio: 'ignore' });
     if (!child.pid) throw new Error('The test browser did not start.');
     return new TestBrowser(child, profile, child.pid);

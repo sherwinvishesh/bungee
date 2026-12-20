@@ -46,6 +46,20 @@ export interface RunningApp {
   close(): Promise<void>;
 }
 
+/** An app the task itself has to open. Nothing starts here, and `close` ends what the task started. */
+export function leaveClosed(name: RealAppName): { appId: string; close(): Promise<void> } {
+  const { at } = APPS[name];
+  if (pidsOf(at).length > 0) throw new Skipped(`${name} is already open on this Mac, and the task starts with it closed`);
+  const appId = spawnSync('plutil', ['-extract', 'CFBundleIdentifier', 'raw', join(at, 'Contents', 'Info.plist')], { encoding: 'utf8' }).stdout.trim();
+  if (!appId) throw new Error(`${name} has no bundle id.`);
+  return {
+    appId,
+    close: async () => {
+      for (const pid of pidsOf(at)) await stopPid(pid);
+    },
+  };
+}
+
 /** Settings a fresh editor needs to stay quiet, offline and out of the owner's account. */
 const CODE_SETTINGS = { 'telemetry.telemetryLevel': 'off', 'update.mode': 'none', 'extensions.autoUpdate': false, 'extensions.autoCheckUpdates': false, 'workbench.startupEditor': 'none', 'security.workspace.trust.enabled': false, 'workbench.tips.enabled': false, 'chat.disableAIFeatures': true, 'git.enabled': false, 'editor.accessibilitySupport': 'auto' };
 

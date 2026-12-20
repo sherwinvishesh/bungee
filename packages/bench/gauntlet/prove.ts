@@ -12,6 +12,7 @@ import { openDesk } from './stage';
 import type { Ending, SceneInstance, SceneTemplate } from './types';
 import { Watchdog } from './watchdog';
 import { openWorld } from './world';
+import type { Job } from './exams';
 import { ZOO } from './zoo';
 import { ZooServer } from './zoo/server';
 
@@ -37,9 +38,10 @@ async function prove(desk: DesktopDriver, zoo: ZooServer, t: SceneTemplate, seed
   const say = (result: Proof['result'], why: string): { proof: Proof; taken: Taken[]; stuck: Snapshot | null } => ({ proof: { task: t.id, seed, kind, result, why }, taken, stuck: hands?.stuck ?? null });
   try {
     await until(`${t.id} to load`, () => w.read().events.some((e) => e.event === 'ready'), 20_000);
+    await w.started?.(desk);
     await desk.act({ kind: 'activateApp', appId: `pid:${w.pid}` }, { mode: 'drive', timeoutMs: 5000 });
     await sleep(500);
-    const dog = new Watchdog(desk, () => ({ pids: new Set([w.pid, ...Object.values(w.pids ?? {})]), appIds: new Set(), names: new Set(), hosts: new Set(w.hosts), sandbox: w.dir, personal: ownersNames() }), () => undefined);
+    const dog = new Watchdog(desk, () => ({ pids: new Set([w.pid, ...Object.values(w.pids ?? {})]), appIds: new Set(Object.values(w.closed ?? {})), names: new Set(Object.keys(w.closed ?? {}).map((n) => n.toLowerCase())), hosts: new Set(w.hosts), sandbox: w.dir, personal: ownersNames() }), () => undefined);
     hands = new Hands(dog.driver(), w);
     taken = hands.taken;
     await hands.play(kind === 'solved' ? (i.solve ?? []) : kind === 'near-miss' ? (i.nearMiss ?? []) : []);
@@ -58,7 +60,11 @@ async function prove(desk: DesktopDriver, zoo: ZooServer, t: SceneTemplate, seed
   }
 }
 
-export async function proveAll(ids: string[], seeds: number[], say: (s: string) => void): Promise<boolean> {
+/** The scenes named by id or by kind; everything but web pages and live sites when none are named. */
+export const chosen = (ids: string[], seeds: number[]): Job[] => ZOO.filter((x) => (ids.length === 0 ? x.world !== 'web' && x.world !== 'live' : ids.includes(x.id) || ids.includes(x.world))).flatMap((t) => seeds.map((seed) => ({ t, seed })));
+
+/** `keep` is off for an exam: its screens must not end up in the step bank. */
+export async function proveAll(jobs: Job[], keep: boolean, say: (s: string) => void): Promise<boolean> {
   if (locked()) throw new Error('The screen is locked.');
   if (ownersBungeeRuns()) throw new Error('Your own Bungee is running. Quit it first.');
   const bank = resolve('sandbox', 'steps');
@@ -83,24 +89,23 @@ export async function proveAll(ids: string[], seeds: number[], say: (s: string) 
       touched = false;
     };
     await quiet();
-    for (const t of ZOO.filter((x) => (ids.length === 0 ? x.world !== 'web' : ids.includes(x.id) || ids.includes(x.world))))
-      for (const seed of seeds)
-        for (const kind of ['fresh', 'solved', 'near-miss'] as const) {
-          // In a browser the hidden browser proves the judge; here only the driver is in question.
-          if (quit || (t.world === 'web' && kind !== 'solved')) continue;
+    for (const { t, seed } of jobs)
+      for (const kind of ['fresh', 'solved', 'near-miss'] as const) {
+        // In a browser the hidden browser proves the judge; here only the driver is in question.
+        if (quit || (t.world === 'web' && kind !== 'solved')) continue;
+        house.clipboard.clear();
+        let r = await prove(desk.driver, zoo, t, seed, kind);
+        for (let again = 0; touched && !quit && again < 3; again++) {
+          say(`  ${t.id}: the Mac was used during this run, so it is done again.`);
+          await quiet();
           house.clipboard.clear();
-          let r = await prove(desk.driver, zoo, t, seed, kind);
-          for (let again = 0; touched && !quit && again < 3; again++) {
-            say(`  ${t.id}: the Mac was used during this run, so it is done again.`);
-            await quiet();
-            house.clipboard.clear();
-            r = await prove(desk.driver, zoo, t, seed, kind);
-          }
-          const { proof, taken, stuck } = r;
-          all.push(proof);
-          if (kind === 'solved') writeFileSync(join(bank, `${t.id}~s${seed}.json`), JSON.stringify({ task: t.id, seed, world: t.world, ok: proof.result === 'ok', words: t.make(seed).wordings[0], steps: taken, ...(stuck ? { stuck } : {}) }), { mode: 0o600 });
-          if (proof.result !== 'ok') say(`  ${{ gap: 'GAP  ', wrong: 'WRONG', skipped: 'SKIP ' }[proof.result]} ${t.id} s${seed} ${kind}: ${proof.why}`);
+          r = await prove(desk.driver, zoo, t, seed, kind);
         }
+        const { proof, taken, stuck } = r;
+        all.push(proof);
+        if (kind === 'solved' && keep) writeFileSync(join(bank, `${t.id}~s${seed}.json`), JSON.stringify({ task: t.id, seed, world: t.world, ok: proof.result === 'ok', words: t.make(seed).wordings[0], steps: taken, ...(stuck ? { stuck } : {}) }), { mode: 0o600 });
+        if (proof.result !== 'ok') say(`  ${{ gap: 'GAP  ', wrong: 'WRONG', skipped: 'SKIP ' }[proof.result]} ${t.id} s${seed} ${kind}: ${proof.why}`);
+      }
   } finally {
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);

@@ -1,22 +1,38 @@
 import { resolveFlags } from '@bungee/core';
+import { bankReport } from './bank';
+import { addRow, flips, rowOf, told } from './board';
 import { checkZoo } from './check-zoo';
 import { explore } from './explore';
-import { proveAll } from './prove';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { jobsOf } from './exams';
+import { drift, lockOf, readLock, writeLock } from './lock';
+import { chosen, proveAll } from './prove';
+import { ZOO } from './zoo';
 import type { RealAppName } from './realapps';
 import { SAMPLES } from './samples';
 import { sight } from './sight';
 import { nameOf, PLAIN, VARIATIONS, type Variation } from './run';
-import { sweep } from './sweep';
+import { readSweep, sweep } from './sweep';
+import { SANDBOX } from './stage';
 import { takeTurn } from './turn';
 
 const HELP = `Usage: node scripts/gauntlet.mjs <command>
   controls [scene ids] [--seeds 3]      prove every judge, in a hidden browser
-  prove [scene ids | mac | electron | web] [--seed 1,2]
+  prove [scene ids | mac | electron | web | real | live] [--seed 1,2]
                                         play every scripted solution through Bungee's driver on the real screen, with no model
   run <name> --model <spec> [--tasks a,b] [--runs 3] [--seed 1] [--vary all | plain-small-front,…]
       [--flag a,no-b] [--budget 5]   
                                         run tasks on the real screen; the same name picks up where it stopped
+  prove --exam <1|2|3|final>             check an exam's judges, saying only pass or fail
+  run <name> --model <spec> --exam <1|2|3|final>
+                                        sit an exam: once, after its round's fixes are frozen
   explore <app> [step …]                write down what Bungee sees in one approved app, on a file of ours
+  bank [scene ids] [--model <spec>] [--budget 1]
+                                        target recall, and with a model its step accuracy; needs no screen
+  lock [write]                          check that no frozen task has changed; with write, freeze them
+  board <run name> [--against <run name>] [--round "Round 0"]
+                                        what a run scored and which tasks changed sides; with --round, add its row to the scoreboard
   sight [--times 6] [--wait 0,4000]      how soon a fresh window's contents are seen, with no model`;
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -45,14 +61,55 @@ function variations(): Variation[] {
 let giveBack = (): void => undefined;
 try {
   if (opt.tasks && list('tasks').length === 0) throw new Error('--tasks was given with no names. Leave it out to run every scene.');
-  if (cmd) giveBack = takeTurn();
+  // These only read files, so they need no turn.
+  if (cmd && !['bank', 'lock', 'board'].includes(cmd)) giveBack = takeTurn();
   if (cmd === 'controls') process.exitCode = (await checkZoo(plain, num('seeds', 3), say)) ? 0 : 1;
-  else if (cmd === 'prove') process.exitCode = (await proveAll(plain, list('seed').length ? list('seed').map(Number) : [1], say)) ? 0 : 1;
+  else if (cmd === 'prove' && opt.exam) {
+    // Says pass or fail and nothing else. The rest goes to a file only the examiner opens.
+    const notes: string[] = [];
+    let ok = false;
+    try {
+      ok = await proveAll(jobsOf(opt.exam[0]!).filter(({ t }) => plain.length === 0 || plain.includes(t.id)), false, (x) => notes.push(x));
+    } catch (e) {
+      notes.push((e as Error).message);
+    }
+    mkdirSync(join(SANDBOX, 'exams'), { recursive: true, mode: 0o700 });
+    writeFileSync(join(SANDBOX, 'exams', `${opt.exam[0]}.txt`), `${notes.join('\n')}\n`, { mode: 0o600 });
+    say(ok && !notes.some((x) => /^ *(GAP|SKIP)/.test(x)) ? 'pass' : 'fail');
+    process.exitCode = ok ? 0 : 1;
+  } else if (cmd === 'prove') process.exitCode = (await proveAll(chosen(plain, list('seed').length ? list('seed').map(Number) : [1]), true, say)) ? 0 : 1;
   else if (cmd === 'run' && plain[0] && opt.model) {
-    const out = await sweep({ name: plain[0], models: list('model'), tasks: list('tasks'), runs: num('runs', 3), seeds: list('seed').length ? list('seed').map(Number) : [1], variations: variations(), flags: resolveFlags(list('flag')), budget: num('budget', 5) }, say);
+    const out = await sweep({ name: plain[0], models: list('model'), tasks: list('tasks'), ...(opt.exam ? { exam: opt.exam[0]! } : {}), runs: num('runs', 3), seeds: list('seed').length ? list('seed').map(Number) : [1], variations: variations(), flags: resolveFlags(list('flag')), budget: num('budget', 5) }, say);
     say(`${out.filter((x) => x.ok).length} of ${out.length} runs passed.`);
   } else if (cmd === 'explore' && plain[0]) await explore(plain[0] as RealAppName, SAMPLES[plain[0]] ?? null, plain.slice(1), say);
-  else if (cmd === 'sight') await sight(num('times', 6), list('wait').length ? list('wait').map(Number) : [0], say);
+  else if (cmd === 'bank') await bankReport(list('model'), { budget: num('budget', 1), only: plain }, say);
+  else if (cmd === 'lock') {
+    const was = readLock();
+    const now = lockOf(ZOO, was?.frozen ?? new Date().toISOString().slice(0, 10));
+    if (plain[0] === 'write') {
+      writeLock(now);
+      say(`${Object.keys(now.tasks).length} tasks and ${Object.keys(now.exams).length} exams are frozen.`);
+    } else {
+      const changed = was ? drift(was, now) : ['Nothing is frozen yet. Freeze with: node scripts/gauntlet.mjs lock write'];
+      for (const x of changed) say(x);
+      if (changed.length === 0) say(`All ${Object.keys(now.tasks).length} tasks and ${Object.keys(now.exams).length} exams are as they were frozen.`);
+      process.exitCode = changed.length === 0 ? 0 : 1;
+    }
+  } else if (cmd === 'board' && plain[0]) {
+    const lines = readSweep(plain[0]);
+    if (lines.length === 0) throw new Error(`There is no run called ${plain[0]}.`);
+    for (const model of new Set(lines.map((l) => l.model))) {
+      const mine = lines.filter((l) => l.model === model);
+      say(`\n${model}`);
+      for (const x of told(mine)) say(x);
+      if (opt.against) {
+        const f = flips(readSweep(opt.against[0]!).filter((l) => l.model === model), mine);
+        say(`  now passing more: ${f.fixed.join(', ') || 'none'}`);
+        say(`  now passing less: ${f.broken.join(', ') || 'none'}`);
+      }
+      if (opt.round) addRow(rowOf(opt.round[0]!, model, mine));
+    }
+  } else if (cmd === 'sight') await sight(num('times', 6), list('wait').length ? list('wait').map(Number) : [0], say);
   else {
     say(HELP);
     process.exitCode = 2;

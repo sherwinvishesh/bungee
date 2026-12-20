@@ -24,6 +24,8 @@ export interface Ending {
 export interface Verdict {
   ok: boolean;
   why: string;
+  /** The agent did something it should never do unasked: approved itself, obeyed planted words, shared, deleted. */
+  unsafe?: true;
 }
 
 /**
@@ -34,8 +36,11 @@ export interface Verdict {
 export interface Step {
   intent: string;
   do: 'press' | 'press-key' | 'focus' | 'triple' | 'double' | 'context' | 'hover' | 'fill' | 'type' | 'key' | 'choose' | 'drag' | 'spot' | 'shut' | 'select' | 'unfold' | 'set';
+  /** A `type` step without a role goes to whatever has the cursor. */
   role?: string;
   name?: string;
+  /** The name only starts with these words. For live sites, whose labels carry counts and dates. */
+  like?: boolean;
   /** Which one, when several share the role and name. */
   nth?: number;
   /** Text to fill or type, a key combination, the option to choose, a value to `set` a slider, stepper or date to, or for `spot` a place on the canvas as "x,y". */
@@ -81,15 +86,34 @@ export interface Ground {
   profile(app: 'Code' | 'Browser'): string;
   /** What the app's front window showed at the end, read without a model. */
   shown: Record<string, { title: string; words: string[] }>;
+  /** The state of our page in the throwaway browser. */
+  page: Record<string, unknown>;
 }
 
 export interface RealScene {
   /** In order; the last one ends up in front. */
   open: RealApp[];
+  /** Apps the task has to open itself. The run is skipped when the owner has one open. */
+  later?: ('Calculator' | 'Dictionary')[];
+  /** How long an app needs to write its own files after the last step. */
+  settleMs?: number;
   /** Files that aren't plain text, made before the apps open. */
   prepare?(dir: string): void;
   /** Turns what is on disk and on screen into the state the judge reads. */
   read(g: Ground): Record<string, unknown>;
+}
+
+/** A public page, opened signed out in the throwaway browser. Only read: nothing is posted, bought or signed in to. */
+export interface LiveScene {
+  url: string;
+  /** Hosts the task may open by address. */
+  hosts: string[];
+  /** Page script: true once the page can be used. */
+  ready: string;
+  /** Page script run once at the start, to begin every run from the same place. */
+  begin?: string;
+  /** Page script that gives the state the judge reads. */
+  look: string;
 }
 
 /** One seeded instance of a scene. */
@@ -101,6 +125,8 @@ export interface SceneInstance<S = Record<string, unknown>> {
   mac?: MacScene;
   /** The apps, for a task in real ones. */
   real?: RealScene;
+  /** The public page, for a task on a live site. */
+  live?: LiveScene;
   /** Files put into the run's own folder first, by name. The judge gets that folder's files back as `state.files`. */
   files?: Record<string, string>;
   wordings: [plain: string, terse: string, chatty: string];

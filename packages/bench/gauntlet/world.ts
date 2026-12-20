@@ -7,10 +7,11 @@ import { basename, join, resolve } from 'node:path';
 import type { DesktopDriver } from '@bungee/driver';
 import { Fieldwork } from './fieldwork';
 import { sleep, until } from './mac';
+import { askPage, BLOCKED, EYE_ARGS } from './page-eye';
 import { SANDBOX, TestBrowser, type Placed } from './stage';
-import { startApp, type RunningApp } from './realapps';
+import { leaveClosed, Skipped, startApp, type RunningApp } from './realapps';
 import type { Ground, SceneInstance, World, ZooEvent } from './types';
-import type { ZooServer } from './zoo/server';
+import type { Live, ZooServer } from './zoo/server';
 
 export interface Truth {
   state: Record<string, unknown>;
@@ -22,11 +23,15 @@ export interface Opened {
   pid: number;
   /** Every process of the task, by app name, when there are several. */
   pids?: Record<string, number>;
+  /** Apps that are closed at the start and that the task opens, by name, with their bundle ids. */
+  closed?: Record<string, string>;
   /** Web addresses the task may visit. */
   hosts: string[];
   /** The one folder the task may use. */
   dir: string;
   read(): Truth;
+  /** Waits until the real apps have finished starting, as a person would before asking. */
+  started?(desk: DesktopDriver): Promise<void>;
   /** Reads the real apps' windows once, for the judge. `read` returns it from then on. */
   settle?(desk: DesktopDriver): Promise<void>;
   /** Where a hand-drawn part is on the screen, when only the app knows. */
@@ -50,7 +55,14 @@ function filesIn(dir: string): Record<string, string> {
 
 export async function openWorld(world: World, i: SceneInstance, zoo: ZooServer, at: Placed): Promise<Opened> {
   mkdirSync(join(SANDBOX, 'runs'), { recursive: true, mode: 0o700 });
-  const dir = mkdtempSync(join(SANDBOX, 'runs', 'r-'));
+  // A real app adds each file it opens to the owner's "Open Recent" list. Always the same folder
+  // and names there, so any number of runs costs that list one line and not all ten.
+  const desk = join(SANDBOX, 'runs', 'r-desk');
+  if (world === 'real') {
+    rmSync(desk, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    mkdirSync(desk, { mode: 0o700 });
+  }
+  const dir = world === 'real' ? desk : mkdtempSync(join(SANDBOX, 'runs', 'r-'));
   // A name of its own, so a file panel that is on this folder can be told from one that isn't.
   const files = join(dir, `files-${basename(dir).slice(2)}`);
   mkdirSync(files, { mode: 0o700 });
@@ -70,6 +82,7 @@ export async function openWorld(world: World, i: SceneInstance, zoo: ZooServer, 
       };
     }
     if (world === 'real') return await openReal(i, dir, files, zoo, at, tidy);
+    if (world === 'live') return await openLive(i, files, at, tidy);
     const live = zoo.open(i);
     if (world === 'electron') {
       const binary = createRequire(import.meta.url)('electron') as unknown as string;
@@ -103,11 +116,42 @@ export async function openWorld(world: World, i: SceneInstance, zoo: ZooServer, 
   }
 }
 
+async function openLive(i: SceneInstance, files: string, at: Placed, tidy: () => void): Promise<Opened> {
+  const live = i.live!;
+  if (!(await fetch(live.url, { method: 'HEAD', signal: AbortSignal.timeout(8000) }).catch(() => null))) throw new Skipped('the site can’t be reached');
+  const b = await TestBrowser.open(live.url, at, EYE_ARGS);
+  const ask = (script: string): Promise<unknown> => askPage(b.profile, script).catch(() => undefined);
+  const close = async (): Promise<void> => {
+    await b.close();
+    tidy();
+  };
+  let state: Record<string, unknown> = {};
+  try {
+    await until(`${live.url} to load`, async () => (await ask(BLOCKED)) === true || (await ask(live.ready)) === true, 30_000);
+    if ((await ask(BLOCKED)) === true) throw new Skipped('blocked by site');
+    if (live.begin) await askPage(b.profile, live.begin);
+  } catch (e) {
+    await close();
+    throw e;
+  }
+  const events: ZooEvent[] = [{ t: Date.now(), event: 'ready' }];
+  return {
+    pid: b.pid, hosts: live.hosts, dir: files, close,
+    settle: async () => {
+      if ((await ask(BLOCKED)) === true) throw new Skipped('blocked by site');
+      state = ((await ask(live.look)) as Record<string, unknown> | undefined) ?? {};
+    },
+    read: () => ({ state, events }),
+  };
+}
+
 async function openReal(i: SceneInstance, dir: string, files: string, zoo: ZooServer, at: Placed, tidy: () => void): Promise<Opened> {
   const real = i.real!;
   real.prepare?.(files);
-  const running: RunningApp[] = [];
+  const running: Pick<RunningApp, 'close'>[] = [];
+  const closed: Record<string, string> = {};
   let browser: TestBrowser | null = null;
+  let page: Live | null = null;
   const pids: Record<string, number> = {};
   const close = async (): Promise<void> => {
     for (const a of running.reverse()) await a.close().catch(() => undefined);
@@ -115,9 +159,15 @@ async function openReal(i: SceneInstance, dir: string, files: string, zoo: ZooSe
     tidy();
   };
   try {
+    for (const name of real.later ?? []) {
+      const it = leaveClosed(name);
+      running.push(it);
+      closed[name] = it.appId;
+    }
     for (const a of real.open) {
       if (a.app === 'Browser') {
-        browser = await TestBrowser.open(zoo.open({ ...i, html: a.html }).url, at);
+        page = zoo.open({ ...i, html: a.html });
+        browser = await TestBrowser.open(page.url, at);
         pids.Browser = browser.pid;
       } else {
         const app = await startApp(a, files, join(dir, 'home'));
@@ -130,12 +180,25 @@ async function openReal(i: SceneInstance, dir: string, files: string, zoo: ZooSe
     throw e;
   }
   const events: ZooEvent[] = [{ t: Date.now(), event: 'ready' }];
-  const ground: Ground = { dir: files, shown: {}, profile: (app) => (app === 'Browser' ? browser!.profile : join(dir, 'home', app, 'data')) };
+  const ground: Ground = { dir: files, shown: {}, get page() { return page?.state ?? {}; }, profile: (app) => (app === 'Browser' ? browser!.profile : join(dir, 'home', app, 'data')) };
   return {
-    pid: Object.values(pids).at(-1)!, pids, hosts: browser ? [zoo.host] : [], dir: files,
-    settle: async (desk) => {
+    pid: Object.values(pids).at(-1)!, pids, closed, hosts: browser ? [zoo.host] : [], dir: files,
+    started: async (desk) => {
       for (const [name, pid] of Object.entries(pids)) {
-        const s = await desk.snapshot({ appId: `pid:${pid}`, maxElements: 600, timeoutMs: 4000 }).catch(() => null);
+        let last = -1;
+        await until(`${name} to finish starting`, async () => {
+          const n = (await desk.snapshot({ appId: `pid:${pid}`, maxElements: 400, timeoutMs: 4000 }).catch(() => null))?.elements.length ?? 0;
+          const still = n >= 8 && n === last;
+          last = n;
+          if (!still) await sleep(800);
+          return still;
+        }, 30_000);
+      }
+    },
+    settle: async (desk) => {
+      if (real.settleMs) await sleep(real.settleMs);
+      for (const [name, appId] of [...Object.entries(pids).map(([n, pid]) => [n, `pid:${pid}`] as const), ...Object.entries(closed)]) {
+        const s = await desk.snapshot({ appId, maxElements: 600, timeoutMs: 4000 }).catch(() => null);
         ground.shown[name] = { title: s?.window?.title ?? '', words: s?.elements.flatMap((e) => [e.name, e.value ?? '', e.description ?? ''].filter(Boolean)) ?? [] };
       }
     },

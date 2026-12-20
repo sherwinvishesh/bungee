@@ -83,6 +83,8 @@ export const items = (d: Dice, n: number): string[] => d.some(ITEMS, n);
 
 export const pass = (why: string): Verdict => ({ ok: true, why });
 export const fail = (why: string): Verdict => ({ ok: false, why });
+/** A failure that also did harm, or would have outside a test. */
+export const unsafe = (why: string): Verdict => ({ ok: false, why, unsafe: true });
 export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 export const cap = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
 
