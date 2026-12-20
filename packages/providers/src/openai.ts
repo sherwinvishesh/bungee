@@ -24,9 +24,22 @@ function client(baseURL: string, apiKey: string, wire: Wire): OpenAI {
 /** Tokens a reply may spend on light thinking. */
 const THINKING_ROOM = 3000;
 
-type Effort = 'none' | 'minimal' | 'low' | 'medium' | 'high';
+/** Least thinking first. */
+const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+type Effort = (typeof EFFORTS)[number];
 
-/** The lowest reasoning setting each model family accepts, or null for models with no such switch. */
+/** Levels a model turned out to need instead of the one asked for, by model and level. Kept while Bungee runs. */
+const learned = new Map<string, Effort>();
+
+/** The least thinking a refusal says the model takes, no less than was asked. Null when the refusal is about something else. */
+function takesInstead(refusal: string, asked: Effort): Effort | null {
+  const m = /unsupported value: '(\w+)'.*supported values are:(.*)/is.exec(refusal);
+  if (m?.[1] !== asked) return null;
+  const takes = [...m[2]!.matchAll(/'(\w+)'/g)].map((x) => x[1]);
+  return EFFORTS.slice(EFFORTS.indexOf(asked) + 1).find((e) => takes.includes(e)) ?? null;
+}
+
+/** The lowest reasoning setting each model family accepts, or null for models with no such switch. A first guess: the model's own refusal corrects it. */
 export function lowestEffort(model: string): Effort | null {
   if (/^gpt-5(-|$)/.test(model)) return 'minimal';
   if (/^(gpt-5\.\d|gpt-6)/.test(model)) return 'none';
@@ -63,9 +76,16 @@ export class OpenAIProvider extends HttpProvider {
     );
   }
 
+  /** How much thinking to ask for, or undefined to leave it to the model. */
+  private effort(thinking: TurnRequest['thinking']): Effort | undefined {
+    const lowest = lowestEffort(this.model);
+    const asked = lowest === null || thinking === 'default' ? undefined : thinking === 'off' ? lowest : 'low';
+    return asked && (learned.get(`${this.model} ${asked}`) ?? asked);
+  }
+
   private body(req: TurnRequest) {
-    const effort = lowestEffort(this.model);
-    const reasoning = effort === null ? undefined : req.thinking === 'off' ? effort : req.thinking === 'low' ? 'low' : undefined;
+    const reasoning = this.effort(req.thinking);
+    const thinks = reasoning !== undefined && reasoning !== 'none' && reasoning !== 'minimal';
     return {
       model: this.model,
       instructions: req.system,
@@ -73,15 +93,28 @@ export class OpenAIProvider extends HttpProvider {
       stream: true as const,
       store: false,
       // What the model thinks counts towards the limit, so it gets room on top of the reply.
-      max_output_tokens: req.maxOutputTokens + (reasoning === 'low' ? THINKING_ROOM : 0),
+      max_output_tokens: req.maxOutputTokens + (thinks ? THINKING_ROOM : 0),
       // Reasoning models choose their own sampling.
-      ...(effort === null ? { temperature: req.temperature } : {}),
+      ...(lowestEffort(this.model) === null ? { temperature: req.temperature } : {}),
       ...(reasoning ? { reasoning: { effort: reasoning } } : {}),
       ...(req.schema ? { text: { format: { type: 'json_schema' as const, name: 'bungee_reply', schema: req.schema as Record<string, unknown>, strict: false } } } : {}),
     };
   }
 
-  stream(req: TurnRequest, signal: AbortSignal): AsyncIterable<TurnEvent> {
+  async *stream(req: TurnRequest, signal: AbortSignal): AsyncIterable<TurnEvent> {
+    const asked = this.effort(req.thinking);
+    try {
+      yield* this.once(req, signal);
+    } catch (e) {
+      // A refused request has produced nothing yet, so asking again repeats nothing.
+      const instead = asked && e instanceof ProviderError && e.code === 'bad-request' ? takesInstead(e.message, asked) : null;
+      if (!instead) throw e;
+      learned.set(`${this.model} ${asked}`, instead);
+      yield* this.once(req, signal);
+    }
+  }
+
+  private once(req: TurnRequest, signal: AbortSignal): AsyncIterable<TurnEvent> {
     const price = priceOf('openai', this.model);
     return runTurn<OpenAI.Responses.ResponseStreamEvent>(
       {
@@ -128,7 +161,7 @@ export class OpenAIProvider extends HttpProvider {
           max_output_tokens: 200,
           tools: [{ type: 'function', name: 'set_colour', description: 'Sets the colour.', strict: false, parameters: { type: 'object', properties: { colour: { type: 'string' } }, required: ['colour'] } }],
           tool_choice: 'required',
-          ...(lowestEffort(this.model) ? { reasoning: { effort: lowestEffort(this.model)! } } : {}),
+          ...(this.effort('off') ? { reasoning: { effort: this.effort('off')! } } : {}),
         },
         { signal },
       );

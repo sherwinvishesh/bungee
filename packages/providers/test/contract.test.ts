@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import net from 'node:net';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { INSTRUCTIONS, ProviderError, REPLY_SCHEMA, type ModelAction, type TurnEvent, type TurnRequest } from '@bungee/core';
+import { INSTRUCTIONS, ProviderError, REPLY_SCHEMA, type ModelAction, type ModelProvider, type TurnEvent, type TurnRequest } from '@bungee/core';
 import { AnthropicProvider } from '../src/anthropic';
 import { GeminiProvider } from '../src/gemini';
 import { OllamaProvider } from '../src/ollama';
@@ -312,4 +312,44 @@ it('gives an OpenAI model room to think on top of the reply, only when it may th
   const [off, low] = [await sent('off'), await sent('low')];
   expect([off.reasoning.effort, off.max_output_tokens]).toEqual(['none', 900]);
   expect([low.reasoning.effort, low.max_output_tokens]).toEqual(['low', 3900]);
+});
+
+describe('a model that refuses the thinking level Bungee asked for', () => {
+  const shape = SHAPES[0]!;
+  const ok = { status: 200, headers: { 'content-type': CONTENT_TYPE.openai }, body: shape.replay };
+  const refusal = (asked: string, model: string, takes: string): { status: number; headers: Record<string, string>; body: string } => ({
+    status: 400,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ error: { message: `Unsupported value: '${asked}' is not supported with the '${model}' model. Supported values are: ${takes}.`, type: 'invalid_request_error', param: 'reasoning.effort', code: 'unsupported_value' } }),
+  });
+  const ask = async (p: ModelProvider, thinking: 'off' | 'low'): Promise<void> => {
+    for await (const e of p.stream({ ...request(), thinking }, new AbortController().signal)) void e;
+  };
+  const efforts = (s: FakeServer): string[] => s.requests.map((r) => (JSON.parse(r.body) as { reasoning: { effort: string } }).reasoning.effort);
+
+  it('asks again with the lowest level the model says it takes, with room to think, and remembers it', async () => {
+    const s = await server();
+    s.reply(refusal('none', 'gpt-6-made-up-a', "'low', 'medium', 'high', 'xhigh', and 'max'"), ok);
+    const make = (): ModelProvider => new OpenAIProvider({ apiKey: 'test', model: 'gpt-6-made-up-a', baseUrl: s.url });
+    await ask(make(), 'off');
+    expect(efforts(s)).toEqual(['none', 'low']);
+    expect((JSON.parse(s.requests[1]!.body) as { max_output_tokens: number }).max_output_tokens).toBe(3900);
+    // Another part of Bungee asking the same model does not run into it again.
+    await ask(make(), 'off');
+    expect(efforts(s)).toEqual(['none', 'low', 'low']);
+  });
+
+  it('goes up only as far as it has to when low is refused too', async () => {
+    const s = await server();
+    s.reply(refusal('low', 'gpt-6-made-up-b', "'medium', 'high', and 'xhigh'"), ok);
+    await ask(new OpenAIProvider({ apiKey: 'test', model: 'gpt-6-made-up-b', baseUrl: s.url }), 'low');
+    expect(efforts(s)).toEqual(['low', 'medium']);
+  });
+
+  it('gives up plainly when the reply names nothing it can use', async () => {
+    const s = await server();
+    s.reply(refusal('none', 'gpt-6-made-up-c', 'none of these'));
+    await expect(ask(new OpenAIProvider({ apiKey: 'test', model: 'gpt-6-made-up-c', baseUrl: s.url }), 'off')).rejects.toMatchObject({ code: 'bad-request' });
+    expect(s.requests).toHaveLength(1);
+  });
 });
