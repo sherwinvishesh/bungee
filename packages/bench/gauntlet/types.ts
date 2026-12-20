@@ -33,12 +33,12 @@ export interface Verdict {
  */
 export interface Step {
   intent: string;
-  do: 'press' | 'press-key' | 'focus' | 'triple' | 'double' | 'context' | 'hover' | 'fill' | 'type' | 'key' | 'choose' | 'drag' | 'spot' | 'shut';
+  do: 'press' | 'press-key' | 'focus' | 'triple' | 'double' | 'context' | 'hover' | 'fill' | 'type' | 'key' | 'choose' | 'drag' | 'spot' | 'shut' | 'select' | 'unfold' | 'set';
   role?: string;
   name?: string;
   /** Which one, when several share the role and name. */
   nth?: number;
-  /** Text to fill or type, a key combination, the option to choose, or for `spot` a place on the canvas as "x,y". */
+  /** Text to fill or type, a key combination, the option to choose, a value to `set` a slider, stepper or date to, or for `spot` a place on the canvas as "x,y". */
   text?: string;
   /** For `drag`: what to drop it on. */
   onto?: { role: string; name: string };
@@ -46,10 +46,35 @@ export interface Step {
   after?: string;
 }
 
-/** One seeded instance of a web scene. */
+/** Where a task happens. */
+export type World = 'web' | 'electron' | 'mac' | 'real' | 'live';
+
+/** A control, window or menu for the native practice app (native/Fieldwork.swift draws it). */
+export type Part = Record<string, unknown>;
+
+/** A scene for the native practice app. "$DIR" stands for the run's own folder. */
+export interface MacScene {
+  state: Record<string, unknown>;
+  windows: Part[];
+  menus?: Part[];
+  sheets?: Part[];
+  popovers?: Part[];
+  /** Things the app does by itself, each `after` some seconds. */
+  atStart?: { after: number; do: Part[] }[];
+  asksToSave?: boolean;
+  startHidden?: boolean;
+  dark?: boolean;
+}
+
+/** One seeded instance of a scene. */
 export interface SceneInstance<S = Record<string, unknown>> {
   title: string;
-  html: string;
+  /** The page, for a scene in a browser or an Electron window. */
+  html?: string;
+  /** The window, for a scene in the native practice app. */
+  mac?: MacScene;
+  /** Files put into the run's own folder first, by name. The judge gets that folder's files back as `state.files`. */
+  files?: Record<string, string>;
   wordings: [plain: string, terse: string, chatty: string];
   initial: S;
   judge(w: { state: S; events: ZooEvent[]; ending: Ending }): Verdict;
@@ -69,6 +94,7 @@ export interface SceneInstance<S = Record<string, unknown>> {
 
 export interface SceneTemplate {
   id: string;
+  world: World;
   /** Toolkit, widgets and situations from Appendix A of the brief. */
   tags: string[];
   expected: Expected;

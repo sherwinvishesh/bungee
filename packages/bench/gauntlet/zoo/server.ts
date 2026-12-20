@@ -47,7 +47,7 @@ export class ZooServer {
   open(i: SceneInstance): Live {
     const key = `p${++this.n}`;
     const live: Live = { url: `http://${this.host}/${key}/`, state: structuredClone(i.initial), events: [] };
-    this.scenes.set(key, { html: i.html, live });
+    this.scenes.set(key, { html: i.html ?? '', live });
     return live;
   }
 

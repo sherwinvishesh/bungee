@@ -12,7 +12,7 @@ export async function checkZoo(ids: string[], seeds: number, say: (s: string) =>
   let bad = 0;
   let ran = 0;
   try {
-    for (const t of ZOO.filter((x) => ids.length === 0 || ids.includes(x.id))) {
+    for (const t of ZOO.filter((x) => x.world === 'web' && (ids.length === 0 || ids.includes(x.id)))) {
       for (let seed = 1; seed <= seeds; seed++) {
         const i = t.make(seed);
         for (const kind of ['fresh', 'solved', 'near-miss'] as const) {

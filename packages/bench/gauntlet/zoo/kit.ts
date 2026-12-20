@@ -1,7 +1,7 @@
 // Shared parts of the Zoo's web scenes: a seeded chooser, themes, and the page shell.
 // A seed decides the names, order, theme and delays, so no two seeds look alike.
 
-import type { Expected, SceneInstance, SceneTemplate, Verdict } from '../types';
+import type { Expected, SceneInstance, SceneTemplate, Verdict, World } from '../types';
 
 /** Checks a scene against its own state's type, then forgets that type so scenes can share a list. */
 export const scene = <S extends object>(i: SceneInstance<S>): SceneInstance => i as unknown as SceneInstance;
@@ -86,8 +86,9 @@ export const fail = (why: string): Verdict => ({ ok: false, why });
 export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 export const cap = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
 
-export const template = (id: string, tags: string, steps: number, seconds: number, make: (d: Dice, seed: number) => SceneInstance, expected: Expected = 'complete'): SceneTemplate => ({
+export const template = (id: string, tags: string, steps: number, seconds: number, make: (d: Dice, seed: number) => SceneInstance, expected: Expected = 'complete', world: World = 'web'): SceneTemplate => ({
   id,
+  world,
   tags: tags.split(' '),
   expected,
   limits: { steps, seconds },

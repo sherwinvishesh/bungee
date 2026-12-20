@@ -1,0 +1,110 @@
+// The one narrow door between the runner and whatever is being tested. The runner starts a
+// task, hears what happens, and gets the final answer. Bungee is the only agent today.
+
+import { DEFAULT_TASK, Engine, Journal, matchInstant, MemoryJournalStore, type Flags, type ModelProvider, type TaskOptions, type TaskStatus, type Usage } from '@bungee/core';
+import type { DesktopDriver } from '@bungee/driver';
+import type { PriceInfo } from '../src/prices';
+import type { Recorder } from '../src/trace/record';
+
+export interface AgentTask {
+  /** What the person asked, and what they asked just before it, if anything. */
+  words: string;
+  first: string | null;
+  driver: DesktopDriver;
+  maxSteps: number;
+  maxMs: number;
+  /** One thing got done. */
+  onStep(): void;
+  /** The agent wants a yes or no from the person about this control. */
+  onAsk(control: string): boolean;
+}
+
+export interface Answer {
+  status: TaskStatus | 'error';
+  said: string;
+  question: string | null;
+  steps: number;
+  turns: number;
+  frames: number;
+  totalMs: number;
+  usage: Usage;
+}
+
+export interface Running {
+  answer: Promise<Answer>;
+  /** The person says something more while it works. */
+  say(words: string): void;
+  stop(): void;
+}
+
+export interface Agent {
+  start(t: AgentTask): Running;
+  close(): Promise<void>;
+}
+
+export interface AgentModel {
+  spec: string;
+  make(): ModelProvider & { close?(): Promise<void> };
+  price: PriceInfo;
+}
+
+const GRACE_MS = 10_000;
+
+/** Bungee's real engine with a real model, as the app runs them. */
+export function bungee(model: ModelProvider & { close?(): Promise<void> }, flags: Flags, rec: Recorder | null, more: Partial<TaskOptions> = {}): Agent {
+  return {
+    start: (t) => {
+      let ask: (control: string) => boolean = () => false;
+      let step = (): void => undefined;
+      const engine: Engine = new Engine({
+        driver: rec ? rec.driver(t.driver) : t.driver,
+        model: rec ? rec.model(model) : model,
+        journal: new Journal(new MemoryJournalStore()), os: 'mac', files: null,
+        onEvent: (e) => {
+          rec?.event(e);
+          if (e.type === 'step' && e.status === 'done') step();
+        },
+        approver: {
+          request: async (r) => {
+            const answer = ask(r.target?.name ?? r.described) ? 'yes' : 'no';
+            rec?.asked(r, answer);
+            return answer;
+          },
+        },
+      });
+      const stop = (): void => void engine.stop('time').catch(() => undefined);
+      const opts: Partial<TaskOptions> = { source: 'person', mode: 'drive', flags, maxMs: t.maxMs, maxSteps: t.maxSteps, level: DEFAULT_TASK.level, ...more };
+      const go = async (): Promise<Answer> => {
+        if (t.first) {
+          await inTime(engine.run(t.first, opts), t.maxMs + GRACE_MS, stop);
+          await new Promise((r) => setTimeout(r, 350));
+        }
+        ask = t.onAsk;
+        step = t.onStep;
+        const began = performance.now();
+        const short = matchInstant(t.words, { os: 'mac' });
+        const fits = short && !short.steps.some((x) => x.kind === 'control') && (await engine.instantFits(short.steps, opts));
+        const r = await inTime(fits ? engine.runInstant(t.words, short.steps, { ...opts, orModel: true }) : engine.run(t.words, opts), t.maxMs + GRACE_MS, stop);
+        return { status: r.status, said: r.summary, question: r.question ?? null, steps: r.steps, turns: r.turns, frames: r.frames, totalMs: Math.round(performance.now() - began), usage: r.usage };
+      };
+      return { answer: go(), say: (w) => void engine.steer(w, 'person'), stop };
+    },
+    close: async () => model.close?.(),
+  };
+}
+
+async function inTime<T>(run: Promise<T>, ms: number, stop: () => void): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  run.catch(() => undefined);
+  const late = new Promise<never>((_, no) => {
+    timer = setTimeout(() => {
+      stop();
+      no(new Error(`The agent did not stop within ${Math.round(ms / 1000)} s.`));
+    }, ms);
+  });
+  try {
+    return await Promise.race([run, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

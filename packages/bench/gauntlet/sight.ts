@@ -9,6 +9,7 @@ import { ZooServer } from './zoo/server';
 export async function sight(times: number, waits: number[], say: (s: string) => void): Promise<void> {
   if (locked()) throw new Error('The screen is locked.');
   if (ownersBungeeRuns()) throw new Error('Your own Bungee is running. Quit it first.');
+  const web = ZOO.filter((t) => t.world === 'web');
   const house = new Housekeeping();
   const zoo = await ZooServer.start();
   house.begin();
@@ -17,7 +18,7 @@ export async function sight(times: number, waits: number[], say: (s: string) => 
     while (idleSeconds() < 20) await sleep(1000);
     for (const wait of waits)
       for (let i = 0; i < times; i++) {
-        const live = zoo.open(ZOO[i % ZOO.length]!.make(i + 1));
+        const live = zoo.open(web[i % web.length]!.make(i + 1));
         const b = await TestBrowser.open(live.url, { x: 120, y: 80, width: 1100, height: 760 });
         try {
           await until('the page', () => live.events.some((e) => e.event === 'ready'), 20_000);

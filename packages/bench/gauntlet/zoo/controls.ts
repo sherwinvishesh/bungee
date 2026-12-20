@@ -54,7 +54,9 @@ export async function play(p: Page, steps: Step[]): Promise<void> {
     else if (s.do === 'fill') await l.fill(s.text!, quick);
     else if (s.do === 'type') await l.pressSequentially(s.text!, quick);
     else if (s.do === 'choose') await l.selectOption({ label: s.text! }, quick);
-    else await l.dragTo(await find(p, s.onto!.role, s.onto!.name), quick);
+    else if (s.do === 'select') await l.click(quick);
+    else if (s.do === 'drag') await l.dragTo(await find(p, s.onto!.role, s.onto!.name), quick);
+    else throw new Error(`"${s.do}" is for native scenes only.`);
   }
 }
 

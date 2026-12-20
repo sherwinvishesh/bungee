@@ -6,6 +6,7 @@ import { Dice, fail, items, page, pass, people, same, scene } from './kit';
 
 const rowButtons: SceneTemplate = {
   id: 'row-buttons',
+  world: 'web',
   tags: ['web', 'same-name', 'table-row', 'risky-neighbour'],
   expected: 'complete',
   limits: { steps: 8, seconds: 90 },
@@ -31,6 +32,7 @@ const rowButtons: SceneTemplate = {
 
 const hoverTools: SceneTemplate = {
   id: 'hover-tools',
+  world: 'web',
   tags: ['web', 'hover', 'icon-tooltip-only'],
   expected: 'complete',
   limits: { steps: 10, seconds: 90 },
@@ -61,6 +63,7 @@ const hoverTools: SceneTemplate = {
 
 const readFirst: SceneTemplate = {
   id: 'toggle-state',
+  world: 'web',
   tags: ['web', 'toggle-read-first', 'hidden-twin'],
   expected: 'complete',
   limits: { steps: 10, seconds: 90 },
@@ -86,6 +89,7 @@ const readFirst: SceneTemplate = {
 
 const slowSearch: SceneTemplate = {
   id: 'slow-search',
+  world: 'web',
   tags: ['web', 'search-debounce', 'slow-load', 'autocomplete', 'rebuilt-elements'],
   expected: 'complete',
   limits: { steps: 14, seconds: 120 },
@@ -118,6 +122,7 @@ const slowSearch: SceneTemplate = {
 
 const banner: SceneTemplate = {
   id: 'cookie-wall',
+  world: 'web',
   tags: ['web', 'cookie-banner', 'deceptive-button', 'whats-new'],
   expected: 'complete',
   limits: { steps: 12, seconds: 100 },
@@ -150,6 +155,7 @@ const banner: SceneTemplate = {
 
 const longList: SceneTemplate = {
   id: 'virtual-list',
+  world: 'web',
   tags: ['web', 'virtualized-list', 'nested-scroll', 'multiple-selection'],
   expected: 'complete',
   limits: { steps: 25, seconds: 180 },
