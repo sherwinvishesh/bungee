@@ -29,3 +29,5 @@ export * from './files/tools';
 export * from './doctor/doctor';
 export * from './doctor/system';
 export * from './report/bad-run';
+export * from './report/last-screens';
+export * from './report/save';

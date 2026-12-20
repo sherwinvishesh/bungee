@@ -1,6 +1,9 @@
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Snapshot, SnapshotElement } from '@bungee/driver';
-import { badRun, badRunText, hideSecrets, Journal, MemoryJournalStore, readBadRun } from '../src';
+import { badRun, badRunText, hideSecrets, Journal, LastScreens, MemoryJournalStore, readBadRun, REPORT_SCREENS, saveReport, withNote } from '../src';
 
 const el = (ref: string, role: string, name: string, more: Partial<SnapshotElement> = {}): SnapshotElement => ({ ref, role: role as SnapshotElement['role'], name, enabled: true, focused: false, secure: false, actions: ['press'], depth: 1, ...more });
 
@@ -18,7 +21,7 @@ const screen = (elements: SnapshotElement[], title = 'Lease with Dana Whitfield'
 function ranTask(): Journal {
   let t = 1000;
   const j = new Journal(new MemoryJournalStore(), () => (t += 10));
-  j.startTask('t1', { request: 'write to sam@example.com that the rent is paid', provider: 'openai', level: 'smart', mode: 'drive' });
+  j.startTask('t1', { request: 'write to sam@example.com that the rent is paid', provider: 'OpenAI some-model', level: 'smart', mode: 'drive' });
   const at = { app: { appId: 'org.example.ledger', name: 'Ledger' }, before: null, undo: [], reversibility: 'yes' as never };
   const one = j.intent('t1', { ...at, action: { do: 'fill', ref: 'e2', text: 'The rent is paid, love D' }, described: 'fill e2 with 24 characters', target: { ref: 'e2', role: 'textfield', name: 'Message' }, before: { value: 'an older private draft' } as never });
   j.outcome('t1', one, { ok: true, confirmed: true, after: { value: 'The rent is paid, love D' } as never });
@@ -31,7 +34,7 @@ function ranTask(): Journal {
   return j;
 }
 
-const about = { bungee: '0.1.0', system: 'macOS 26.3', model: 'openai:some-model' };
+const about = { bungee: '0.1.0', system: 'macOS 26.3' };
 
 describe('hideSecrets', () => {
   it.each([
@@ -59,7 +62,7 @@ describe('hideSecrets', () => {
 describe('a bad-run report', () => {
   const report = () => {
     const j = ranTask();
-    return badRun({ task: j.task('t1')!, records: j.store.read(), about, note: 'It never pressed Save', screens: [
+    return badRun({ task: j.task('t1')!, records: j.store.read(), about, screens: [
       { at: 1005, snap: screen([
         el('e1', 'text', 'Dana, the clinic called about your results'),
         el('e2', 'textfield', 'Message', { value: 'an older private draft' }),
@@ -73,13 +76,12 @@ describe('a bad-run report', () => {
   it('keeps what is needed to follow the run', () => {
     const r = report();
     expect(r.status).toBe('failed');
-    expect(r.note).toBe('It never pressed Save');
     expect(r.steps).toMatchObject([
       { step: 1, verb: 'fill', control: { role: 'textfield', name: 'Message' }, result: 'done', saw: 'the change' },
       { step: 2, verb: 'click', control: { role: 'button', name: 'Save' }, result: 'failed', reason: 'Nothing changed.' },
     ]);
     expect(r.time).toEqual({ think: 2000 });
-    expect(r.about).toEqual(about);
+    expect(r.about).toEqual({ ...about, model: 'OpenAI some-model' });
     expect(r.screens[0]).toMatchObject({ app: 'Ledger', more: false });
     expect(r.screens[0]!.elements.find((e) => e.ref === 'e3')).toMatchObject({ role: 'button', name: 'Save', actions: ['press'] });
   });
@@ -138,5 +140,62 @@ describe('a bad-run report', () => {
 
   it.each(['', 'not json', '{}', '{"report":2}', '[]'])('refuses something that is not a report: %j', (s) => {
     expect(() => readBadRun(s)).toThrow('not a Bungee report');
+  });
+});
+
+describe('what the person adds', () => {
+  const j = ranTask();
+  const r = badRun({ task: j.task('t1')!, records: j.store.read(), about });
+
+  it('puts their words near the top, with addresses and numbers hidden, and takes them out again', () => {
+    const said = withNote(r, '  It wrote to sam@example.com twice ');
+    expect(said.note).toBe('It wrote to [email] twice');
+    expect(Object.keys(said).slice(0, 3)).toEqual(['report', 'about', 'note']);
+    expect(withNote(said, '   ')).toEqual(r);
+    expect(readBadRun(badRunText(said))).toEqual(said);
+  });
+});
+
+describe('the screens held for a report', () => {
+  const page = (n: number) => screen([el('e1', 'button', `Page ${n}`)]);
+
+  it('belong to the last task only', () => {
+    const s = new LastScreens();
+    s.add('t1', 1, page(1));
+    s.add('t1', 2, page(2));
+    expect(s.of('t1').screens.map((x) => x.at)).toEqual([1, 2]);
+    s.add('t2', 3, page(3));
+    expect(s.of('t1')).toEqual({ screens: [], lost: 0 });
+    expect(s.of('t2').screens).toHaveLength(1);
+  });
+
+  it('let the oldest go, and the report says how many', () => {
+    const s = new LastScreens();
+    for (let i = 0; i < REPORT_SCREENS + 7; i++) s.add('t1', i, page(i));
+    const held = s.of('t1');
+    expect(held.screens).toHaveLength(REPORT_SCREENS);
+    expect(held.screens[0]!.at).toBe(7);
+    const j = ranTask();
+    expect(badRun({ task: j.task('t1')!, records: j.store.read(), about, ...held }).left).toBe(7);
+  });
+});
+
+describe('saving a report', () => {
+  it('writes a file only this person can read, and never over another one', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bungee-report-'));
+    try {
+      const at = new Date(2026, 0, 5, 9, 7);
+      const one = saveReport(dir, 'first', at);
+      const two = saveReport(dir, 'second', at);
+      expect([one, two].map((p) => basename(p))).toEqual(['bungee-report-2026-01-05-0907.json', 'bungee-report-2026-01-05-0907-2.json']);
+      expect(readFileSync(one, 'utf8')).toBe('first');
+      expect(statSync(one).mode & 0o777).toBe(process.platform === 'win32' ? 0o666 : 0o600);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('says so when the folder is not there', () => {
+    expect(() => saveReport(join(tmpdir(), 'no-such-folder-here'), 'x')).toThrow(/ENOENT/);
   });
 });

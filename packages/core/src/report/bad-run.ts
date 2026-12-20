@@ -67,7 +67,8 @@ export interface BadRun {
   left: number;
 }
 
-const SCREENS = 30;
+/** How many of a task's screens a report holds: the newest. */
+export const REPORT_SCREENS = 30;
 const ELEMENTS = 400;
 
 /** Controls whose name is a label somebody designed. Rows, cells and list items hold what people wrote. */
@@ -202,10 +203,10 @@ function elementOf(e: SnapshotElement): ReportedElement {
 export function badRun(from: {
   task: TaskView;
   records: readonly JournalRecord[];
-  about: BadRun['about'];
-  /** What the person says went wrong. */
-  note?: string;
+  about: Omit<BadRun['about'], 'model'>;
   screens?: readonly { at: number; snap: Snapshot }[];
+  /** Older screens that were not kept at all. */
+  lost?: number;
 }): BadRun {
   const { task } = from;
   const files = fileNames(task.steps);
@@ -217,11 +218,10 @@ export function badRun(from: {
   const time: BadRun['time'] = {};
   for (const r of own) if (r.type === 'timing') time[r.what] = (time[r.what] ?? 0) + r.ms;
   const all = from.screens ?? [];
-  const kept = all.slice(-SCREENS);
+  const kept = all.slice(-REPORT_SCREENS);
   return {
     report: 1,
-    about: { ...from.about },
-    ...(from.note?.trim() ? { note: asked(from.note.trim()) } : {}),
+    about: { ...from.about, model: task.provider },
     request: asked(task.request),
     words: own.flatMap((r) => (r.type === 'words' ? [{ from: r.from, text: asked(r.text) }] : [])),
     status: task.status ?? 'unfinished',
@@ -234,8 +234,15 @@ export function badRun(from: {
       more: snap.truncated || snap.offscreen === true || snap.elements.length > ELEMENTS,
       elements: snap.elements.slice(0, ELEMENTS).map(elementOf),
     })),
-    left: all.length - kept.length,
+    left: all.length - kept.length + (from.lost ?? 0),
   };
+}
+
+/** The same report with what the person says went wrong, or without it when they say nothing. */
+export function withNote(r: BadRun, note: string): BadRun {
+  const { report, about, note: _before, ...rest } = r;
+  const said = hideSecrets(note.trim());
+  return { report, about, ...(said ? { note: said } : {}), ...rest };
 }
 
 /** The report exactly as the person sees it and as it is saved. */

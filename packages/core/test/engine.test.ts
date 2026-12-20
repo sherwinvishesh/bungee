@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import net from 'node:net';
 import { DriverError, FakeDesktop, scenes, type FakeAppSpec } from '@bungee/driver';
 import { ScriptedModel, type ScriptStep } from '../../providers/src/scripted';
-import { DEFAULT_TASK, Engine, type ApprovalAnswer, type ApprovalRequest, type Approver, type EngineEvent, onlyNames, type TaskOptions, arithmeticSlip, countInRequest, limitText, requestedSum, resultNotShown } from '../src/engine/engine';
+import { DEFAULT_TASK, Engine, type ApprovalAnswer, type ApprovalRequest, type Approver, type EngineDeps, type EngineEvent, onlyNames, type TaskOptions, arithmeticSlip, countInRequest, limitText, requestedSum, resultNotShown } from '../src/engine/engine';
 import { Journal, MemoryJournalStore } from '../src/engine/journal';
 import { sayDoing } from '../src/engine/snapback';
 import type { ModelAction } from '../src/actions/types';
@@ -33,14 +33,14 @@ interface Rig {
   ref: (name: string) => string;
 }
 
-async function rig(apps: FakeAppSpec[], turns: ScriptStep[], o: { approver?: TestApprover; after?: 'error' | 'repeat-last'; now?: () => number } = {}): Promise<Rig> {
+async function rig(apps: FakeAppSpec[], turns: ScriptStep[], o: { approver?: TestApprover; after?: 'error' | 'repeat-last'; now?: () => number; onLook?: EngineDeps['onLook'] } = {}): Promise<Rig> {
   const desk = new FakeDesktop({ apps });
   const model = new ScriptedModel({ turns, ...(o.after ? { after: o.after } : {}) });
   const store = new MemoryJournalStore();
   const journal = new Journal(store);
   const approver = o.approver ?? new TestApprover('yes');
   const events: EngineEvent[] = [];
-  const engine = new Engine({ driver: desk, model, journal, approver, os: 'mac', onEvent: (e) => events.push(e), ...(o.now ? { now: o.now } : {}) });
+  const engine = new Engine({ driver: desk, model, journal, approver, os: 'mac', onEvent: (e) => events.push(e), ...(o.now ? { now: o.now } : {}), ...(o.onLook ? { onLook: o.onLook } : {}) });
   const snap = await desk.snapshot({ maxElements: 500, timeoutMs: 1000 });
   const ref = (name: string) => {
     const e = snap.elements.find((x) => x.name === name);
@@ -78,6 +78,35 @@ describe('engine: behaviours being measured', () => {
       expect(acts.length).toBeGreaterThan(0);
       for (const t of [...looks, ...acts]) expect(t).toEqual(want);
     }
+  });
+});
+
+describe('engine: the screens held for a report', () => {
+  const looks: { task: string; app: string | undefined }[] = [];
+  const onLook: EngineDeps['onLook'] = (task, _at, s) => void looks.push({ task, app: s.app?.name });
+
+  it('hands over each screen it saw, under its own task', async () => {
+    looks.length = 0;
+    const { ref } = await rig([scenes.togglesApp()], []);
+    const r = await rig([scenes.togglesApp()], [{ actions: [{ do: 'click', ref: ref('Dark mode') }] }, { actions: [{ do: 'done', summary: 'Dark mode is on.', evidence: [ref('Dark mode')] }] }], { onLook });
+    const res = await r.engine.run('Turn on dark mode', FAST);
+    expect(res.status).toBe('done');
+    expect(looks.length).toBeGreaterThan(1);
+    expect(new Set(looks.map((l) => l.task))).toEqual(new Set([res.task]));
+  });
+
+  it('never hands over an excluded app or a private window', async () => {
+    looks.length = 0;
+    const vault: FakeAppSpec = { appId: 'com.1password.1password', name: '1Password', windows: [{ id: 'v', title: 'All items', root: [{ id: 'pw', role: 'textfield', name: 'Bank password', value: 'hunter2' }] }] };
+    await (await rig([vault], [{ actions: [{ do: 'fail', reason: 'No.' }] }], { onLook })).engine.run('Read the password', FAST);
+    const secret = await rig([scenes.togglesApp()], [{ actions: [{ do: 'fail', reason: 'No.' }] }], { onLook });
+    const { snapshot } = secret.desk;
+    secret.desk.snapshot = async (o) => {
+      const s = await snapshot.call(secret.desk, o);
+      return { ...s, window: s.window && { ...s.window, isPrivate: true } };
+    };
+    await secret.engine.run('Turn on dark mode', FAST);
+    expect(looks).toEqual([]);
   });
 });
 

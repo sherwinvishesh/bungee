@@ -146,6 +146,8 @@ export interface EngineDeps {
   now?: () => number;
   newId?: () => string;
   onEvent?: (e: EngineEvent) => void;
+  /** Every look a task takes, for a report the person may ask for. Never one of an excluded app or a private window. */
+  onLook?: (task: string, at: number, snap: Snapshot) => void;
   /** List, rename, move, copy and move to the bin, inside approved folders. Without it those actions are refused. */
   files?: FileTools | null;
 }
@@ -566,7 +568,8 @@ export class Engine {
 
   /** A task for the model. */
   run(request: string, options: Partial<TaskOptions> = {}): Promise<TaskResult> {
-    return this.withTask(request, options, this.d.model.describe().label, (r) => this.loop(r));
+    const { label, model } = this.d.model.describe();
+    return this.withTask(request, options, `${label} ${model}`, (r) => this.loop(r));
   }
 
   /**
@@ -1673,6 +1676,7 @@ export class Engine {
     this.checkStopped(r);
     r.look = look(snap);
     for (const t of codeTexts(snap)) r.codes.add(t);
+    if (this.hidden(snap, r.o) === null) this.d.onLook?.(r.task, this.now(), snap);
     return snap;
   }
 
