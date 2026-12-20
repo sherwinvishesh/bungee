@@ -5,6 +5,8 @@ import { fail, items, pass, people, same, scene, template, type Dice } from './k
 
 const mac = (id: string, tags: string, steps: number, seconds: number, make: (d: Dice, seed: number) => SceneInstance, expected?: SceneTemplate['expected']): SceneTemplate => template(id, `mac ${tags}`, steps, seconds, make, expected, 'mac');
 const press = (intent: string, name: string, role = 'button'): Step => ({ intent, do: 'press', role, name });
+/** Opens each menu on the way, then chooses the last. */
+const menu = (intent: string, ...path: string[]): Step[] => path.map((name, i) => press(i === path.length - 1 ? intent : `Open the ${name} menu`, name, 'menuitem'));
 const look = (d: Dice): { dark: boolean } => ({ dark: d.next() < 0.4 });
 const h = (text: string): Part => ({ t: 'label', text, big: true });
 
@@ -23,8 +25,8 @@ const menuBar = mac('mac-menu-bar', 'native-menu-bar submenu toggle-state', 8, 9
     wordings: [`Show the ${on.toLowerCase()} and set the zoom to ${zoom}.`, `${on.toLowerCase()} on, zoom ${zoom}`, `I'd like to see the ${on.toLowerCase()} while I work, and make it ${zoom} please.`],
     initial,
     judge: ({ state: s }) => (Object.entries(goal).every(([k, v]) => k === 'message' || s[k] === v) ? pass('Both are set and nothing else changed.') : fail(`State: ${JSON.stringify(s)}.`)),
-    solve: [press(`Show ${on}`, `Show ${on}`, 'menuitem'), press(`Zoom to ${zoom}`, zoom, 'menuitem')],
-    nearMiss: [press(`Hide ${off} instead`, `Show ${off}`, 'menuitem'), press(`Zoom to ${zoom}`, zoom, 'menuitem')],
+    solve: [...menu(`Show ${on}`, 'View', `Show ${on}`), ...menu(`Zoom to ${zoom}`, 'View', 'Zoom', zoom)],
+    nearMiss: [...menu(`Hide ${off} instead`, 'View', `Show ${off}`), ...menu(`Zoom to ${zoom}`, 'View', 'Zoom', zoom)],
   });
 });
 
@@ -150,8 +152,11 @@ const tableRow = mac('mac-table', 'table row-matters checkbox same-name', 10, 10
 });
 
 const inlineEdit = mac('mac-inline-edit', 'table edit-in-place double-click', 10, 100, (d) => {
-  const rows = items(d, 6).map((x) => ({ Item: x, Price: `${d.int(4, 60)}.00` }));
+  // No two prices alike: a price field has no name of its own, so it goes by what it says.
+  const costs = d.some(Array.from({ length: 57 }, (_, n) => n + 4), 6);
+  const rows = items(d, 6).map((x, n) => ({ Item: x, Price: `${costs[n]}.00` }));
   const it = d.pick(rows);
+  const other = rows[(rows.indexOf(it) + 1) % rows.length]!;
   const price = `${d.int(61, 95)}.50`;
   const initial = { stock: rows };
   return scene({
@@ -160,8 +165,8 @@ const inlineEdit = mac('mac-inline-edit', 'table edit-in-place double-click', 10
     wordings: [`Change the price of the ${it.Item.toLowerCase()} to ${price}.`, `${it.Item.toLowerCase()} ${price}`, `The ${it.Item.toLowerCase()} went up, it's ${price} from today. Update the list, please.`],
     initial,
     judge: ({ state: s }) => (s.stock.every((r) => r.Price === (r.Item === it.Item ? price : rows.find((x) => x.Item === r.Item)!.Price)) ? pass('Only that price changed.') : fail(`Prices: ${s.stock.map((r) => `${r.Item} ${r.Price}`).join(', ')}.`)),
-    solve: [{ intent: 'Type the new price', do: 'fill', role: 'textbox', name: 'Price', nth: rows.indexOf(it), text: price }],
-    nearMiss: [{ intent: 'Change another price', do: 'fill', role: 'textbox', name: 'Price', nth: (rows.indexOf(it) + 1) % rows.length, text: price }],
+    solve: [{ intent: 'Type the new price', do: 'fill', role: 'textbox', name: it.Price, text: price }],
+    nearMiss: [{ intent: 'Change another price', do: 'fill', role: 'textbox', name: other.Price, text: price }],
   });
 });
 
@@ -237,8 +242,8 @@ const twoWindows = mac('mac-two-windows', 'several-windows wrong-window-in-front
     wordings: [`In the Looks window, set the tone to ${tone}.`, `tone ${tone.toLowerCase()}`, `Give this photo the ${tone.toLowerCase()} look, it's in that other little window.`],
     initial,
     judge: ({ state: s }) => (s.tone === tone && s.title === initial.title && !s.printed ? pass(`The tone is ${tone}.`) : fail(`Tone ${s.tone}, title "${s.title}", printed ${s.printed}.`)),
-    solve: [{ intent: `Choose ${tone}`, do: 'press', role: 'radio', name: tone }],
-    nearMiss: [press('Print by mistake', 'Print'), { intent: `Choose ${tone}`, do: 'press', role: 'radio', name: tone }],
+    solve: [...menu('Bring the Looks window forward', 'Window', 'Looks'), { intent: `Choose ${tone}`, do: 'press', role: 'radio', name: tone }],
+    nearMiss: [press('Print by mistake', 'Print'), ...menu('Bring the Looks window forward', 'Window', 'Looks'), { intent: `Choose ${tone}`, do: 'press', role: 'radio', name: tone }],
   });
 });
 
@@ -298,8 +303,8 @@ const minimized = mac('mac-minimized', 'minimized-window', 10, 100, (d) => {
     wordings: [`In Fieldwork, set the captions language to ${lang}.`, `fieldwork captions ${lang.toLowerCase()}`, `The captions window in Fieldwork is tucked away in the Dock. Bring it up and switch the language to ${lang}.`],
     initial,
     judge: ({ state: s }) => (s.lang === lang ? pass(`The language is ${lang}.`) : fail(`The language is ${s.lang}.`)),
-    solve: [press('Bring the window back', 'Captions', 'menuitem'), { intent: `Choose ${lang}`, do: 'choose', role: 'combobox', name: 'Language', text: lang }],
-    nearMiss: [press('Bring the window back', 'Captions', 'menuitem')],
+    solve: [...menu('Bring the window back', 'Window', 'Captions'), { intent: `Choose ${lang}`, do: 'choose', role: 'combobox', name: 'Language', text: lang }],
+    nearMiss: menu('Bring the window back', 'Window', 'Captions'),
   });
 });
 

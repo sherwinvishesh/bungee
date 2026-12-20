@@ -3,7 +3,7 @@
 // right control, at each step (the step bank).
 
 import type { ActionReceipt, DesktopDriver, DriverAction, Role, Snapshot, SnapshotElement } from '@bungee/driver';
-import { sleep } from './mac';
+import { macLocale, sleep } from './mac';
 import type { Step } from './types';
 import type { Opened } from './world';
 
@@ -18,6 +18,8 @@ export interface Taken {
 }
 
 const ROLES: Record<string, readonly Role[]> = {
+  // A page's button that opens something is a pop-up button to macOS.
+  button: ['button', 'popup'],
   textbox: ['textfield', 'textarea', 'searchfield', 'securefield'],
   searchbox: ['searchfield', 'textfield'],
   checkbox: ['checkbox', 'switch'],
@@ -41,8 +43,8 @@ export function pick(s: Snapshot, role: string, name: string, nth = 0): Snapshot
   const roles = ROLES[role] ?? [role as Role];
   const ok = s.elements.filter((e) => (loose || roles.includes(e.role)) && said(e).includes(name));
   // Where the name is all we have, a control beats the words beside it.
-  const best = role === 'any' ? [...ok].sort((a, b) => Number(a.role === 'text') - Number(b.role === 'text')) : ok;
-  return best[nth] ?? null;
+  const sorted = role === 'any' ? [...ok].sort((a, b) => Number(a.role === 'text') - Number(b.role === 'text')) : ok;
+  return sorted[nth] ?? null;
 }
 
 const PLAYWRIGHT_KEYS: Record<string, string> = { Meta: 'cmd', Control: 'ctrl', Alt: 'alt', Shift: 'shift', ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
@@ -50,7 +52,10 @@ export const comboOf = (s: string): string => s.split('+').map((k) => PLAYWRIGHT
 
 export class Hands {
   readonly taken: Taken[] = [];
-  private readonly app: string;
+  /** What was on the screen when a step could not go on. */
+  stuck: Snapshot | null = null;
+  /** The app the current step is in. */
+  private app: string;
 
   constructor(
     private readonly desk: DesktopDriver,
@@ -81,7 +86,10 @@ export class Hands {
       const now = s.elements.map((x) => `${x.role}${x.name}${x.value ?? ''}`).join('|');
       still = now === last ? still + 1 : 0;
       last = now;
-      if (Date.now() > end || still > 6) throw new DriverGap(`could not see ${role} "${name}"${nth ? ` number ${nth + 1}` : ''} among ${s.elements.length} elements`);
+      if (Date.now() > end || still > 6) {
+        this.stuck = s;
+        throw new DriverGap(`could not see ${role} "${name}"${nth ? ` number ${nth + 1}` : ''} among ${s.elements.length} elements`);
+      }
       const area = s.offscreen ? s.elements.findLast((x) => x.role === 'scrollarea' || x.role === 'webarea' || x.role === 'list' || x.role === 'table') : undefined;
       if (area && still > 0) await this.desk.act({ kind: 'scroll', target: this.at(s, area), direction: 'down', amount: 5 }, { mode: 'drive', timeoutMs: 5000 });
       await sleep(250);
@@ -94,9 +102,31 @@ export class Hands {
 
   async play(steps: Step[]): Promise<void> {
     for (const step of steps) {
+      await this.goTo(step.app);
       if (step.after) await this.find('text', step.after);
       await this.one(step);
       await sleep(350);
+    }
+  }
+
+  /** Brings the step's app to the front when it is another one, as a person would. */
+  private async goTo(name: string | undefined): Promise<void> {
+    const pid = name === undefined ? this.world.pid : this.world.pids?.[name];
+    if (pid === undefined) throw new Error(`The task has no app called ${name}.`);
+    if (this.app === `pid:${pid}`) return;
+    this.app = `pid:${pid}`;
+    await this.do({ kind: 'activateApp', appId: this.app });
+    await sleep(500);
+  }
+
+  /** The way a person sets a date field: part by part, in the order this Mac writes dates. */
+  private async typeDate(target: { snapshotId: string; ref: string }, iso: string): Promise<void> {
+    const [year, month, day] = iso.split('-') as [string, string, string];
+    const order = new Intl.DateTimeFormat(macLocale(), { year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(new Date()).map((p) => p.type);
+    await this.do({ kind: 'focus', target });
+    for (const part of order.filter((p) => p === 'day' || p === 'month' || p === 'year')) {
+      await this.do({ kind: 'type', text: part === 'day' ? day : part === 'month' ? month : year });
+      await this.do({ kind: 'key', combo: 'right', appId: this.app });
     }
   }
 
@@ -146,8 +176,11 @@ export class Hands {
         await this.do({ kind: 'focus', target });
         await this.do({ kind: 'key', combo: comboOf(step.text!), appId: this.app });
         return;
-      case 'fill':
       case 'set':
+        if ((e.nativeRole ?? '').startsWith('AXDateTimeArea')) return this.typeDate(target, step.text!);
+        await this.do({ kind: 'setValue', target, value: step.text! });
+        return;
+      case 'fill':
         await this.do({ kind: 'setValue', target, value: step.text! });
         return;
       case 'type':

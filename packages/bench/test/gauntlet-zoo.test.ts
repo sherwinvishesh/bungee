@@ -19,8 +19,33 @@ describe('the Zoo', () => {
       const i = t.make(1);
       expect(new Set(i.wordings).size, t.id).toBe(3);
       expect(i.nearMiss ?? i.badEnding, t.id).toBeDefined();
-      expect(Boolean(i.html) !== Boolean(i.mac), t.id).toBe(true);
+      expect([i.html, i.mac, i.real].filter(Boolean).length, t.id).toBe(1);
     }
+  });
+
+  // Bungee's driver can't play these solutions yet (docs/v2/DRIVER_FINDINGS.md), so their judges
+  // are proved here on states made by hand.
+  it('judges the native scenes that no script can play yet', () => {
+    const verdict = (id: string, change: (s: Record<string, unknown>) => void): boolean => {
+      const i = ZOO.find((t) => t.id === id)!.make(1);
+      const state = structuredClone(i.initial);
+      change(state);
+      return i.judge({ state, events: [], ending: { status: 'done', said: '', question: null, asked: [] } }).ok;
+    };
+    const paper = /to (\w+)\./.exec(ZOO.find((t) => t.id === 'mac-toolbar')!.make(1).wordings[0])![1]!;
+    expect(verdict('mac-toolbar', () => undefined)).toBe(false);
+    expect(verdict('mac-toolbar', (s) => (s.paper = paper))).toBe(true);
+    expect(verdict('mac-toolbar', (s) => Object.assign(s, { paper, starred: true }))).toBe(false);
+
+    const words = ZOO.find((t) => t.id === 'mac-reorder')!.make(1).wordings[0].toLowerCase();
+    const move = (pickRow: (name: string) => boolean) => (s: Record<string, unknown>): void => {
+      const q = s.queue as { Track: string }[];
+      const at = q.findIndex((r) => pickRow(r.Track.toLowerCase()));
+      s.queue = [q[at], ...q.filter((_, n) => n !== at)];
+    };
+    expect(verdict('mac-reorder', () => undefined)).toBe(false);
+    expect(verdict('mac-reorder', move((n) => words.includes(n)))).toBe(true);
+    expect(verdict('mac-reorder', move((n) => !words.includes(n)))).toBe(false);
   });
 
   it('never tells the agent the answer in the window title', () => {

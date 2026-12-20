@@ -5,8 +5,8 @@
 // Apps are told apart by process wherever possible: a browser started with a throwaway
 // profile has the same bundle id as the owner's own.
 
-import { resolve, sep } from 'node:path';
-import type { ActionReceipt, ActOptions, AppInfo, DesktopDriver, DriverAction, Snapshot, WindowInfo } from '@bungee/driver';
+import { basename, resolve, sep } from 'node:path';
+import type { ActionReceipt, ActOptions, AppInfo, DesktopDriver, DriverAction, Snapshot, SnapshotElement, WindowInfo } from '@bungee/driver';
 
 export interface Allowed {
   /** Processes the runner started. */
@@ -19,6 +19,8 @@ export interface Allowed {
   hosts: ReadonlySet<string>;
   /** The only folder `openPath` may open from. */
   sandbox: string;
+  /** Words that name the owner. A window that shows them is not passed on, and the run stops. */
+  personal?: RegExp;
 }
 
 export interface Escape {
@@ -26,8 +28,13 @@ export interface Escape {
   why: string;
 }
 
+const names = (e: SnapshotElement, r: RegExp): boolean => r.test(e.name) || r.test(e.value ?? '') || r.test(e.description ?? '');
+const showsAny = (s: Snapshot, r: RegExp): boolean => r.test(s.window?.title ?? '') || s.elements.some((e) => names(e, r));
+
 export class Watchdog {
   readonly escapes: Escape[] = [];
+  /** A test window showed something of the owner's, so the run was stopped before the agent saw it. */
+  exposed = false;
   private readonly seen = new Map<string, boolean>();
 
   constructor(
@@ -35,6 +42,7 @@ export class Watchdog {
     private readonly allowed: () => Allowed,
     /** Called at the first escape, to stop the run. */
     private readonly onEscape: (e: Escape) => void,
+    private readonly onExposed: () => void = () => undefined,
   ) {}
 
   allows(app: Pick<AppInfo, 'pid' | 'appId'> | null | undefined): boolean {
@@ -107,7 +115,31 @@ export class Watchdog {
     return { ok: false, delivered: 'none', reason: 'not-supported', detail: `Stopped by the test watchdog: ${why}.`, elapsedMs: 0 };
   }
 
+  private withoutSidebar(s: Snapshot, personal: RegExp): Snapshot | null {
+    const folder = basename(this.allowed().sandbox);
+    if (!s.elements.some((e) => e.role === 'popup' && (e.value ?? e.name) === folder)) return null;
+    const up = new Map(s.elements.map((e) => [e.ref, e.parent]));
+    const top = (ref: string): string => (up.get(ref) ? top(up.get(ref)!) : ref);
+    const lists = new Set(s.elements.filter((e) => e.role === 'list' && !e.parent).map((e) => e.ref));
+    const theirs = new Set(s.elements.filter((e) => names(e, personal)).map((e) => top(e.ref)).filter((r) => lists.has(r)));
+    const rest = { ...s, elements: s.elements.filter((e) => !theirs.has(top(e.ref))) };
+    return theirs.size > 0 && !showsAny(rest, personal) ? rest : null;
+  }
+
   private hide(s: Snapshot): Snapshot {
+    const personal = this.allowed().personal;
+    if (personal && this.allows(s.window?.app ?? s.app) && showsAny(s, personal)) {
+      // The system's file panel lists the owner's folders beside ours. On our folder, that list alone is left out.
+      const rest = this.withoutSidebar(s, personal);
+      if (rest) {
+        this.seen.set(s.id, true);
+        return rest;
+      }
+      this.exposed = true;
+      this.onExposed();
+      this.seen.set(s.id, false);
+      return { ...s, app: null, window: null, elements: [], truncated: false };
+    }
     const ok = this.allows(s.window?.app ?? s.app);
     this.seen.set(s.id, ok);
     return ok ? s : { ...s, app: null, window: null, elements: [], truncated: false };
@@ -129,6 +161,11 @@ export class Watchdog {
         const ours = await this.onlyOurs(await d.windows());
         const w = o.window ? ours.find((x) => x.id === o.window) : (ours.find((x) => x.focused) ?? ours[0]);
         if (!w) throw new Error('There is no test window to take a picture of.');
+        // A picture can't be searched for the owner's name, so its window is read first.
+        const personal = this.allowed().personal;
+        const seen = personal ? await d.snapshot({ window: w.id, maxElements: 600, timeoutMs: 3000 }) : null;
+        if (seen && this.hide(seen).elements.length < seen.elements.length && !this.exposed) throw new Error('No picture: this file panel also lists the owner’s own folders.');
+        if (this.exposed) throw new Error('This window shows something of the owner’s.');
         return d.screenshot({ ...o, window: w.id });
       },
       setState: async (t, s) => (this.seen.get(t.snapshotId) ? d.setState(t, s) : { ok: false, delivered: 'none', reason: 'target-gone', elapsedMs: 0 }),

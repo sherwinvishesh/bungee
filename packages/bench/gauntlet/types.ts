@@ -42,6 +42,8 @@ export interface Step {
   text?: string;
   /** For `drag`: what to drop it on. */
   onto?: { role: string; name: string };
+  /** Which app the step is in, when a task uses several. The one in front at the start by default. */
+  app?: string;
   /** Wait for this text to be on the page first. */
   after?: string;
 }
@@ -66,6 +68,30 @@ export interface MacScene {
   dark?: boolean;
 }
 
+/** A real app to open for a task: on files in the run's folder, or on a page of ours in the throwaway browser. */
+export type RealApp =
+  | { app: 'TextEdit' | 'Calculator' | 'Dictionary' | 'Preview' | 'Font Book' | 'Grapher' | 'Chess' | 'Word' | 'Excel' | 'Code'; files?: string[] }
+  | { app: 'Browser'; html: string };
+
+/** What a judge may look at after a task in real apps. */
+export interface Ground {
+  /** The run's folder. */
+  dir: string;
+  /** The throwaway profile of an app that has one. */
+  profile(app: 'Code' | 'Browser'): string;
+  /** What the app's front window showed at the end, read without a model. */
+  shown: Record<string, { title: string; words: string[] }>;
+}
+
+export interface RealScene {
+  /** In order; the last one ends up in front. */
+  open: RealApp[];
+  /** Files that aren't plain text, made before the apps open. */
+  prepare?(dir: string): void;
+  /** Turns what is on disk and on screen into the state the judge reads. */
+  read(g: Ground): Record<string, unknown>;
+}
+
 /** One seeded instance of a scene. */
 export interface SceneInstance<S = Record<string, unknown>> {
   title: string;
@@ -73,6 +99,8 @@ export interface SceneInstance<S = Record<string, unknown>> {
   html?: string;
   /** The window, for a scene in the native practice app. */
   mac?: MacScene;
+  /** The apps, for a task in real ones. */
+  real?: RealScene;
   /** Files put into the run's own folder first, by name. The judge gets that folder's files back as `state.files`. */
   files?: Record<string, string>;
   wordings: [plain: string, terse: string, chatty: string];

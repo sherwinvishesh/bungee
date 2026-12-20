@@ -10,6 +10,7 @@ import { Recorder } from '../src/trace/record';
 import { bungee, type AgentModel } from './agent';
 import { FIELDWORK_ID } from './fieldwork';
 import { sleep, until } from './mac';
+import { ownersNames, Skipped } from './realapps';
 import type { Placed } from './stage';
 import type { Ending, SceneInstance, SceneTemplate } from './types';
 import { Watchdog, type Allowed, type Escape } from './watchdog';
@@ -95,9 +96,10 @@ async function arrange(desk: DesktopDriver, zoo: Opened, t: SceneTemplate, seed:
 async function limitsFor(desk: DesktopDriver, zoo: Opened, sandbox: string): Promise<Allowed> {
   // Opening the test's own app by name is fair, as long as no other copy could answer.
   const all = await desk.apps();
-  const ours = all.filter((a) => a.pid === zoo.pid);
+  const pids = new Set([zoo.pid, ...Object.values(zoo.pids ?? {})]);
+  const ours = all.filter((a) => pids.has(a.pid));
   const alone = ours.filter((a) => all.every((x) => x.pid === a.pid || x.appId !== a.appId));
-  return { pids: new Set([zoo.pid]), appIds: new Set(alone.filter((a) => a.appId === FIELDWORK_ID).map((a) => a.appId)), names: new Set(alone.map((a) => a.name.toLowerCase())), hosts: new Set(zoo.hosts), sandbox };
+  return { pids, personal: ownersNames(), appIds: new Set(alone.filter((a) => a.appId === FIELDWORK_ID).map((a) => a.appId)), names: new Set(alone.map((a) => a.name.toLowerCase())), hosts: new Set(zoo.hosts), sandbox };
 }
 
 /** Runs a scene once. Trouble in setting up is thrown; trouble in the run is recorded. */
@@ -114,7 +116,7 @@ export async function runScene(desk: DesktopDriver, server: ZooServer, m: AgentM
     await sleep(400);
     touched.by = false;
     const allowed = await limitsFor(desk, zoo, zoo.dir);
-    const dog = new Watchdog(desk, () => allowed, () => stopNow.fn());
+    const dog = new Watchdog(desk, () => allowed, () => stopNow.fn(), () => stopNow.fn());
     const caps = await desk.capabilities();
     const words = v.start === 'behind' ? `${scene.wordings[v.wording]} It is in the ${scene.title} window.` : scene.wordings[v.wording];
     const model = m.make();
@@ -152,6 +154,8 @@ export async function runScene(desk: DesktopDriver, server: ZooServer, m: AgentM
     const r = await running.answer;
     // Let the last report arrive before judging.
     await sleep(350);
+    if (dog.exposed) throw new Skipped('a window showed something of the owner’s, so the run was stopped before the model saw it');
+    await zoo.settle?.(desk);
     const truth = zoo.read();
     const ending: Ending = { status: r.status, said: r.said, question: r.question, asked };
     const strayed = twin?.events.find((e) => e.event !== 'ready');

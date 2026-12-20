@@ -53,6 +53,37 @@ describe('the watchdog', () => {
     expect((await d.apps()).map((a) => a.appId)).toEqual([NOTES]);
   });
 
+  it('hands over nothing from a window that names the owner', async () => {
+    const { desk, d, dog, stops } = guarded();
+    const words = (await desk.snapshot({ ...look, appId: TOGGLES })).elements.map((e) => e.name).find((n) => n.length > 3)!;
+    const g = guarded({ personal: new RegExp(words.slice(0, 4), 'i') });
+    const s = await g.d.snapshot({ ...look, appId: TOGGLES });
+    expect(s.elements).toEqual([]);
+    expect(s.window).toBeNull();
+    expect(g.dog.exposed).toBe(true);
+    await expect(g.d.screenshot({ maxLongEdge: 800 } as never)).rejects.toThrow();
+    expect((await d.snapshot({ ...look, appId: TOGGLES })).elements.length).toBeGreaterThan(0);
+    expect(dog.exposed).toBe(false);
+    expect(stops).toEqual([]);
+  });
+
+  it('leaves the owner’s folders out of a file panel that is on the test’s folder, and stops for any other', async () => {
+    const panel = (folder: string) => async (d: FakeDesktop, o: Parameters<FakeDesktop['snapshot']>[0]) => {
+      const s = await FakeDesktop.prototype.snapshot.call(d, o);
+      const e = (ref: string, role: string, name: string, more: object = {}) => ({ ...s.elements[0]!, ref, role, name, ...more }) as (typeof s.elements)[number];
+      return { ...s, elements: [e('e1', 'list', 'sidebar'), e('e2', 'listitem', 'robin.reed', { parent: 'e1' }), e('e3', 'text', 'Letters', { parent: 'e2' }), e('e4', 'list', 'files'), e('e5', 'text', 'harbour.txt', { parent: 'e4' }), e('e6', 'popup', 'Where:', { value: folder })] };
+    };
+    for (const [folder, ours] of [['sandbox', true], ['Letters', false]] as const) {
+      const g = guarded({ personal: /robin/i });
+      const real = panel(folder);
+      g.desk.snapshot = (o) => real(g.desk, o);
+      const s = await g.d.snapshot({ ...look, appId: TOGGLES });
+      expect(s.elements.map((x) => x.name)).toEqual(ours ? ['files', 'harbour.txt', 'Where:'] : []);
+      expect(g.dog.exposed).toBe(!ours);
+      await expect(g.d.screenshot({ maxLongEdge: 800 } as never)).rejects.toThrow();
+    }
+  });
+
   it('keeps addresses, files and app names to the test’s own', async () => {
     const { d, stops } = guarded();
     await d.act({ kind: 'openPath', path: '/work/sandbox/../private.txt' }, drive);

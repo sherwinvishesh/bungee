@@ -213,7 +213,7 @@ final class Fieldwork: NSObject, NSApplicationDelegate, NSWindowDelegate, NSText
     }
 
     func show(_ id: String) {
-        if let p = popovers[id], let from = lastPressed, from.window != nil { p.show(relativeTo: from.bounds, of: from, preferredEdge: .maxY); return }
+        if let p = popovers[id], let from = lastPressed, from.window != nil { p.show(relativeTo: from.bounds, of: from, preferredEdge: .maxY); log(p.isShown ? "popover" : "no popover"); return }
         guard let w = windows[id] else { return }
         if list(spec, "sheets").contains(where: { str($0, "id") == id }), let main = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) { main.beginSheet(w); return }
         w.makeKeyAndOrderFront(nil)

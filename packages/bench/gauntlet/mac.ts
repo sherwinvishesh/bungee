@@ -16,6 +16,9 @@ export async function until<T>(what: string, check: () => T | null | false | und
   }
 }
 
+/** The language and region this Mac writes dates in, such as en-GB. */
+export const macLocale = (): string => sh('defaults', ['read', '-g', 'AppleLocale']).trim().replace(/@.*/, '').replace('_', '-') || 'en-US';
+
 export const locked = (): boolean => /CGSSessionScreenIsLocked/.test(sh('ioreg', ['-n', 'Root', '-d1', '-a']));
 
 export function idleSeconds(): number {
@@ -85,6 +88,26 @@ export class Clipboard {
   }
 }
 
+/** Runs `fn` once however this process ends, short of a forced kill. Returns a way to run it now. */
+export function atAnyEnd(fn: () => void): () => void {
+  let done = false;
+  const once = (): void => {
+    if (done) return;
+    done = true;
+    process.off('exit', once);
+    for (const s of SIGNALS) process.off(s, leave);
+    fn();
+  };
+  // A sweep has its own way of stopping between runs, and then this one stays out of it.
+  const leave = (): void => {
+    if (SIGNALS.every((s) => process.listeners(s).every((l) => l === leave))) process.exit(130);
+  };
+  process.on('exit', once);
+  for (const s of SIGNALS) process.on(s, leave);
+  return once;
+}
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+
 /** Keeps the Mac awake and quiet for a sweep, and puts everything back. */
 export class Housekeeping {
   private awake: ChildProcess | null = null;
@@ -92,7 +115,10 @@ export class Housekeeping {
   private wasMuted: boolean | null = null;
   readonly clipboard = new Clipboard();
 
+  private putBack: (() => void) | null = null;
+
   begin(): void {
+    this.putBack = atAnyEnd(() => this.restore());
     this.front = frontBundle();
     this.clipboard.take();
     this.awake = spawn('caffeinate', ['-dims', '-w', String(process.pid)], { stdio: 'ignore' });
@@ -102,6 +128,10 @@ export class Housekeeping {
   }
 
   end(): void {
+    this.putBack?.();
+  }
+
+  private restore(): void {
     this.clipboard.giveBack();
     this.awake?.kill();
     this.awake = null;

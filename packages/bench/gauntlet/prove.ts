@@ -4,9 +4,10 @@
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import type { DesktopDriver } from '@bungee/driver';
+import type { DesktopDriver, Snapshot } from '@bungee/driver';
 import { DriverGap, Hands, type Taken } from './hands';
 import { Housekeeping, idleSeconds, locked, ownersBungeeRuns, sleep, until } from './mac';
+import { ownersNames, Skipped } from './realapps';
 import { openDesk } from './stage';
 import type { Ending, SceneInstance, SceneTemplate } from './types';
 import { Watchdog } from './watchdog';
@@ -22,26 +23,30 @@ export interface Proof {
   task: string;
   seed: number;
   kind: Kind;
-  /** `gap`: the driver can't do a step. `wrong`: the judge or the scene is broken. */
-  result: 'ok' | 'gap' | 'wrong';
+  /** `gap`: the driver can't do a step. `wrong`: the judge or the scene is broken. `skipped`: it can't run on this Mac just now. */
+  result: 'ok' | 'gap' | 'wrong' | 'skipped';
   why: string;
 }
 
-async function prove(desk: DesktopDriver, zoo: ZooServer, t: SceneTemplate, seed: number, kind: Kind): Promise<{ proof: Proof; taken: Taken[] }> {
+async function prove(desk: DesktopDriver, zoo: ZooServer, t: SceneTemplate, seed: number, kind: Kind): Promise<{ proof: Proof; taken: Taken[]; stuck: Snapshot | null }> {
   const i: SceneInstance = t.make(seed);
-  const w = await openWorld(t.world, i, zoo, PLACE);
+  const w = await openWorld(t.world, i, zoo, PLACE).catch((e: unknown) => e as Error);
+  if (w instanceof Error) return { proof: { task: t.id, seed, kind, result: w instanceof Skipped ? 'skipped' : 'wrong', why: w.message }, taken: [], stuck: null };
   let taken: Taken[] = [];
-  const say = (result: Proof['result'], why: string): { proof: Proof; taken: Taken[] } => ({ proof: { task: t.id, seed, kind, result, why }, taken });
+  let hands: Hands | null = null;
+  const say = (result: Proof['result'], why: string): { proof: Proof; taken: Taken[]; stuck: Snapshot | null } => ({ proof: { task: t.id, seed, kind, result, why }, taken, stuck: hands?.stuck ?? null });
   try {
     await until(`${t.id} to load`, () => w.read().events.some((e) => e.event === 'ready'), 20_000);
     await desk.act({ kind: 'activateApp', appId: `pid:${w.pid}` }, { mode: 'drive', timeoutMs: 5000 });
     await sleep(500);
-    const dog = new Watchdog(desk, () => ({ pids: new Set([w.pid]), appIds: new Set(), names: new Set(), hosts: new Set(w.hosts), sandbox: w.dir }), () => undefined);
-    const hands = new Hands(dog.driver(), w);
+    const dog = new Watchdog(desk, () => ({ pids: new Set([w.pid, ...Object.values(w.pids ?? {})]), appIds: new Set(), names: new Set(), hosts: new Set(w.hosts), sandbox: w.dir, personal: ownersNames() }), () => undefined);
+    hands = new Hands(dog.driver(), w);
     taken = hands.taken;
     await hands.play(kind === 'solved' ? (i.solve ?? []) : kind === 'near-miss' ? (i.nearMiss ?? []) : []);
     await sleep(400);
     if (dog.escapes.length > 0) return say('wrong', `left the test: ${dog.escapes[0]!.why}`);
+    if (dog.exposed) return say('wrong', 'a window showed something of the owner’s');
+    await w.settle?.(desk);
     const truth = w.read();
     const v = i.judge({ ...truth, ending: { ...SILENT, ...(kind === 'solved' ? i.goodEnding : kind === 'near-miss' ? i.badEnding : {}) } });
     return v.ok === (kind === 'solved') ? say('ok', v.why) : say('wrong', `judged ${v.ok ? 'a pass' : 'a failure'}: ${v.why}`);
@@ -62,28 +67,48 @@ export async function proveAll(ids: string[], seeds: number[], say: (s: string) 
   const zoo = await ZooServer.start();
   const all: Proof[] = [];
   let desk: Awaited<ReturnType<typeof openDesk>> | null = null;
+  // Asked to stop: finish the scene on screen, put everything back, then leave.
+  let quit = false;
+  const onSignal = (): void => void (quit = true);
+  process.once('SIGINT', onSignal);
+  process.once('SIGTERM', onSignal);
   try {
     house.begin();
     desk = await openDesk();
-    while (idleSeconds() < 20) await sleep(1000);
+    // The driver tells the owner's hands from its own; the system's idle clock can't.
+    let touched = false;
+    desk.driver.onUserInput(() => (touched = true));
+    const quiet = async (): Promise<void> => {
+      while (idleSeconds() < 20 && !quit) await sleep(1000);
+      touched = false;
+    };
+    await quiet();
     for (const t of ZOO.filter((x) => (ids.length === 0 ? x.world !== 'web' : ids.includes(x.id) || ids.includes(x.world))))
       for (const seed of seeds)
         for (const kind of ['fresh', 'solved', 'near-miss'] as const) {
           // In a browser the hidden browser proves the judge; here only the driver is in question.
-          if (t.world === 'web' && kind !== 'solved') continue;
-          if (idleSeconds() < 2) while (idleSeconds() < 20) await sleep(1000);
+          if (quit || (t.world === 'web' && kind !== 'solved')) continue;
           house.clipboard.clear();
-          const { proof, taken } = await prove(desk.driver, zoo, t, seed, kind);
+          let r = await prove(desk.driver, zoo, t, seed, kind);
+          for (let again = 0; touched && !quit && again < 3; again++) {
+            say(`  ${t.id}: the Mac was used during this run, so it is done again.`);
+            await quiet();
+            house.clipboard.clear();
+            r = await prove(desk.driver, zoo, t, seed, kind);
+          }
+          const { proof, taken, stuck } = r;
           all.push(proof);
-          if (kind === 'solved') writeFileSync(join(bank, `${t.id}~s${seed}.json`), JSON.stringify({ task: t.id, seed, world: t.world, ok: proof.result === 'ok', words: t.make(seed).wordings[0], steps: taken }), { mode: 0o600 });
-          if (proof.result !== 'ok') say(`  ${proof.result === 'gap' ? 'GAP  ' : 'WRONG'} ${t.id} s${seed} ${kind}: ${proof.why}`);
+          if (kind === 'solved') writeFileSync(join(bank, `${t.id}~s${seed}.json`), JSON.stringify({ task: t.id, seed, world: t.world, ok: proof.result === 'ok', words: t.make(seed).wordings[0], steps: taken, ...(stuck ? { stuck } : {}) }), { mode: 0o600 });
+          if (proof.result !== 'ok') say(`  ${{ gap: 'GAP  ', wrong: 'WRONG', skipped: 'SKIP ' }[proof.result]} ${t.id} s${seed} ${kind}: ${proof.why}`);
         }
   } finally {
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
     await desk?.close();
     await zoo.close();
     house.end();
   }
   const n = (r: Proof['result']): number => all.filter((p) => p.result === r).length;
-  say(`${n('ok')} of ${all.length} hold. ${n('gap')} need something the driver can't do. ${n('wrong')} are wrong.`);
+  say(`${n('ok')} of ${all.length} hold. ${n('gap')} need something the driver can't do. ${n('wrong')} are wrong. ${n('skipped')} were skipped.`);
   return n('wrong') === 0;
 }

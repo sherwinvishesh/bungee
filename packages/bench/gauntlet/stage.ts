@@ -54,7 +54,7 @@ export interface Placed {
 export class TestBrowser {
   private constructor(
     private readonly child: ChildProcess,
-    private readonly profile: string,
+    readonly profile: string,
     readonly pid: number,
   ) {}
 

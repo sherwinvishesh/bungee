@@ -1,4 +1,5 @@
-// Runs every judge control. `node scripts/gauntlet.mjs controls [ids] [--seeds n]`
+// Runs every judge control of the scenes that are pages. An Electron scene is the same page in
+// another window, so its judge is proved here too. `node scripts/gauntlet.mjs controls [ids] [--seeds n]`
 
 import { chromium } from 'playwright-core';
 import { throwawayBrowser } from './browser';
@@ -12,7 +13,7 @@ export async function checkZoo(ids: string[], seeds: number, say: (s: string) =>
   let bad = 0;
   let ran = 0;
   try {
-    for (const t of ZOO.filter((x) => x.world === 'web' && (ids.length === 0 || ids.includes(x.id)))) {
+    for (const t of ZOO.filter((x) => (x.world === 'web' || x.world === 'electron') && (ids.length === 0 || ids.includes(x.id)))) {
       for (let seed = 1; seed <= seeds; seed++) {
         const i = t.make(seed);
         for (const kind of ['fresh', 'solved', 'near-miss'] as const) {

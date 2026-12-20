@@ -1,6 +1,9 @@
 import { resolveFlags } from '@bungee/core';
 import { checkZoo } from './check-zoo';
+import { explore } from './explore';
 import { proveAll } from './prove';
+import type { RealAppName } from './realapps';
+import { SAMPLES } from './samples';
 import { sight } from './sight';
 import { nameOf, PLAIN, VARIATIONS, type Variation } from './run';
 import { sweep } from './sweep';
@@ -13,6 +16,7 @@ const HELP = `Usage: node scripts/gauntlet.mjs <command>
   run <name> --model <spec> [--tasks a,b] [--runs 3] [--seed 1] [--vary all | plain-small-front,…]
       [--flag a,no-b] [--budget 5]   
                                         run tasks on the real screen; the same name picks up where it stopped
+  explore <app> [step …]                write down what Bungee sees in one approved app, on a file of ours
   sight [--times 6] [--wait 0,4000]      how soon a fresh window's contents are seen, with no model`;
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -47,7 +51,8 @@ try {
   else if (cmd === 'run' && plain[0] && opt.model) {
     const out = await sweep({ name: plain[0], models: list('model'), tasks: list('tasks'), runs: num('runs', 3), seeds: list('seed').length ? list('seed').map(Number) : [1], variations: variations(), flags: resolveFlags(list('flag')), budget: num('budget', 5) }, say);
     say(`${out.filter((x) => x.ok).length} of ${out.length} runs passed.`);
-  } else if (cmd === 'sight') await sight(num('times', 6), list('wait').length ? list('wait').map(Number) : [0], say);
+  } else if (cmd === 'explore' && plain[0]) await explore(plain[0] as RealAppName, SAMPLES[plain[0]] ?? null, plain.slice(1), say);
+  else if (cmd === 'sight') await sight(num('times', 6), list('wait').length ? list('wait').map(Number) : [0], say);
   else {
     say(HELP);
     process.exitCode = 2;

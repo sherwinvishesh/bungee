@@ -36,13 +36,13 @@ export class Fieldwork {
     private readonly initial: Record<string, unknown>,
   ) {}
 
-  /** `dir` is the run's own folder; `files` inside it is what the scene's panels show. */
-  static open(scene: MacScene, dir: string, place: { x: number; y: number }): Fieldwork {
+  /** `dir` is the run's own folder; `files`, inside it, is what the scene's panels show. */
+  static open(scene: MacScene, dir: string, files: string, place: { x: number; y: number }): Fieldwork {
     buildFieldwork();
     const log = join(dir, 'log.jsonl');
     const spec = join(dir, 'scene.json');
     writeFileSync(log, '', { mode: 0o600 });
-    writeFileSync(spec, JSON.stringify({ ...scene, place }).replaceAll('$DIR', join(dir, 'files')), { mode: 0o600 });
+    writeFileSync(spec, JSON.stringify({ ...scene, place }).replaceAll('$DIR', files), { mode: 0o600 });
     // Windows are never put back from an earlier run.
     const child = spawn(BINARY, [spec, log, '-ApplePersistenceIgnoreState', 'YES', '-NSQuitAlwaysKeepsWindows', 'NO'], { stdio: 'ignore' });
     if (!child.pid) throw new Error('The practice app did not start.');

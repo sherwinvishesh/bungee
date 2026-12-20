@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import type { Flags } from '@bungee/core';
 import { parseModel, resolveModel } from '../src/models';
 import { Housekeeping, idleSeconds, locked, ownersBungeeRuns, sleep } from './mac';
+import { Skipped } from './realapps';
 import { nameOf, runScene, type GauntletRecord, type Variation } from './run';
 import { openDesk } from './stage';
 import { ZOO } from './zoo';
@@ -25,7 +26,19 @@ export interface SweepOptions {
 
 export type Line = GauntletRecord & { model: string; at: string };
 
+/** A run that never happened. Kept apart from the results: it is neither a pass nor a failure. */
+export interface NotRun {
+  task: string;
+  seed: number;
+  run: number;
+  variation: string;
+  model: string;
+  at: string;
+  why: string;
+}
+
 export const sweepFile = (name: string): string => resolve('sandbox', 'sweeps', `${name}.jsonl`);
+export const skippedFile = (name: string): string => resolve('sandbox', 'sweeps', `${name}.skipped.jsonl`);
 
 export function readSweep(name: string): Line[] {
   const f = sweepFile(name);
@@ -51,6 +64,7 @@ export async function sweep(o: SweepOptions, say: (s: string) => void): Promise<
   const zoo = await ZooServer.start();
   let desk: Awaited<ReturnType<typeof openDesk>> | null = null;
   let quit = false;
+  let troubles = 0;
   const onSignal = (): void => void (quit = true);
   process.once('SIGINT', onSignal);
   process.once('SIGTERM', onSignal);
@@ -72,10 +86,20 @@ export async function sweep(o: SweepOptions, say: (s: string) => void): Promise<
                 say(`Stopped: this sweep has used its US$${o.budget}.`);
                 return out;
               }
+              let trouble = '';
+              let known = false;
               for (let attempt = 1; attempt <= 3 && !quit; attempt++) {
                 if (locked()) throw new Error('The screen locked, so the sweep stopped. Run the same command to pick it up.');
                 house.clipboard.clear();
-                const rec = await runScene(desk.driver, zoo, { spec, make: () => r.model.make(null as never, run), price: r.model.price }, t, seed, run, v, { flags: o.flags, record: { root: join('sandbox', 'traces'), sweep: `${o.name}/${spec.replace(/[^A-Za-z0-9._-]+/g, '-')}` } });
+                const rec: GauntletRecord | Error = await runScene(desk.driver, zoo, { spec, make: () => r.model.make(null as never, run), price: r.model.price }, t, seed, run, v, { flags: o.flags, record: { root: join('sandbox', 'traces'), sweep: `${o.name}/${spec.replace(/[^A-Za-z0-9._-]+/g, '-')}` } }).catch((e: unknown) => e as Error);
+                if (rec instanceof Error) {
+                  trouble = rec.message;
+                  known = rec instanceof Skipped;
+                  if (known) break;
+                  continue;
+                }
+                trouble = '';
+                troubles = 0;
                 spent += rec.costUsd ?? 0;
                 if (rec.disturbed) {
                   say(`  ${t.id}: the Mac was used during this run, so it does not count. Waiting for ${QUIET_S} quiet seconds.`);
@@ -87,6 +111,13 @@ export async function sweep(o: SweepOptions, say: (s: string) => void): Promise<
                 out.push(line);
                 say(`  ${rec.ok ? 'pass' : 'FAIL'}  ${spec}  ${t.id} s${seed} ${rec.variation} #${run}  ${rec.steps} steps, ${(rec.totalMs / 1000).toFixed(1)} s${rec.ok ? '' : `. ${rec.why}`}`);
                 break;
+              }
+              if (trouble) {
+                const line: NotRun = { task: t.id, seed, run, variation: nameOf(v), model: spec, at: new Date().toISOString(), why: trouble };
+                appendFileSync(skippedFile(o.name), `${JSON.stringify(line)}\n`, { mode: 0o600 });
+                say(`  skip  ${spec}  ${t.id} s${seed} ${nameOf(v)} #${run}. ${trouble}`);
+                // One task that can't start is that task's trouble. Five in a row is the Mac's.
+                if (!known && ++troubles >= 5) throw new Error('Five runs in a row could not start, so the sweep stopped. Run the same command to pick it up.');
               }
             }
     }
