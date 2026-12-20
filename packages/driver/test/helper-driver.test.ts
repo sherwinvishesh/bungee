@@ -35,6 +35,16 @@ describe('HelperDriver', () => {
     expect(f.png).toBeInstanceOf(Uint8Array);
   });
 
+  it('names the behaviours being measured in a request, and sends the everyday request when there are none', async () => {
+    const d = helper();
+    await d.start();
+    const sent = async (tryOut?: string[]) => JSON.parse((await d.act({ kind: 'key', combo: 'enter' }, { mode: 'drive', timeoutMs: 500, ...(tryOut ? { tryOut } : {}) })).detail!) as unknown;
+    const everyday = { action: { kind: 'key', combo: 'enter' }, mode: 'drive', timeoutMs: 500 };
+    expect(await sent()).toEqual(everyday);
+    expect(await sent([])).toEqual(everyday);
+    expect(await sent(['find-again'])).toEqual({ ...everyday, tryOut: ['find-again'] });
+  });
+
   it('passes helper errors through with their code', async () => {
     const d = helper();
     await d.start();

@@ -111,8 +111,22 @@ func typingBlocked(_ el: AXUIElement?) -> Bool {
     return false
 }
 
+/// Some apps answer "done" to a press on a control that never said it could be pressed, and nothing happens.
+func offersPress(_ el: AXUIElement) -> Bool { !trying.contains("true-press") || axActions(el).contains("AXPress") }
+
+/// Presses with the real pointer what can't be pressed through accessibility.
+func pointerPress(_ el: AXUIElement, pid: pid_t, drive: Bool) -> Receipt {
+    guard drive else { return .bad("background-not-possible", "This control needs the real pointer.") }
+    guard let c = center(el) else { return .bad("target-gone", "The control has no place on the screen to click.") }
+    if isOwnAt(c) { return .bad("own-window", "A Bungee window is in the way.") }
+    _ = activate(pid: pid)
+    clickAt(c, right: false, count: 1)
+    return .good("event-global")
+}
+
 func act(_ p: Params) throws -> [String: Any] {
     let started = nowMs()
+    takeTrying(p)
     guard AXIsProcessTrusted() else { return receiptJSON(.bad("permission-missing", "Accessibility permission is not granted."), started: started) }
     // Keys sent while the screen is locked would land in the password field. Checked here as well as in the engine.
     if screenLocked() { return receiptJSON(.bad("screen-locked", "The screen is locked."), started: started) }
@@ -128,7 +142,17 @@ func act(_ p: Params) throws -> [String: Any] {
     return receiptJSON(r, started: started)
 }
 
+/// Actions that do one thing. If the control went away before it happened, trying again can't do it twice.
+let ONE_THING: Set<String> = ["press", "click", "setChecked", "focus"]
+
 func withTarget(_ a: Params, _ body: (AXUIElement, pid_t, String) -> Receipt) -> Receipt {
+    var r = withTargetOnce(a, body)
+    guard trying.contains("find-again"), ONE_THING.contains(a.str("kind") ?? "") else { return r }
+    for _ in 0..<2 where r.reason == "target-gone" { r = withTargetOnce(a, body) }
+    return r
+}
+
+private func withTargetOnce(_ a: Params, _ body: (AXUIElement, pid_t, String) -> Receipt) -> Receipt {
     switch resolve(a.obj("target")) {
     case .gone: return .bad("target-gone", "That element is no longer on the screen.")
     case .changed(let why): return .bad("target-changed", why)
@@ -163,13 +187,8 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
     case "press":
         return withTarget(a) { el, pid, _ in
             if let listed = showMenu(el, pid: pid) { return listed }
-            if pressed(el) { return .good("accessibility") }
-            guard drive else { return .bad("background-not-possible", "This control needs the real pointer.") }
-            guard let c = center(el) else { return .bad("target-gone", "The control has no place on the screen to click.") }
-            if isOwnAt(c) { return .bad("own-window", "A Bungee window is in the way.") }
-            _ = activate(pid: pid)
-            clickAt(c, right: false, count: 1)
-            return .good("event-global")
+            if offersPress(el) && pressed(el) { return .good("accessibility") }
+            return pointerPress(el, pid: pid, drive: drive)
         }
 
     case "click":
@@ -373,9 +392,13 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
 
     case "setChecked":
         let want = a.flag("checked") ?? true
-        return withTarget(a) { el, _, _ in
+        return withTarget(a) { el, pid, _ in
             let now = (axGet(el, "AXValue") as? NSNumber)?.intValue
             if now == (want ? 1 : 0) { return .good("accessibility") }
+            if trying.contains("true-press") {
+                if now == nil { return .bad("not-supported", "Bungee can't see whether this is on or off, so it left it alone.") }
+                if !offersPress(el) { return pointerPress(el, pid: pid, drive: drive) }
+            }
             return pressed(el) ? .good("accessibility") : .bad("not-supported", "This switch cannot be pressed through accessibility.")
         }
 

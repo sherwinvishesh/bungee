@@ -62,16 +62,18 @@ export class Hands {
   constructor(
     private readonly desk: DesktopDriver,
     private readonly world: Opened,
+    /** Behaviours being measured, for every look and action. */
+    private readonly measured: { tryOut?: string[] } = {},
   ) {
     this.app = `pid:${world.pid}`;
   }
 
   look(): Promise<Snapshot> {
-    return this.desk.snapshot({ appId: this.app, maxElements: 400, timeoutMs: 4000 });
+    return this.desk.snapshot({ appId: this.app, maxElements: 400, timeoutMs: 4000, ...this.measured });
   }
 
   private async do(a: DriverAction): Promise<ActionReceipt> {
-    const r = await this.desk.act(a, { mode: 'drive', timeoutMs: 5000 });
+    const r = await this.desk.act(a, { mode: 'drive', timeoutMs: 5000, ...this.measured });
     if (!r.ok) throw new DriverGap(`${a.kind} was refused: ${r.reason ?? 'no reason'}${r.detail ? ` (${r.detail})` : ''}`);
     return r;
   }
@@ -93,7 +95,7 @@ export class Hands {
         throw new DriverGap(`could not see ${role} "${name}"${nth ? ` number ${nth + 1}` : ''} among ${s.elements.length} elements`);
       }
       const area = s.offscreen ? s.elements.findLast((x) => x.role === 'scrollarea' || x.role === 'webarea' || x.role === 'list' || x.role === 'table') : undefined;
-      if (area && still > 0) await this.desk.act({ kind: 'scroll', target: this.at(s, area), direction: 'down', amount: 5 }, { mode: 'drive', timeoutMs: 5000 });
+      if (area && still > 0) await this.desk.act({ kind: 'scroll', target: this.at(s, area), direction: 'down', amount: 5 }, { mode: 'drive', timeoutMs: 5000, ...this.measured });
       await sleep(250);
     }
   }

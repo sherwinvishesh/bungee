@@ -119,6 +119,7 @@ signal(SIGTERM, SIG_IGN)
 termination.setEventHandler {
     Quiet.shared.restore()
     releaseAll()
+    woken.letGo()
     exit(0)
 }
 termination.resume()
@@ -136,6 +137,7 @@ let reader = Thread {
     stopTalkKey()
     stopListening()
     releaseAll()
+    woken.letGo()
     outQueue.sync {}
     exit(0)
 }

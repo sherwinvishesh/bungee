@@ -60,6 +60,27 @@ const FAST: Partial<TaskOptions> = { quiet: { minMs: 0, maxMs: 10 } };
 
 // ---------------------------------------------------------------------------
 
+describe('engine: behaviours being measured', () => {
+  it('asks the driver for nothing new by default, and names a flag on every look and action when it is on', async () => {
+    for (const [flags, want] of [[undefined, undefined], [{ 'find-again': true, 'true-press': false }, ['find-again']]] as const) {
+      const { ref } = await rig([scenes.signUpApp()], []);
+      const r = await rig([scenes.signUpApp()], [
+        { actions: [{ do: 'fill', ref: ref('Full name'), text: 'Ada Lovelace' }] },
+        { actions: [{ do: 'done', summary: 'Filled in the name.', evidence: [ref('Full name')] }] },
+      ]);
+      const looks: unknown[] = [];
+      const acts: unknown[] = [];
+      const { snapshot, act } = r.desk;
+      r.desk.snapshot = (o) => (looks.push(o.tryOut), snapshot.call(r.desk, o));
+      r.desk.act = (a, o) => (acts.push(o.tryOut), act.call(r.desk, a, o));
+      await r.engine.run('Put Ada Lovelace in as the full name', { ...FAST, ...(flags ? { flags } : {}) });
+      expect(looks.length).toBeGreaterThan(0);
+      expect(acts.length).toBeGreaterThan(0);
+      for (const t of [...looks, ...acts]) expect(t).toEqual(want);
+    }
+  });
+});
+
 describe('engine: a whole task', () => {
   it('fills in the Playground sign-up form, checks each step and finishes with evidence', async () => {
     const r0 = await rig([scenes.signUpApp()], []);

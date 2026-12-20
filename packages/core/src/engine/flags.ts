@@ -11,7 +11,24 @@ export interface FlagInfo {
   since: string;
 }
 
-export const FLAGS = {} as const satisfies Record<string, FlagInfo>;
+export const FLAGS = {
+  'full-tree': {
+    says: 'If an app shows its page but not what can be done there, ask it for the rest and wait for the answer.',
+    on: false, since: 'Round 1',
+  },
+  'true-press': {
+    says: 'A method the control does not offer has not worked, whatever the answer was.',
+    on: false, since: 'Round 1',
+  },
+  'pages-below': {
+    says: 'What has no area is not on the screen, and what is cut off at an edge continues past it.',
+    on: false, since: 'Round 1',
+  },
+  'find-again': {
+    says: 'Find a target again by what it is, not by where it was, and only when there is no doubt.',
+    on: false, since: 'Round 1',
+  },
+} as const satisfies Record<string, FlagInfo>;
 
 export type Flags = Readonly<Record<string, boolean>>;
 
@@ -25,4 +42,10 @@ export function resolveFlags(asked: readonly string[] = [], registry: Readonly<R
     out[name] = !off;
   }
   return out;
+}
+
+/** The flags that are on, for a driver call. Nothing at all when none is, so the call is the everyday one. */
+export function tryOut(flags: Flags): { tryOut?: string[] } {
+  const on = Object.keys(flags).filter((k) => flags[k]);
+  return on.length > 0 ? { tryOut: on } : {};
 }

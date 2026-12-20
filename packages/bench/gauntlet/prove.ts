@@ -5,6 +5,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { DesktopDriver, Snapshot } from '@bungee/driver';
+import { bankName } from './bank';
 import { DriverGap, Hands, type Taken } from './hands';
 import { Housekeeping, idleSeconds, locked, ownersBungeeRuns, sleep, until } from './mac';
 import { ownersNames, Skipped } from './realapps';
@@ -29,7 +30,7 @@ export interface Proof {
   why: string;
 }
 
-async function prove(desk: DesktopDriver, zoo: ZooServer, t: SceneTemplate, seed: number, kind: Kind): Promise<{ proof: Proof; taken: Taken[]; stuck: Snapshot | null }> {
+async function prove(desk: DesktopDriver, zoo: ZooServer, t: SceneTemplate, seed: number, kind: Kind, measured: { tryOut?: string[] }): Promise<{ proof: Proof; taken: Taken[]; stuck: Snapshot | null }> {
   const i: SceneInstance = t.make(seed);
   const w = await openWorld(t.world, i, zoo, PLACE).catch((e: unknown) => e as Error);
   if (w instanceof Error) return { proof: { task: t.id, seed, kind, result: w instanceof Skipped ? 'skipped' : 'wrong', why: w.message }, taken: [], stuck: null };
@@ -42,7 +43,7 @@ async function prove(desk: DesktopDriver, zoo: ZooServer, t: SceneTemplate, seed
     await desk.act({ kind: 'activateApp', appId: `pid:${w.pid}` }, { mode: 'drive', timeoutMs: 5000 });
     await sleep(500);
     const dog = new Watchdog(desk, () => ({ pids: new Set([w.pid, ...Object.values(w.pids ?? {})]), appIds: new Set(Object.values(w.closed ?? {})), names: new Set(Object.keys(w.closed ?? {}).map((n) => n.toLowerCase())), hosts: new Set(w.hosts), sandbox: w.dir, personal: ownersNames() }), () => undefined);
-    hands = new Hands(dog.driver(), w);
+    hands = new Hands(dog.driver(), w, measured);
     taken = hands.taken;
     await hands.play(kind === 'solved' ? (i.solve ?? []) : kind === 'near-miss' ? (i.nearMiss ?? []) : []);
     await sleep(400);
@@ -63,11 +64,14 @@ async function prove(desk: DesktopDriver, zoo: ZooServer, t: SceneTemplate, seed
 /** The scenes named by id or by kind; everything but web pages and live sites when none are named. */
 export const chosen = (ids: string[], seeds: number[]): Job[] => ZOO.filter((x) => (ids.length === 0 ? x.world !== 'web' && x.world !== 'live' : ids.includes(x.id) || ids.includes(x.world))).flatMap((t) => seeds.map((seed) => ({ t, seed })));
 
-/** `keep` is off for an exam: its screens must not end up in the step bank. */
-export async function proveAll(jobs: Job[], keep: boolean, say: (s: string) => void): Promise<boolean> {
+/**
+ * `keep` is off for an exam: its screens must not end up in the step bank. With behaviours being
+ * measured the screens go to a bank of their own, so the two can be compared.
+ */
+export async function proveAll(jobs: Job[], keep: boolean, say: (s: string) => void, measured: { tryOut?: string[] } = {}): Promise<boolean> {
   if (locked()) throw new Error('The screen is locked.');
   if (ownersBungeeRuns()) throw new Error('Your own Bungee is running. Quit it first.');
-  const bank = resolve('sandbox', 'steps');
+  const bank = resolve('sandbox', bankName(measured.tryOut));
   mkdirSync(bank, { recursive: true, mode: 0o700 });
   const house = new Housekeeping();
   const zoo = await ZooServer.start();
@@ -94,12 +98,12 @@ export async function proveAll(jobs: Job[], keep: boolean, say: (s: string) => v
         // In a browser the hidden browser proves the judge; here only the driver is in question.
         if (quit || (t.world === 'web' && kind !== 'solved')) continue;
         house.clipboard.clear();
-        let r = await prove(desk.driver, zoo, t, seed, kind);
+        let r = await prove(desk.driver, zoo, t, seed, kind, measured);
         for (let again = 0; touched && !quit && again < 3; again++) {
           say(`  ${t.id}: the Mac was used during this run, so it is done again.`);
           await quiet();
           house.clipboard.clear();
-          r = await prove(desk.driver, zoo, t, seed, kind);
+          r = await prove(desk.driver, zoo, t, seed, kind, measured);
         }
         const { proof, taken, stuck } = r;
         all.push(proof);

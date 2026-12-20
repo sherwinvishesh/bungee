@@ -207,7 +207,17 @@ struct StoredSnapshot {
     let elements: [AXUIElement]
     let roles: [String]
     let names: [String]
+    /// For knowing a control again after the app has drawn it anew: which window it was in, and what
+    /// was in the list. Empty when the list was cut short, because then nothing in it is sure to be the only one.
+    var window: String?
+    var known: [Known] = []
+    var maxElements = 400
 }
+
+/// Behaviours that are being measured (packages/core/src/engine/flags.ts), as named in the request
+/// being worked on. Empty is the everyday way. Used on the work queue only.
+var trying = Set<String>()
+func takeTrying(_ p: Params) { trying = Set((p.list("tryOut") ?? []).compactMap { $0 as? String }) }
 
 final class SnapshotStore {
     private var order: [String] = []
@@ -238,6 +248,9 @@ let snapshots = SnapshotStore()
 /// Electron apps only build their tree when asked. Asked once per process.
 var manualAXAsked = Set<pid_t>()
 
+/// Controls that do nothing but be pressed. One that says it can't be is not telling all it knows.
+let PRESSED_BY_PEOPLE: Set<String> = ["button", "link", "checkbox", "switch", "radio", "tab"]
+
 final class Walker {
     var out: [[String: Any]] = []
     var els: [AXUIElement] = []
@@ -257,6 +270,13 @@ final class Walker {
     /// tabs and toolbar must not be what is lost.
     fileprivate var pages: [(el: AXUIElement, depth: Int, parent: String?, inDialog: Bool, form: String?)] = []
     fileprivate var walkingPages = false
+    /// The part of the page that shows, while a page is being walked.
+    private var pageEdges: [CGRect] = []
+    /// Controls on pages that a person would press, and how many of them say they can be.
+    private var pageControls = 0
+    private var pagePressable = 0
+    /// The app shows a page with controls, and says of none of them that it can be pressed.
+    var pageHalfAwake: Bool { pageControls > 0 && pagePressable == 0 }
 
     init(deadline: Double, maxElements: Int, clipRect: CGRect?, focused: AXUIElement?, defaultButton: AXUIElement?) {
         self.deadline = deadline
@@ -292,6 +312,14 @@ final class Walker {
             return
         }
 
+        // On a page, what has no area is not on the screen. Its children may still be.
+        var unseen = false
+        if walkingPages, trying.contains("pages-below"), let f = frame, role != "webarea" {
+            let seen = inView(f, edges: pageEdges)
+            unseen = seen != .yes
+            if seen == .cutOff && (ACTIONABLE.contains(role) || role == "text") { offscreen = true }
+        }
+
         let secure = role == "securefield"
         var value: String?
         var rawValue: CFTypeRef?
@@ -306,7 +334,8 @@ final class Walker {
         }
 
         let include: Bool
-        if actionable { include = frame.map { $0.width > 0 && $0.height > 0 } ?? true }
+        if unseen { include = false }
+        else if actionable { include = frame.map { $0.width > 0 && $0.height > 0 } ?? true }
         else if ["text", "heading", "image", "row", "cell", "listitem", "dialog", "webarea", "form", "tablist", "menu",
                  "list", "table", "toolbar", "group", "scrollarea", "canvas", "other"].contains(role) {
             include = !name.isEmpty || role == "dialog" || role == "webarea" || role == "canvas"
@@ -355,6 +384,10 @@ final class Walker {
             if actionable || role == "row" || role == "cell" || role == "listitem" {
                 let acts = axActions(el).compactMap { ACTION_NAMES[$0] }
                 if !acts.isEmpty { d["actions"] = acts } else { d["actions"] = [] as [String] }
+                if walkingPages && PRESSED_BY_PEOPLE.contains(role) {
+                    pageControls += 1
+                    if acts.contains("press") { pagePressable += 1 }
+                }
             } else { d["actions"] = [] as [String] }
             out.append(d)
             els.append(el)
@@ -375,8 +408,23 @@ extension Walker {
     /// The pages set aside by `walk`, in the order they were found.
     func walkPages() {
         walkingPages = true
-        for p in pages { walk(p.el, depth: p.depth, parent: p.parent, inDialog: p.inDialog, form: p.form) }
+        for p in pages {
+            pageEdges = [axFrame(p.el), axEl(p.el, "AXParent").flatMap { axFrame($0) }].compactMap { f in
+                guard let f else { return nil }
+                return clipRect.map { f.intersection($0) } ?? f
+            }
+            walk(p.el, depth: p.depth, parent: p.parent, inDialog: p.inDialog, form: p.form)
+        }
         pages = []
+    }
+
+    /// What each thing in the list is, what it is called, and the text just before it.
+    var known: [Known] {
+        var beside = ""
+        return zip(roles, names).map { role, name in
+            defer { if !name.isEmpty && (role == "text" || role == "heading") { beside = name } }
+            return Known(role: role, name: name, beside: beside)
+        }
     }
 
     /// The app's menus, read without opening them. A menu's commands are listed only once Bungee
@@ -505,7 +553,49 @@ func windowJSON(_ win: AXUIElement, app: NSRunningApplication) -> [String: Any] 
     return d
 }
 
+/// Reads a window, the app's menus and the pages in the window, in that order.
+func readWindow(_ appEl: AXUIElement, pid: pid_t, win: AXUIElement?, menus: Bool, focused: AXUIElement?, deadline: Double, maxElements: Int) -> Walker {
+    let walker = Walker(deadline: deadline, maxElements: maxElements, clipRect: win.flatMap { axFrame($0) },
+                        focused: focused, defaultButton: win.flatMap { axEl($0, "AXDefaultButton") })
+    if let win {
+        // Sheets and dialogs attached to the window come first: they are what the person sees on top.
+        for sheet in axEls(win, "AXChildren") where axStr(sheet, "AXRole") == "AXSheet" {
+            walker.walk(sheet, depth: 1, parent: nil, inDialog: true, form: nil)
+        }
+        for c in axEls(win, "AXChildren") where axStr(c, "AXRole") != "AXSheet" {
+            walker.walk(c, depth: 1, parent: nil, inDialog: axStr(win, "AXSubrole") == "AXDialog", form: nil)
+        }
+    }
+    if menus { walker.walkMenus(appEl, shown: menuShown.flatMap { $0.pid == pid ? $0.path : nil } ?? []) }
+    walker.walkPages()
+    return walker
+}
+
+/// Apps asked for everything they know about their windows. They are told when Bungee is done.
+final class Woken {
+    private var pids = Set<pid_t>()
+    private let lock = NSLock()
+
+    /// Asks once per app. False when it was asked before, when something else already asked, or when it won't.
+    func wake(_ appEl: AXUIElement, pid: pid_t) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if pids.contains(pid) || axBoolean(appEl, "AXEnhancedUserInterface") == true { return false }
+        guard AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) == .success else { return false }
+        pids.insert(pid)
+        return true
+    }
+
+    func letGo() {
+        lock.lock(); defer { lock.unlock() }
+        for pid in pids { _ = AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), "AXEnhancedUserInterface" as CFString, kCFBooleanFalse) }
+        pids = []
+    }
+}
+let woken = Woken()
+let WAKE_MS: Double = 5000
+
 func snapshot(_ p: Params) throws -> [String: Any] {
+    takeTrying(p)
     guard AXIsProcessTrusted() else { throw HelperError(code: "permission", msg: "Accessibility permission is not granted.") }
     let started = nowMs()
     let locked = screenLocked()
@@ -539,20 +629,18 @@ func snapshot(_ p: Params) throws -> [String: Any] {
     }
 
     let win = targetWindow(appEl, windowId: p.str("window"), pid: pid)
-    let walker = Walker(deadline: started + timeout, maxElements: maxEls, clipRect: win.flatMap { axFrame($0) },
-                        focused: focusedEl, defaultButton: win.flatMap { axEl($0, "AXDefaultButton") })
-    if let win {
-        // Sheets and dialogs attached to the window come first: they are what the person sees on top.
-        for sheet in axEls(win, "AXChildren") where axStr(sheet, "AXRole") == "AXSheet" {
-            walker.walk(sheet, depth: 1, parent: nil, inDialog: true, form: nil)
-        }
-        for c in axEls(win, "AXChildren") where axStr(c, "AXRole") != "AXSheet" {
-            walker.walk(c, depth: 1, parent: nil, inDialog: axStr(win, "AXSubrole") == "AXDialog", form: nil)
-        }
+    let menus = win != nil || p.str("window") == nil
+    func read(_ deadline: Double) -> Walker { readWindow(appEl, pid: pid, win: win, menus: menus, focused: focusedEl, deadline: deadline, maxElements: maxEls) }
+    var walker = read(started + timeout)
+    if trying.contains("full-tree"), walker.pageHalfAwake, woken.wake(appEl, pid: pid) {
+        let end = nowMs() + WAKE_MS
+        repeat {
+            usleep(200_000)
+            walker = read(nowMs() + timeout)
+        } while walker.pageHalfAwake && nowMs() < end
     }
-    if win != nil || p.str("window") == nil { walker.walkMenus(appEl, shown: menuShown.flatMap { $0.pid == pid ? $0.path : nil } ?? []) }
-    walker.walkPages()
-    let id = snapshots.put(StoredSnapshot(pid: pid, elements: walker.els, roles: walker.roles, names: walker.names))
+    let id = snapshots.put(StoredSnapshot(pid: pid, elements: walker.els, roles: walker.roles, names: walker.names,
+                                          window: win.map { windowIdOf($0, pid: pid) }, known: walker.truncated ? [] : walker.known, maxElements: maxEls))
     return [
         "id": id, "takenAt": Date().timeIntervalSince1970 * 1000, "app": appJSON(app),
         "window": win.map { windowJSON($0, app: app) } ?? NSNull(), "elements": walker.out, "truncated": walker.truncated, "offscreen": walker.offscreen,
@@ -569,12 +657,29 @@ enum Resolved {
     case own
 }
 
+/// The app has drawn its window anew and the control Bungee saw is no more. This is the same one in
+/// the same window as it is now, or nil if there is any doubt.
+func findAgain(_ snap: StoredSnapshot, _ index: Int) -> AXUIElement? {
+    guard trying.contains("find-again"), !snap.known.isEmpty, let window = snap.window else { return nil }
+    let appEl = AXUIElementCreateApplication(snap.pid)
+    AXUIElementSetMessagingTimeout(appEl, 0.75)
+    guard let win = targetWindow(appEl, windowId: window, pid: snap.pid), windowIdOf(win, pid: snap.pid) == window else { return nil }
+    let now = readWindow(appEl, pid: snap.pid, win: win, menus: false, focused: nil, deadline: nowMs() + 1500, maxElements: snap.maxElements)
+    if now.truncated { return nil }
+    return sameOne(index, then: snap.known, now: now.known).map { now.els[$0] }
+}
+
 func resolve(_ t: Params?) -> Resolved {
     guard let t, let sid = t.str("snapshotId"), let ref = t.str("ref"), let snap = snapshots.get(sid),
           ref.hasPrefix("e"), let idx = Int(ref.dropFirst()), idx >= 1, idx <= snap.elements.count else { return .gone }
     if ownPids.contains(snap.pid) { return .own }
-    let el = snap.elements[idx - 1]
-    guard let a = axMany(el, BASE_ATTRS), let axRole = a["AXRole"] as? String else { return .gone }
+    var el = snap.elements[idx - 1]
+    var attrs = axMany(el, BASE_ATTRS)
+    if attrs?["AXRole"] == nil, let again = findAgain(snap, idx - 1) {
+        el = again
+        attrs = axMany(el, BASE_ATTRS)
+    }
+    guard let a = attrs, let axRole = a["AXRole"] as? String else { return .gone }
     let role = normRole(axRole, a["AXSubrole"] as? String)
     if let exp = t.obj("expect") {
         let wantRole = exp.str("role") ?? role

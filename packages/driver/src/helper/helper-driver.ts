@@ -81,6 +81,8 @@ interface WireFrame extends Omit<Frame, 'png'> {
 }
 
 const STDERR_KEEP = 4096;
+/** Longest an app may take to build its whole tree when asked (5 s), and one more look after it. */
+const WAKE_MS = 8000;
 
 /** Where macOS keeps apps. The helper looks in the same places when it opens one by name. */
 export const MAC_APP_FOLDERS = (): string[] => ['/Applications', '/Applications/Utilities', '/System/Applications', '/System/Applications/Utilities', join(homedir(), 'Applications')];
@@ -317,7 +319,7 @@ export class HelperDriver implements DesktopDriver {
   }
 
   async snapshot(o: SnapshotOptions): Promise<Snapshot> {
-    const s = await this.call<Snapshot>('snapshot', { ...o }, o.timeoutMs + this.grace);
+    const s = await this.call<Snapshot>('snapshot', { ...o }, o.timeoutMs + this.grace + (o.tryOut?.includes('full-tree') ? WAKE_MS : 0));
     // The system has no flag for a private browser window; the browser's own marks are read here.
     if (s.window && !s.window.isPrivate && looksPrivate(s.window, s.elements)) s.window = { ...s.window, isPrivate: true };
     this.secureRects = s.elements.filter((e) => e.secure && e.bounds).map((e) => e.bounds!);
@@ -333,7 +335,7 @@ export class HelperDriver implements DesktopDriver {
   async act(a: DriverAction, o: ActOptions): Promise<ActionReceipt> {
     const started = Date.now();
     try {
-      return await this.call<ActionReceipt>('act', { action: a, mode: o.mode, timeoutMs: o.timeoutMs }, o.timeoutMs + this.grace);
+      return await this.call<ActionReceipt>('act', { action: a, mode: o.mode, timeoutMs: o.timeoutMs, ...(o.tryOut?.length ? { tryOut: o.tryOut } : {}) }, o.timeoutMs + this.grace);
     } catch (e) {
       if (e instanceof DriverError && e.code === 'timeout') {
         return { ok: false, delivered: 'none', reason: 'timeout', detail: 'The app did not answer in time. The action may still have happened.', elapsedMs: Date.now() - started };

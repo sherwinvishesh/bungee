@@ -215,6 +215,8 @@ export interface SnapshotOptions {
   appId?: string;
   maxElements: number;
   timeoutMs: number;
+  /** Behaviours being measured, by flag name. A driver passes over names it does not know. Left out in everyday use. */
+  tryOut?: readonly string[];
 }
 
 export interface Frame {
@@ -297,6 +299,8 @@ export interface ActionReceipt {
 export interface ActOptions {
   mode: Exclude<InputMode, 'preview'>;
   timeoutMs: number;
+  /** As in SnapshotOptions. */
+  tryOut?: readonly string[];
 }
 
 export interface QuietResult {

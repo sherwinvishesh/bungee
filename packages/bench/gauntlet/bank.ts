@@ -30,6 +30,9 @@ export interface Item extends Taken {
   words: string;
 }
 
+/** Where the proven solutions are kept: one folder for everyday driving, one per set of behaviours being measured. */
+export const bankName = (tryOut?: readonly string[]): string => ['steps', ...(tryOut ?? [])].join('+');
+
 export function readBank(dir = resolve('sandbox', 'steps')): BankEntry[] {
   if (!existsSync(dir)) throw new Error('The step bank is empty. Fill it first: node scripts/gauntlet.mjs prove');
   const files = readdirSync(dir).filter((f) => f.endsWith('.json')).sort();
@@ -131,6 +134,8 @@ export interface Choice {
 }
 
 export interface BankOptions {
+  /** The folder under `sandbox/`. */
+  from?: string;
   budget: number;
   screen?: ScreenOptions;
   only?: string[];
@@ -180,7 +185,7 @@ export async function accuracy(bank: BankEntry[], spec: string, o: BankOptions, 
 }
 
 export async function bankReport(models: string[], o: BankOptions, say: (s: string) => void): Promise<void> {
-  const bank = readBank();
+  const bank = readBank(resolve('sandbox', o.from ?? bankName()));
   const r = recall(bank, o.screen);
   say(`Target recall: ${withInterval(r.shown, r.of)} over ${bank.length} solutions.`);
   for (const x of r.missed) say(`  ${x.why.padEnd(10)} ${x.id}: ${x.intent}`);

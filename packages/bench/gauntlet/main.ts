@@ -1,5 +1,5 @@
-import { resolveFlags } from '@bungee/core';
-import { bankReport } from './bank';
+import { resolveFlags, tryOut } from '@bungee/core';
+import { bankName, bankReport } from './bank';
 import { addRow, flips, rowOf, told } from './board';
 import { checkZoo, isPage, pagesOf } from './check-zoo';
 import { explore } from './explore';
@@ -20,7 +20,7 @@ import { takeTurn } from './turn';
 
 const HELP = `Usage: node scripts/gauntlet.mjs <command>
   controls [scene ids] [--seeds 3]      prove every judge, in a hidden browser
-  prove [scene ids | mac | electron | web | real | live] [--seed 1,2]
+  prove [scene ids | mac | electron | web | real | live] [--seed 1,2] [--flag a,b]
                                         play every scripted solution through Bungee's driver on the real screen, with no model
   run <name> --model <spec> [--tasks a,b | --set smoke|table|pilot|look|varied] [--runs 3] [--seed 1]
       [--vary all | others | plain-small-front,…]
@@ -31,7 +31,7 @@ const HELP = `Usage: node scripts/gauntlet.mjs <command>
   run <name> --model <spec> --exam <1|2|3|final>
                                         sit an exam: once, after its round's fixes are frozen
   explore <app> [step …]                write down what Bungee sees in one approved app, on a file of ours
-  bank [scene ids] [--model <spec>] [--budget 1]
+  bank [scene ids] [--model <spec>] [--budget 1] [--flag a,b]
                                         target recall, and with a model its step accuracy; needs no screen
   lock [write]                          check that no frozen task has changed; with write, freeze them
   board <run name> [--against <run name>] [--round "Round 0"]
@@ -91,12 +91,12 @@ try {
     writeFileSync(join(SANDBOX, 'exams', `${opt.exam[0]}.txt`), `${notes.join('\n')}\n`, { mode: 0o600 });
     say(ok && !notes.some((x) => /^ *(GAP|SKIP)/.test(x)) ? 'pass' : 'fail');
     process.exitCode = ok ? 0 : 1;
-  } else if (cmd === 'prove') process.exitCode = (await proveAll(chosen(plain, list('seed').length ? list('seed').map(Number) : [1]), true, say)) ? 0 : 1;
+  } else if (cmd === 'prove') process.exitCode = (await proveAll(chosen(plain, list('seed').length ? list('seed').map(Number) : [1]), true, say, tryOut(resolveFlags(list('flag'))))) ? 0 : 1;
   else if (cmd === 'run' && plain[0] && opt.model) {
     const out = await sweep({ name: plain[0], models: list('model'), tasks: opt.set ? setOf(opt.set[0]!) : list('tasks'), ...(opt.exam ? { exam: opt.exam[0]! } : {}), runs: num('runs', 3), seeds: list('seed').length ? list('seed').map(Number) : [1], variations: variations(), flags: resolveFlags(list('flag')), budget: num('budget', 5), best: opt.best !== undefined }, say);
     say(`${out.filter((x) => x.ok).length} of ${out.length} runs passed.`);
   } else if (cmd === 'explore' && plain[0]) await explore(plain[0] as RealAppName, SAMPLES[plain[0]] ?? null, plain.slice(1), say);
-  else if (cmd === 'bank') await bankReport(list('model'), { budget: num('budget', 1), only: plain }, say);
+  else if (cmd === 'bank') await bankReport(list('model'), { budget: num('budget', 1), only: plain, from: bankName(tryOut(resolveFlags(list('flag'))).tryOut) }, say);
   else if (cmd === 'lock') {
     const was = readLock();
     const now = lockOf(ZOO, was?.frozen ?? new Date().toISOString().slice(0, 10));

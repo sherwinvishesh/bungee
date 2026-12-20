@@ -18,7 +18,7 @@ import { basic } from '../gate/normalise';
 import { ProviderError, type ChatMessage, type ContentPart, type ModelProvider, type TurnEvent, type TurnRequest, type Usage } from '../model/types';
 import { placeOf, samePlace, type Journal, type Reversibility, type Undo } from './journal';
 import { beforeBlock, contextBlock, DEFAULT_SCREEN, describeScreen, fileToolsBlock, inMenuBar, INSTRUCTIONS, pastBlock, screenBlock, spokenBlock, type ScreenOptions } from './prompt';
-import { resolveFlags, type Flags } from './flags';
+import { resolveFlags, tryOut, type Flags } from './flags';
 import { findPlanted } from './planted';
 import { screenSoundsLike, soundsLike } from './sounds';
 import { recheckApproval } from './recheck';
@@ -602,7 +602,7 @@ export class Engine {
       if (s.kind === 'openUrl' && !(await this.browserFor({}, null, options))) return false;
       if (s.kind === 'clickByName') {
         const o: TaskOptions = { ...DEFAULT_TASK, ...options };
-        const snap = await this.d.driver.snapshot({ maxElements: Math.max(o.screen.maxElements * 3, 300), timeoutMs: o.snapshotTimeoutMs }).catch(() => null);
+        const snap = await this.d.driver.snapshot({ maxElements: Math.max(o.screen.maxElements * 3, 300), timeoutMs: o.snapshotTimeoutMs, ...tryOut(o.flags) }).catch(() => null);
         if (!snap || this.hidden(snap, o) || 'problem' in instantAction(s, snap, '~')) return false;
       }
     }
@@ -643,7 +643,7 @@ export class Engine {
    */
   async agentLook(options: Partial<TaskOptions> = {}): Promise<{ snapshot: Snapshot | null; text: string; locked: boolean }> {
     const o: TaskOptions = { ...DEFAULT_TASK, ...options };
-    const shot = () => this.d.driver.snapshot({ maxElements: Math.max(o.screen.maxElements * 3, 300), timeoutMs: o.snapshotTimeoutMs, ...(o.appId ? { appId: o.appId } : {}) });
+    const shot = () => this.d.driver.snapshot({ maxElements: Math.max(o.screen.maxElements * 3, 300), timeoutMs: o.snapshotTimeoutMs, ...tryOut(o.flags), ...(o.appId ? { appId: o.appId } : {}) });
     let snap = await shot();
     // A window that has just opened can still be building its accessibility tree.
     for (let i = 0; i < 6 && snap.window && snap.elements.length === 0 && !snap.screenLocked; i++) {
@@ -658,7 +658,7 @@ export class Engine {
   async agentScreenshot(options: Partial<TaskOptions> = {}): Promise<{ frame: Frame } | { refused: string }> {
     const o: TaskOptions = { ...DEFAULT_TASK, ...options };
     if (o.sight.policy === 'never') return { refused: 'The person has turned screenshots off in Bungee.' };
-    const snap = await this.d.driver.snapshot({ maxElements: 1, timeoutMs: o.snapshotTimeoutMs, ...(o.appId ? { appId: o.appId } : {}) });
+    const snap = await this.d.driver.snapshot({ maxElements: 1, timeoutMs: o.snapshotTimeoutMs, ...tryOut(o.flags), ...(o.appId ? { appId: o.appId } : {}) });
     if (snap.screenLocked) return { refused: 'The screen is locked.' };
     if (this.hidden(snap, o)) return { refused: 'The window in front is one Bungee does not look inside.' };
     if (!snap.window) return { refused: 'There is no window in front to show.' };
@@ -1153,7 +1153,7 @@ export class Engine {
       receipt = { ok: false, delivered: 'none', reason: 'target-gone', detail: driverAction.problem, elapsedMs: 0 };
     } else {
       this.emit({ type: 'acting', task: r.task, described, doing: sayDoing(a, el?.name || null), points: POINTS_AT.has(a.do) && (el !== null || !!res.point), target: targetInfo, ...(res.point ? { point: res.point } : {}) });
-      receipt = await this.d.driver.act(driverAction, { mode: r.o.mode === 'drive' ? 'drive' : 'background', timeoutMs: driverAction.kind === 'openApp' || driverAction.kind === 'openUrl' ? Math.max(r.o.actTimeoutMs, OPEN_TIMEOUT_MS) : r.o.actTimeoutMs });
+      receipt = await this.d.driver.act(driverAction, { mode: r.o.mode === 'drive' ? 'drive' : 'background', ...tryOut(r.o.flags), timeoutMs: driverAction.kind === 'openApp' || driverAction.kind === 'openUrl' ? Math.max(r.o.actTimeoutMs, OPEN_TIMEOUT_MS) : r.o.actTimeoutMs });
       if (receipt.ok && (driverAction.kind === 'openApp' || driverAction.kind === 'activateApp' || driverAction.kind === 'openUrl')) r.appPin = null;
     }
     r.steps += 1;
@@ -1358,7 +1358,7 @@ export class Engine {
       this.emit({ type: 'step', task: r.task, step: null, described, status: 'previewed' });
       return null;
     }
-    const receipt = await this.d.driver.act({ kind: 'openPath', path }, { mode: r.o.mode === 'drive' ? 'drive' : 'background', timeoutMs: Math.max(r.o.actTimeoutMs, OPEN_TIMEOUT_MS) });
+    const receipt = await this.d.driver.act({ kind: 'openPath', path }, { mode: r.o.mode === 'drive' ? 'drive' : 'background', ...tryOut(r.o.flags), timeoutMs: Math.max(r.o.actTimeoutMs, OPEN_TIMEOUT_MS) });
     r.steps += 1;
     if (!receipt.ok) {
       this.d.journal.outcome(r.task, step, { ok: false, reason: receipt.reason ?? 'driver-error' });
@@ -1468,7 +1468,7 @@ export class Engine {
     let settleBy = 0;
     let last = '';
     while (!r.ac.signal.aborted) {
-      const snap = await this.d.driver.snapshot({ maxElements: Math.max(r.o.screen.maxElements * 3, 300), timeoutMs: r.o.snapshotTimeoutMs }).catch(() => null);
+      const snap = await this.d.driver.snapshot({ maxElements: Math.max(r.o.screen.maxElements * 3, 300), timeoutMs: r.o.snapshotTimeoutMs, ...tryOut(r.o.flags) }).catch(() => null);
       const shows = snap?.app?.appId === browser.appId && (snap.elements.some((e) => FOCUS_ROLES.has(e.role) && !e.secure && (e.value ?? '').toLowerCase().includes(site)) || (!!snap.window?.title && !before.has(snap.window.title)));
       if (snap && shows) {
         settleBy ||= Date.now() + PAGE_FILLS_MS;
@@ -1628,7 +1628,7 @@ export class Engine {
   private async observe(r: Running): Promise<Snapshot> {
     const snap = await this.d.driver.snapshot({
       maxElements: Math.max(r.o.screen.maxElements * 3, 300),
-      timeoutMs: r.o.snapshotTimeoutMs,
+      timeoutMs: r.o.snapshotTimeoutMs, ...tryOut(r.o.flags),
       ...(r.appPin ? { appId: r.appPin } : {}),
     });
     this.checkStopped(r);
@@ -1743,7 +1743,7 @@ export class Engine {
     try {
       return await this.d.driver.snapshot({
         maxElements: Math.max(r.o.screen.maxElements * 3, 300),
-        timeoutMs: r.o.snapshotTimeoutMs,
+        timeoutMs: r.o.snapshotTimeoutMs, ...tryOut(r.o.flags),
         ...(snap.app ? { appId: snap.app.appId } : {}),
         ...(snap.window ? { window: snap.window.id } : {}),
       });
