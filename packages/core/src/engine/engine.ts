@@ -152,6 +152,8 @@ export interface TaskOptions {
   /** How many earlier exchanges are sent with each turn. */
   historyTurns: number;
   maxOutputTokens: number;
+  /** How long the model may think before each reply. */
+  thinking: TurnRequest['thinking'];
   approvalTimeoutMs: number;
   /**
    * Who wrote the request. Only 'person' (typed or spoken into Bungee's own bar)
@@ -193,6 +195,7 @@ export const DEFAULT_TASK: TaskOptions = {
   quiet: { minMs: 60, maxMs: 1500 },
   historyTurns: 10,
   maxOutputTokens: 1400,
+  thinking: 'low',
   approvalTimeoutMs: 60_000,
   source: 'agent',
   carryOn: { moveMs: 1500, pressMs: 3000 },
@@ -1794,7 +1797,7 @@ export class Engine {
       if (prev && prev.role === t.role) prev.content.push(...parts);
       else messages.push({ role: t.role, content: parts });
     });
-    return { system: o.fileFolders.length ? `${INSTRUCTIONS}\n\n${fileToolsBlock(o.fileFolders)}` : INSTRUCTIONS, messages, schema: REPLY_SCHEMA, maxOutputTokens: o.maxOutputTokens, temperature: 0, thinking: 'low' };
+    return { system: o.fileFolders.length ? `${INSTRUCTIONS}\n\n${fileToolsBlock(o.fileFolders)}` : INSTRUCTIONS, messages, schema: REPLY_SCHEMA, maxOutputTokens: o.maxOutputTokens, temperature: 0, thinking: o.thinking };
   }
 
   private async openStream(r: Running, req: TurnRequest, signal: AbortSignal) {

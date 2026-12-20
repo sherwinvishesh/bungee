@@ -2,7 +2,7 @@
 
 import Anthropic from '@anthropic-ai/sdk';
 import { ProviderError, type ChatMessage, type ProviderInfo, type TurnEvent, type TurnRequest } from '@bungee/core';
-import { HttpProvider, type CommonOptions } from './shared/base';
+import { brief, HttpProvider, type CommonOptions } from './shared/base';
 import { openWire, type Wire } from './shared/http';
 import { costOf, priceOf } from './shared/pricing';
 import { base64 } from './shared/png';
@@ -56,7 +56,7 @@ export class AnthropicProvider extends HttpProvider {
               messages: this.messages(req.messages),
               max_tokens: req.maxOutputTokens,
               stream: true,
-              ...(req.thinking !== 'default' ? { temperature: req.temperature, thinking: { type: 'disabled' as const } } : {}),
+              ...(brief(req) ? { temperature: req.temperature, thinking: { type: 'disabled' as const } } : {}),
               ...(req.schema ? { output_config: { format: { type: 'json_schema' as const, schema: req.schema as Record<string, unknown> } } } : {}),
             },
             { signal: s },

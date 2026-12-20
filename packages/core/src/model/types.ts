@@ -56,8 +56,8 @@ export interface TurnRequest {
   schema?: object;
   maxOutputTokens: number;
   temperature: number;
-  /** Ask the server to keep its reasoning short or off, where it has such a switch. */
-  thinking: 'off' | 'low' | 'default';
+  /** Ask the server to keep its reasoning short or off, or as long as it goes, where it has such a switch. */
+  thinking: 'off' | 'low' | 'most' | 'default';
   /** Context length to request from local servers that need it set explicitly. */
   contextTokens?: number;
 }

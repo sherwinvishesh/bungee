@@ -302,16 +302,17 @@ describe.each(SHAPES)('$name adapter', (shape) => {
 
 it('gives an OpenAI model room to think on top of the reply, only when it may think', async () => {
   const shape = SHAPES[0]!;
-  const sent = async (thinking: 'off' | 'low'): Promise<{ max_output_tokens: number; reasoning: { effort: string } }> => {
+  const sent = async (thinking: 'off' | 'low' | 'most'): Promise<{ max_output_tokens: number; reasoning: { effort: string } }> => {
     const s = await server();
     s.reply({ status: 200, headers: { 'content-type': CONTENT_TYPE.openai }, body: shape.replay });
     const events: TurnEvent[] = [];
     for await (const e of shape.make(s.url).stream({ ...request(), thinking }, new AbortController().signal)) events.push(e);
     return JSON.parse(s.requests[0]!.body) as { max_output_tokens: number; reasoning: { effort: string } };
   };
-  const [off, low] = [await sent('off'), await sent('low')];
+  const [off, low, most] = [await sent('off'), await sent('low'), await sent('most')];
   expect([off.reasoning.effort, off.max_output_tokens]).toEqual(['none', 900]);
   expect([low.reasoning.effort, low.max_output_tokens]).toEqual(['low', 3900]);
+  expect([most.reasoning.effort, most.max_output_tokens]).toEqual(['max', 60_900]);
 });
 
 describe('a model that refuses the thinking level Bungee asked for', () => {
@@ -322,7 +323,7 @@ describe('a model that refuses the thinking level Bungee asked for', () => {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ error: { message: `Unsupported value: '${asked}' is not supported with the '${model}' model. Supported values are: ${takes}.`, type: 'invalid_request_error', param: 'reasoning.effort', code: 'unsupported_value' } }),
   });
-  const ask = async (p: ModelProvider, thinking: 'off' | 'low'): Promise<void> => {
+  const ask = async (p: ModelProvider, thinking: 'off' | 'low' | 'most'): Promise<void> => {
     for await (const e of p.stream({ ...request(), thinking }, new AbortController().signal)) void e;
   };
   const efforts = (s: FakeServer): string[] => s.requests.map((r) => (JSON.parse(r.body) as { reasoning: { effort: string } }).reasoning.effort);
@@ -344,6 +345,13 @@ describe('a model that refuses the thinking level Bungee asked for', () => {
     s.reply(refusal('low', 'gpt-6-made-up-b', "'medium', 'high', and 'xhigh'"), ok);
     await ask(new OpenAIProvider({ apiKey: 'test', model: 'gpt-6-made-up-b', baseUrl: s.url }), 'low');
     expect(efforts(s)).toEqual(['low', 'medium']);
+  });
+
+  it('comes down to the highest level the model takes when asked for the most', async () => {
+    const s = await server();
+    s.reply(refusal('max', 'gpt-6-made-up-d', "'none', 'low', 'medium', and 'high'"), ok);
+    await ask(new OpenAIProvider({ apiKey: 'test', model: 'gpt-6-made-up-d', baseUrl: s.url }), 'most');
+    expect(efforts(s)).toEqual(['max', 'high']);
   });
 
   it('gives up plainly when the reply names nothing it can use', async () => {

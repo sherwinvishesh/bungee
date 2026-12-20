@@ -113,13 +113,13 @@ function messageOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-export async function resolveModel(m: ModelSpec, o: { env: NodeJS.ProcessEnv; baseUrl: string | null; lookups?: Lookups }): Promise<Resolved> {
+export async function resolveModel(m: ModelSpec, o: { env: NodeJS.ProcessEnv; baseUrl: string | null; lookups?: Lookups; timeouts?: ProviderConfig['timeouts'] }): Promise<Resolved> {
   const look = o.lookups ?? SERVER_LOOKUPS;
   const skip = (why: string): Resolved => ({ ok: false, skipped: { spec: m.spec, why } });
   const key = keyFor(m.kind, o.env);
   if (KEY_NEEDED[m.kind] && !key) return skip(`no ${KEY_ENV[m.kind].join(' or ')} in the environment.`);
   if (m.kind === 'openai-compatible' && !o.baseUrl) return skip('a compatible server needs --base-url, e.g. http://127.0.0.1:1234/v1 for LM Studio.');
-  const cfg: ProviderConfig = { kind: m.kind, model: m.model, ...(o.baseUrl ? { baseUrl: o.baseUrl } : {}) };
+  const cfg: ProviderConfig = { kind: m.kind, model: m.model, ...(o.baseUrl ? { baseUrl: o.baseUrl } : {}), ...(o.timeouts ? { timeouts: o.timeouts } : {}) };
   let probe: ModelProvider & { close(): Promise<void> };
   try {
     probe = createProvider(cfg, key);

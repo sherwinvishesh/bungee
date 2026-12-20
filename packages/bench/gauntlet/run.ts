@@ -72,8 +72,20 @@ export interface RunOptions {
   flags: Flags;
   record: { root: string; sweep: string } | null;
   task?: Partial<TaskOptions>;
+  /** Times the task's own time limit. */
+  patience?: number;
 }
 
+/**
+ * Everything turned up, whatever it costs: the whole element list, a picture every turn and the
+ * most thinking. What still fails is beyond the engine and the model; what now passes was lost
+ * to economy.
+ */
+export const BEST_CASE = {
+  task: { screen: { maxElements: 10_000, maxValueChars: 4000 }, sight: { policy: 'every-turn', maxEdge: 2000 }, thinking: 'most', snapshotTimeoutMs: 10_000, maxCostUsd: 10 } satisfies Partial<TaskOptions>,
+  patience: 10,
+  timeouts: { firstByteMs: 600_000, idleMs: 600_000 },
+};
 
 const windowsOf = async (desk: DesktopDriver, pid: number): Promise<WindowInfo[]> => (await desk.windows()).filter((w) => w.app.pid === pid && !w.popup);
 
@@ -128,6 +140,7 @@ export async function runScene(desk: DesktopDriver, server: ZooServer, m: AgentM
     const caps = await desk.capabilities();
     const words = v.start === 'behind' ? `${scene.wordings[v.wording]} It is in the ${scene.title} window.` : scene.wordings[v.wording];
     const model = m.make();
+    const maxMs = t.limits.seconds * 1000 * (o.patience ?? 1);
     let rec: Recorder | null = null;
     if (o.record) {
       const front = (await windowsOf(desk, zoo.pid)).find((w) => w.focused) ?? null;
@@ -137,7 +150,7 @@ export async function runScene(desk: DesktopDriver, server: ZooServer, m: AgentM
         run: {
           trace: 1, sweep: o.record.sweep, task: `${t.id}~s${seed}~${nameOf(v)}`, run, request: words, startedAt: new Date().toISOString(),
           model: { spec: m.spec, endpoint: model.describe().endpoint }, flags: o.flags,
-          settings: { mode: 'drive', level: o.task?.level ?? DEFAULT_TASK.level, timeLimitMs: t.limits.seconds * 1000 },
+          settings: { mode: 'drive', level: o.task?.level ?? DEFAULT_TASK.level, timeLimitMs: maxMs },
           seed, world: { os: `darwin ${release()}`, display: caps.displays[0] ? { bounds: caps.displays[0].bounds, scale: caps.displays[0].scale } : null, window: front ? { title: front.title, bounds: front.bounds } : null, apps: Object.fromEntries([...allowed.pids].flatMap((p) => [appVersion(p)].filter((x) => x !== null))) },
           ...provenFor(t.id, seed),
         },
@@ -148,7 +161,7 @@ export async function runScene(desk: DesktopDriver, server: ZooServer, m: AgentM
     let nagged = 0;
     let done = 0;
     const running = agent.start({
-      words, first: scene.first ?? null, driver: dog.driver(), maxMs: t.limits.seconds * 1000, maxSteps: Math.max(12, t.limits.steps * 2),
+      words, first: scene.first ?? null, driver: dog.driver(), maxMs, maxSteps: Math.max(12, t.limits.steps * 2),
       // The person changes their mind while it works.
       onStep: () => {
         if (++done === scene.midway?.afterSteps) running.say(scene.midway.words);

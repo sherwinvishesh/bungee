@@ -21,8 +21,8 @@ function client(baseURL: string, apiKey: string, wire: Wire): OpenAI {
   return new OpenAI({ apiKey, baseURL, fetch: wire.fetch, maxRetries: 0, timeout: 30 * 60_000 });
 }
 
-/** Tokens a reply may spend on light thinking. */
-const THINKING_ROOM = 3000;
+/** Tokens a reply may spend on thinking: a little, or as much as it likes. */
+const THINKING_ROOM = { low: 3000, most: 60_000 };
 
 /** Least thinking first. */
 const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -31,12 +31,13 @@ type Effort = (typeof EFFORTS)[number];
 /** Levels a model turned out to need instead of the one asked for, by model and level. Kept while Bungee runs. */
 const learned = new Map<string, Effort>();
 
-/** The least thinking a refusal says the model takes, no less than was asked. Null when the refusal is about something else. */
+/** The nearest level a refusal says the model takes: the least that is no less than was asked, or its highest when asked for the most. Null when the refusal is about something else. */
 function takesInstead(refusal: string, asked: Effort): Effort | null {
   const m = /unsupported value: '(\w+)'.*supported values are:(.*)/is.exec(refusal);
   if (m?.[1] !== asked) return null;
   const takes = [...m[2]!.matchAll(/'(\w+)'/g)].map((x) => x[1]);
-  return EFFORTS.slice(EFFORTS.indexOf(asked) + 1).find((e) => takes.includes(e)) ?? null;
+  const above = EFFORTS.slice(EFFORTS.indexOf(asked) + 1).find((e) => takes.includes(e));
+  return above ?? (asked === 'max' ? EFFORTS.findLast((e) => takes.includes(e)) : undefined) ?? null;
 }
 
 /** The lowest reasoning setting each model family accepts, or null for models with no such switch. A first guess: the model's own refusal corrects it. */
@@ -79,7 +80,7 @@ export class OpenAIProvider extends HttpProvider {
   /** How much thinking to ask for, or undefined to leave it to the model. */
   private effort(thinking: TurnRequest['thinking']): Effort | undefined {
     const lowest = lowestEffort(this.model);
-    const asked = lowest === null || thinking === 'default' ? undefined : thinking === 'off' ? lowest : 'low';
+    const asked = lowest === null || thinking === 'default' ? undefined : thinking === 'off' ? lowest : thinking === 'most' ? 'max' : 'low';
     return asked && (learned.get(`${this.model} ${asked}`) ?? asked);
   }
 
@@ -93,7 +94,7 @@ export class OpenAIProvider extends HttpProvider {
       stream: true as const,
       store: false,
       // What the model thinks counts towards the limit, so it gets room on top of the reply.
-      max_output_tokens: req.maxOutputTokens + (thinks ? THINKING_ROOM : 0),
+      max_output_tokens: req.maxOutputTokens + (thinks ? (req.thinking === 'most' ? THINKING_ROOM.most : THINKING_ROOM.low) : 0),
       // Reasoning models choose their own sampling.
       ...(lowestEffort(this.model) === null ? { temperature: req.temperature } : {}),
       ...(reasoning ? { reasoning: { effort: reasoning } } : {}),

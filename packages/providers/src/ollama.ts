@@ -5,7 +5,7 @@
 
 import { Ollama, type ChatResponse, type Message } from 'ollama/browser';
 import { pointSpaceFor, ProviderError, type ChatMessage, type ProviderInfo, type TurnEvent, type TurnRequest, type Usage } from '@bungee/core';
-import { HttpProvider, type CommonOptions } from './shared/base';
+import { brief, HttpProvider, type CommonOptions } from './shared/base';
 import { classify, openWire, withRetries, type Wire } from './shared/http';
 import { base64 } from './shared/png';
 import { runTurn } from './shared/turn';
@@ -87,7 +87,7 @@ export class OllamaProvider extends HttpProvider {
   }
 
   private messages(req: TurnRequest): Message[] {
-    const quiet = req.thinking !== 'default' && this.closeThinking ? [{ role: 'assistant', content: '<think>\n\n</think>\n\n' }] : [];
+    const quiet = brief(req) && this.closeThinking ? [{ role: 'assistant', content: '<think>\n\n</think>\n\n' }] : [];
     return [
       { role: 'system', content: req.system },
       ...req.messages.map((m: ChatMessage): Message => {
@@ -124,7 +124,7 @@ export class OllamaProvider extends HttpProvider {
             model: this.model,
             messages: this.messages(req),
             stream: true,
-            think: req.thinking === 'default' ? undefined : false,
+            think: brief(req) ? false : undefined,
             keep_alive: this.o.keepAlive ?? '10m',
             ...(req.schema ? { format: req.schema as object } : {}),
             options: {
@@ -137,7 +137,7 @@ export class OllamaProvider extends HttpProvider {
           return it;
         },
         read: (c) => {
-          if (c.message?.thinking && req.thinking !== 'default' && !this.closeThinking) {
+          if (c.message?.thinking && brief(req) && !this.closeThinking) {
             this.closeThinking = true;
             thought = true;
           }

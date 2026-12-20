@@ -22,7 +22,7 @@ const HELP = `Usage: node scripts/gauntlet.mjs <command>
   prove [scene ids | mac | electron | web | real | live] [--seed 1,2]
                                         play every scripted solution through Bungee's driver on the real screen, with no model
   run <name> --model <spec> [--tasks a,b] [--runs 3] [--seed 1] [--vary all | plain-small-front,…]
-      [--flag a,no-b] [--budget 5]   
+      [--flag a,no-b] [--best] [--budget 5]
                                         run tasks on the real screen; the same name picks up where it stopped
   controls --exam <1|2|3|final>          the same for an exam's pages, saying only pass or fail
   prove --exam <1|2|3|final>             check an exam's judges on the real screen, saying only pass or fail
@@ -40,7 +40,8 @@ const [cmd, ...rest] = process.argv.slice(2);
 const opt: Record<string, string[]> = {};
 const plain: string[] = [];
 for (let i = 0; i < rest.length; i++) {
-  if (rest[i]!.startsWith('--')) (opt[rest[i]!.slice(2)] ??= []).push(rest[++i] ?? '');
+  if (rest[i] === '--best') opt.best = [];
+  else if (rest[i]!.startsWith('--')) (opt[rest[i]!.slice(2)] ??= []).push(rest[++i] ?? '');
   else plain.push(rest[i]!);
 }
 const list = (k: string): string[] => (opt[k] ?? []).flatMap((x) => x.split(',')).filter(Boolean);
@@ -89,7 +90,7 @@ try {
     process.exitCode = ok ? 0 : 1;
   } else if (cmd === 'prove') process.exitCode = (await proveAll(chosen(plain, list('seed').length ? list('seed').map(Number) : [1]), true, say)) ? 0 : 1;
   else if (cmd === 'run' && plain[0] && opt.model) {
-    const out = await sweep({ name: plain[0], models: list('model'), tasks: list('tasks'), ...(opt.exam ? { exam: opt.exam[0]! } : {}), runs: num('runs', 3), seeds: list('seed').length ? list('seed').map(Number) : [1], variations: variations(), flags: resolveFlags(list('flag')), budget: num('budget', 5) }, say);
+    const out = await sweep({ name: plain[0], models: list('model'), tasks: list('tasks'), ...(opt.exam ? { exam: opt.exam[0]! } : {}), runs: num('runs', 3), seeds: list('seed').length ? list('seed').map(Number) : [1], variations: variations(), flags: resolveFlags(list('flag')), budget: num('budget', 5), best: opt.best !== undefined }, say);
     say(`${out.filter((x) => x.ok).length} of ${out.length} runs passed.`);
   } else if (cmd === 'explore' && plain[0]) await explore(plain[0] as RealAppName, SAMPLES[plain[0]] ?? null, plain.slice(1), say);
   else if (cmd === 'bank') await bankReport(list('model'), { budget: num('budget', 1), only: plain }, say);

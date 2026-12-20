@@ -19,6 +19,9 @@ export interface ToolCheck {
   probeTools(signal: AbortSignal): Promise<boolean>;
 }
 
+/** The reply should come with little or no thinking first. */
+export const brief = (req: TurnRequest): boolean => req.thinking === 'off' || req.thinking === 'low';
+
 export abstract class HttpProvider implements ModelProvider, ToolCheck {
   abstract readonly id: string;
   readonly where: Where;

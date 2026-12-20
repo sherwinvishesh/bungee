@@ -1347,6 +1347,12 @@ describe('engine: screens that are slow, late or silent', () => {
     behaviours: { go: ({ desk }) => void Object.assign(desk.node(ID, 'state'), { value: 'started' }), dud: () => undefined },
   });
 
+  it('lets the model think as long as it is told to', async () => {
+    const r = await rig([lateApp()], [{ actions: [{ do: 'fail', reason: 'Nothing to do.' }] }]);
+    await r.engine.run('Look at this.', { ...FAST, thinking: 'most' });
+    expect(r.model.requests[0]!.thinking).toBe('most');
+  });
+
   it('lets the model think a little on every turn', async () => {
     const r = await rig([lateApp()], [{ actions: [{ do: 'fail', reason: 'Nothing to do.' }] }]);
     await r.engine.run('Look at this.', FAST);

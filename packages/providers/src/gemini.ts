@@ -2,7 +2,7 @@
 
 import { FinishReason, GoogleGenAI, ThinkingLevel, type Content, type GenerateContentResponse, type ThinkingConfig } from '@google/genai';
 import type { ChatMessage, ProviderInfo, TurnEvent, TurnRequest } from '@bungee/core';
-import { HttpProvider, type CommonOptions } from './shared/base';
+import { brief, HttpProvider, type CommonOptions } from './shared/base';
 import { openWire, type Wire } from './shared/http';
 import { costOf, priceOf } from './shared/pricing';
 import { base64 } from './shared/png';
@@ -65,7 +65,7 @@ export class GeminiProvider extends HttpProvider {
               systemInstruction: req.system,
               temperature: req.temperature,
               maxOutputTokens: req.maxOutputTokens,
-              ...(req.thinking !== 'default' ? { thinkingConfig: quietThinking(this.model) } : {}),
+              ...(brief(req) ? { thinkingConfig: quietThinking(this.model) } : {}),
               ...(req.schema ? { responseMimeType: 'application/json', responseJsonSchema: req.schema } : {}),
             },
           }),
