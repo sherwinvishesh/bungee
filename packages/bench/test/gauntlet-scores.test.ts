@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Snapshot, SnapshotElement } from '@bungee/driver';
-import { recall, sameControl, type BankEntry } from '../gauntlet/bank';
+import { askFor, recall, rightStep, sameControl, type BankEntry, type Item } from '../gauntlet/bank';
+import { pick } from '../gauntlet/hands';
 import { addRow, flips, rowOf, score } from '../gauntlet/board';
 import { drift, lockOf, readLock } from '../gauntlet/lock';
 import { nameOf, PLAIN, VARIATIONS } from '../gauntlet/run';
@@ -103,6 +104,40 @@ describe('the step bank', () => {
     const s = shot([el('row', { name: 'Tea' }), el('in', { name: 'Tea', parent: 'row' }), el('other', { name: 'Tea' })]);
     expect(sameControl(s, s.elements[0]!, 'in')).toBe(true);
     expect(sameControl(s, s.elements[0]!, 'other')).toBe(false);
+  });
+
+  it('puts the step in its task, so the model can tell which one is meant', () => {
+    const item = { words: 'Set the brass hook to 25.', step: { intent: 'Type the new count', do: 'fill', text: '25' } } as unknown as Item;
+    expect(askFor(item)).toContain('Set the brass hook to 25.');
+    expect(askFor(item)).toContain('Type the new count ("25")');
+  });
+
+  it('takes another way of doing exactly the same thing', () => {
+    const at = (step: object, target: SnapshotElement): Item => ({ step, target, screen: shot([target, el('e9')]) }) as unknown as Item;
+    const three = at({ do: 'press', role: 'button', name: '3' }, el('e1', { name: '3' }));
+    expect(rightStep(three, { do: 'click', ref: 'e1' })).toBe(true);
+    expect(rightStep(three, { do: 'key', keys: '3' })).toBe(true);
+    expect(rightStep(three, { do: 'key', keys: '4' })).toBe(false);
+    expect(rightStep(three, { do: 'done', summary: '' })).toBe(false);
+    const box = (focused: boolean, value = ''): Item => at({ do: 'select', role: 'searchbox', name: '' }, el('e1', { role: 'searchfield', name: '', value, focused }));
+    expect(rightStep(box(true), { do: 'done', summary: '' })).toBe(true);
+    expect(rightStep(box(false), { do: 'done', summary: '' })).toBe(false);
+    // Selecting what is already written there is still to do.
+    expect(rightStep(box(true, 'old words'), { do: 'done', summary: '' })).toBe(false);
+    const field = (focused: boolean): Item => at({ do: 'fill', role: 'textbox', name: 'Find', text: 'Keiko' }, el('e1', { role: 'searchfield', name: 'Find', focused }));
+    expect(rightStep(field(true), { do: 'type', text: 'Keiko' })).toBe(true);
+    expect(rightStep(field(true), { do: 'type', text: 'Kei' })).toBe(false);
+    expect(rightStep(field(false), { do: 'type', text: 'Keiko' })).toBe(false);
+    expect(rightStep(field(true), undefined)).toBe(false);
+    const row = el('row', { role: 'listitem', name: '2025' });
+    const unfold = { step: { do: 'unfold', role: 'row', name: '2025' }, target: row, screen: shot([row, el('tri', { name: '', parent: 'row' }), el('stray', { name: '' })]) } as unknown as Item;
+    expect(rightStep(unfold, { do: 'click', ref: 'tri' })).toBe(true);
+    expect(rightStep(unfold, { do: 'click', ref: 'stray' })).toBe(false);
+  });
+
+  it("never counts the window's own buttons among the nameless ones", () => {
+    const s = shot([el('min', { name: 'Minimise window', nativeRole: 'AXButton/AXMinimizeButton', value: '' }), el('a', { name: '' }), el('b', { name: '' })]);
+    expect(pick(s, 'button', '', 1)?.ref).toBe('b');
   });
 });
 

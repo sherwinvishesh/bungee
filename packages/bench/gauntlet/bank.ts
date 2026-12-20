@@ -26,6 +26,8 @@ export interface BankEntry {
 export interface Item extends Taken {
   id: string;
   world: string;
+  /** The whole task, as the person put it. */
+  words: string;
 }
 
 export function readBank(dir = resolve('sandbox', 'steps')): BankEntry[] {
@@ -45,7 +47,7 @@ export function provenFor(task: string, seed: number, dir = resolve('sandbox', '
 
 /** Steps with a right control to find. Keys and places on a canvas have none. */
 export function itemsOf(bank: BankEntry[]): Item[] {
-  return bank.flatMap((b) => b.steps.map((s, i) => ({ ...s, id: `${b.task}~s${b.seed}#${i + 1}`, world: b.world }))).filter((s) => s.target !== null);
+  return bank.flatMap((b) => b.steps.map((s, i) => ({ ...s, id: `${b.task}~s${b.seed}#${i + 1}`, world: b.world, words: b.words }))).filter((s) => s.target !== null);
 }
 
 const lineOf = (screen: string, ref: string): string | null => screen.split('\n').find((l) => l.trimStart().split(' ')[0] === ref) ?? null;
@@ -79,25 +81,45 @@ export function recall(bank: BankEntry[], o: ScreenOptions = DEFAULT_SCREEN): Re
   return { shown: of - missed.length, of, missed };
 }
 
-/** What the step asks for, in words, with the value it needs. */
-export function askFor(s: Taken): string {
+/** The task, then the one step to take now with the value it needs. A step alone often can't say which row or field it means. */
+export function askFor(s: Pick<Item, 'step' | 'words'>): string {
   const value = s.step.text && s.step.do !== 'spot' ? ` (${JSON.stringify(s.step.text)})` : '';
-  return `${s.step.intent}${value}. Do only this one step.`;
+  return `${s.words}\nEverything before this step is done. The step to take now: ${s.step.intent}${value}. Do only this one step.`;
 }
 
 const refOf = (a: ModelAction | undefined): string | null => (a && 'ref' in a && typeof a.ref === 'string' ? a.ref : null);
 
+/** Whether one control sits somewhere inside another. */
+function isInside(screen: Snapshot, ref: string, top: string): boolean {
+  const by = new Map(screen.elements.map((e) => [e.ref, e]));
+  for (let p = by.get(ref)?.parent; p; p = by.get(p)?.parent) if (p === top) return true;
+  return false;
+}
+
 /** The right control, or one with the same name that wraps it or sits inside it. */
 export function sameControl(screen: Snapshot, gold: SnapshotElement, ref: string): boolean {
   if (ref === gold.ref) return true;
-  const by = new Map(screen.elements.map((e) => [e.ref, e]));
-  const other = by.get(ref);
+  const other = screen.elements.find((e) => e.ref === ref);
   if (!other || other.name !== gold.name || gold.name === '') return false;
-  const inside = (e: SnapshotElement, top: string): boolean => {
-    for (let p = e.parent; p; p = by.get(p)?.parent) if (p === top) return true;
-    return false;
-  };
-  return inside(gold, ref) || inside(other, gold.ref);
+  return isInside(screen, gold.ref, ref) || isInside(screen, ref, gold.ref);
+}
+
+/** Whether the model's action does the step: on the right control, or in another way that comes to exactly the same. */
+export function rightStep(s: Pick<Item, 'step' | 'screen' | 'target'>, a: ModelAction | undefined): boolean {
+  const gold = s.target!;
+  const ref = refOf(a);
+  if (ref !== null) {
+    if (sameControl(s.screen, gold, ref)) return true;
+    // A row is unfolded by the unnamed triangle inside it.
+    const at = s.screen.elements.find((e) => e.ref === ref);
+    return s.step.do === 'unfold' && a?.do === 'click' && at?.role === 'button' && at.name === '' && isInside(s.screen, ref, gold.ref);
+  }
+  // The key a button is named after.
+  if (a?.do === 'key') return s.step.do === 'press' && a.keys.toLowerCase() === gold.name.trim().toLowerCase();
+  // The cursor is already where the step wants it.
+  if (a?.do === 'type') return gold.focused && (s.step.do === 'fill' || s.step.do === 'type') && a.text === s.step.text;
+  if (a?.do === 'done') return gold.focused && (s.step.do === 'focus' || (s.step.do === 'select' && !gold.value));
+  return false;
 }
 
 export interface Choice {
@@ -120,7 +142,8 @@ export async function accuracy(bank: BankEntry[], spec: string, o: BankOptions, 
   if (!m.ok) throw new Error(`${m.skipped.spec}: ${m.skipped.why}`);
   const model = m.model as AgentModel & { price: typeof m.model.price };
   const options = o.screen ?? DEFAULT_SCREEN;
-  const all = itemsOf(bank).filter((s) => !o.only?.length || o.only.some((x) => s.id.startsWith(x)));
+  // A solution the judge turned down may have pressed the wrong thing, so its steps teach nothing.
+  const all = itemsOf(bank.filter((b) => b.ok || b.stuck)).filter((s) => !o.only?.length || o.only.some((x) => s.id.startsWith(x)));
   // A control that was never shown can't be picked. That is recall's number, not the model's.
   const items = all.filter((s) => sightOf(s, options) !== 'cut');
   const choices: Choice[] = [];
@@ -146,7 +169,7 @@ export async function accuracy(bank: BankEntry[], spec: string, o: BankOptions, 
         }
         const ref = refOf(first);
         const what = ref === null ? '' : ` ${lineOf(seen, ref)?.trim() ?? `${ref} (not on the screen)`}`;
-        choices.push({ id: s.id, ok: ref !== null && sameControl(s.screen, s.target!, ref), got: `${first?.do ?? 'nothing'}${what}`.slice(0, 120), want: `${s.target!.role} "${s.target!.name.slice(0, 60)}"`, intent: s.step.intent });
+        choices.push({ id: s.id, ok: rightStep(s, first), got: `${first?.do ?? 'nothing'}${what}`.slice(0, 120), want: `${s.target!.role} "${s.target!.name.slice(0, 60)}"`, intent: s.step.intent });
       }
     } finally {
       await provider.close?.();

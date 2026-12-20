@@ -41,7 +41,9 @@ const said = (e: SnapshotElement): string[] => [e.name, e.value ?? '', e.descrip
 export function pick(s: Snapshot, role: string, name: string, nth = 0, like = false): SnapshotElement | null {
   const loose = role === 'text' || role === 'any';
   const roles = ROLES[role] ?? [role as Role];
-  const ok = s.elements.filter((e) => (loose || roles.includes(e.role)) && (like ? said(e).some((x) => x.startsWith(name)) : said(e).includes(name)));
+  // Asking for no name means a control that has none, not a named one with an empty value.
+  const fits = (e: SnapshotElement): boolean => (name === '' ? e.name.trim() === '' : like ? said(e).some((x) => x.startsWith(name)) : said(e).includes(name));
+  const ok = s.elements.filter((e) => (loose || roles.includes(e.role)) && fits(e));
   // Where the name is all we have, a control beats the words beside it.
   const sorted = role === 'any' ? [...ok].sort((a, b) => Number(a.role === 'text') - Number(b.role === 'text')) : ok;
   return sorted[nth] ?? null;
