@@ -61,9 +61,9 @@ export async function proveAll(ids: string[], seeds: number[], say: (s: string) 
   const house = new Housekeeping();
   const zoo = await ZooServer.start();
   const all: Proof[] = [];
-  house.begin();
   let desk: Awaited<ReturnType<typeof openDesk>> | null = null;
   try {
+    house.begin();
     desk = await openDesk();
     while (idleSeconds() < 20) await sleep(1000);
     for (const t of ZOO.filter((x) => (ids.length === 0 ? x.world !== 'web' : ids.includes(x.id) || ids.includes(x.world))))
@@ -72,6 +72,7 @@ export async function proveAll(ids: string[], seeds: number[], say: (s: string) 
           // In a browser the hidden browser proves the judge; here only the driver is in question.
           if (t.world === 'web' && kind !== 'solved') continue;
           if (idleSeconds() < 2) while (idleSeconds() < 20) await sleep(1000);
+          house.clipboard.clear();
           const { proof, taken } = await prove(desk.driver, zoo, t, seed, kind);
           all.push(proof);
           if (kind === 'solved') writeFileSync(join(bank, `${t.id}~s${seed}.json`), JSON.stringify({ task: t.id, seed, world: t.world, ok: proof.result === 'ok', words: t.make(seed).wordings[0], steps: taken }), { mode: 0o600 });

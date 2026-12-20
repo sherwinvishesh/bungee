@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import type { Flags } from '@bungee/core';
 import { parseModel, resolveModel } from '../src/models';
 import { Housekeeping, idleSeconds, locked, ownersBungeeRuns, sleep } from './mac';
-import { nameOf, PLAIN, runScene, type GauntletRecord, type Variation } from './run';
+import { nameOf, runScene, type GauntletRecord, type Variation } from './run';
 import { openDesk } from './stage';
 import { ZOO } from './zoo';
 import { ZooServer } from './zoo/server';
@@ -44,6 +44,8 @@ export async function sweep(o: SweepOptions, say: (s: string) => void): Promise<
   const have = new Set(done.map(key));
   const out: Line[] = [...done];
   let spent = done.reduce((n, r) => n + (r.costUsd ?? 0), 0);
+  const unknown = o.tasks.filter((id) => !ZOO.some((t) => t.id === id));
+  if (unknown.length > 0) throw new Error(`There is no scene called ${unknown.join(', ')}.`);
   const tasks = ZOO.filter((t) => o.tasks.length === 0 || o.tasks.includes(t.id));
   const house = new Housekeeping();
   const zoo = await ZooServer.start();
@@ -72,6 +74,7 @@ export async function sweep(o: SweepOptions, say: (s: string) => void): Promise<
               }
               for (let attempt = 1; attempt <= 3 && !quit; attempt++) {
                 if (locked()) throw new Error('The screen locked, so the sweep stopped. Run the same command to pick it up.');
+                house.clipboard.clear();
                 const rec = await runScene(desk.driver, zoo, { spec, make: () => r.model.make(null as never, run), price: r.model.price }, t, seed, run, v, { flags: o.flags, record: { root: join('sandbox', 'traces'), sweep: `${o.name}/${spec.replace(/[^A-Za-z0-9._-]+/g, '-')}` } });
                 spent += rec.costUsd ?? 0;
                 if (rec.disturbed) {
@@ -98,4 +101,3 @@ export async function sweep(o: SweepOptions, say: (s: string) => void): Promise<
   }
 }
 
-export { PLAIN };

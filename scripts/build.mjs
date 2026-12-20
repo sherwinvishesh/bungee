@@ -22,6 +22,7 @@ const PAGES = ['bar', 'overlay', 'approve', 'playground', 'settings', 'onboardin
 
 const common = {
   bundle: true,
+  metafile: true,
   logLevel: 'warning',
   sourcemap: release ? false : 'linked',
   minify: release,
@@ -35,7 +36,7 @@ const started = Date.now();
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
 
-await Promise.all([
+const built = await Promise.all([
   build({ ...node, entryPoints: [join(src, 'main', 'entry.ts')], outfile: join(dist, 'main.cjs') }),
   build({ ...node, entryPoints: [join(src, 'engine', 'engine-main.ts')], outfile: join(dist, 'engine.cjs') }),
   ...PRELOADS.map((name) => build({ ...node, entryPoints: [join(src, 'preload', `${name}.ts`)], outfile: join(dist, `preload-${name}.cjs`) })),
@@ -46,7 +47,7 @@ await Promise.all([
 
 // The bungee command, as one file that runs on plain Node.
 const cliPkg = JSON.parse(readFileSync(join(root, 'packages', 'cli', 'package.json'), 'utf8'));
-await build({
+const cli = await build({
   ...node,
   external: [],
   entryPoints: [join(root, 'packages', 'cli', 'src', 'bin.ts')],
@@ -55,6 +56,16 @@ await build({
   define: { ...common.define, BUNGEE_VERSION: JSON.stringify(cliPkg.version) },
 });
 chmodSync(join(root, 'packages', 'cli', 'dist', 'bungee.cjs'), 0o755);
+
+// Test code can drive this app and answer its approval prompts, so none of it may ship.
+if (release) {
+  const forTests = [...built, cli].flatMap((b) => Object.values(b.metafile.outputs)).flatMap((o) => Object.entries(o.inputs)).filter(([path, i]) => i.bytesInOutput > 0 && /packages\/bench\/|bench-door/.test(path));
+  if (forTests.length > 0) {
+    rmSync(dist, { recursive: true, force: true });
+    console.error(`Test code would ship in this build: ${[...new Set(forTests.map(([p]) => p))].join(', ')}`);
+    process.exit(1);
+  }
+}
 
 for (const name of PAGES) {
   for (const file of ['index.html', 'style.css', 'capture.js']) {

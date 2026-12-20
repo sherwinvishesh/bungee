@@ -6,7 +6,9 @@
 //   3. bungee install fetches the real Mac build from a release server on this
 //      computer, checks it and installs it into a throwaway folder,
 //   4. the same build with one byte changed is refused and nothing is installed,
-//   5. a launcher packed with a release address installs from it with no options.
+//   5. a launcher packed with a release address installs from it with no options,
+//   6. nothing made for tests is inside the build: not the door the test runner uses,
+//      the recorder, the code that answers approvals, nor the practice apps.
 //
 //   node scripts/check-release.mjs
 //
@@ -118,6 +120,12 @@ try {
     id = execFileSync('/usr/bin/plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', join(app, 'Contents', 'Info.plist')], { encoding: 'utf8' }).trim();
   }
   ok('bungee install fetches, checks and installs the Mac build from the local release server', good.code === 0 && signed && id === 'app.bungee.desktop', `${good.out.trim()} in ${((Date.now() - t0) / 1000).toFixed(1)} s; signature ${signed ? 'intact' : 'BROKEN'}; id ${id}`);
+  // 6. Words that only the test code contains. The development build has the first one, so this can fail.
+  const testOnly = ['bungee-gauntlet-door', 'BUNGEE_GAUNTLET', 'test.fieldwork', 'Stopped by the test watchdog', 'after-act'];
+  const holds = (file) => { const b = readFileSync(file); return testOnly.filter((w) => b.includes(w)); };
+  const shipped = readdirSync(app, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && /\.(asar|js|cjs|mjs)$|helper$/i.test(f.name)).map((f) => join(f.parentPath, f.name));
+  const found = shipped.flatMap(holds);
+  ok('nothing made for tests is in the build', shipped.some((f) => f.endsWith('app.asar')) && found.length === 0, found.length ? found.join(', ') : `${shipped.length} files read`);
   const left = readdirSync(env.BUNGEE_INSTALL_DIR).filter((n) => n !== 'Bungee.app');
   ok('no download or staging folder is left behind', left.length === 0, left.join(', '));
 
