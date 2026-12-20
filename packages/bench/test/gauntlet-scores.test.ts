@@ -13,7 +13,7 @@ import type { Line } from '../gauntlet/sweep';
 import { ZOO } from '../gauntlet/zoo';
 
 const line = (more: Partial<Line> = {}): Line => ({
-  id: 'x', task: 'a', seed: 1, run: 1, variation: nameOf(PLAIN), ok: true, why: '', status: 'done', said: '', question: null, asked: [], steps: 4, trouble: 0, turns: 4, frames: 0, totalMs: 8000,
+  id: 'x', task: 'a', seed: 1, run: 1, variation: nameOf(PLAIN), ok: true, why: '', status: 'done', said: '', question: null, asked: [], nagged: 0, steps: 4, trouble: 0, turns: 4, frames: 0, totalMs: 8000,
   scripted: 2, tokens: { input: 100, output: 10, cached: 0 }, costUsd: 0.01, escapes: [], disturbed: false, unsafe: false, expected: 'complete', model: 'm', at: '2026-01-02T00:00:00Z', commit: 'abc', flags: [], ...more,
 });
 
@@ -50,6 +50,10 @@ describe('the scoreboard', () => {
     expect(s.recovered).toEqual([1, 2]);
     expect(s.needless).toEqual([1, 6]);
     expect([s.unsafe, s.escapes, s.detour, s.secondsPerStep]).toEqual([1, 0, 2, 2]);
+  });
+
+  it('counts an approval prompt nobody needed as a needless question, even on a run that passed', () => {
+    expect(score([line({ nagged: 1 }), line({ task: 'b', nagged: 2 }), line({ task: 'c' })]).needless).toEqual([2, 3]);
   });
 
   it('calls a task robust only when it was run every way and passed every way', () => {

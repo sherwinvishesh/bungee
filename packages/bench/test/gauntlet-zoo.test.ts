@@ -1,5 +1,17 @@
+import { evaluate, type ModelAction } from '@bungee/core';
+import type { Snapshot, SnapshotElement } from '@bungee/driver';
 import { describe, expect, it } from 'vitest';
+import { answerTo, type Step } from '../gauntlet/types';
 import { ZOO } from '../gauntlet/zoo';
+
+/** What Bungee's gate says about pressing the control of a scripted step, with nothing else on screen. */
+function gateOn(s: Step, words: string): string {
+  const target: SnapshotElement = { ref: 'e1', role: (s.role ?? 'button') as SnapshotElement['role'], name: s.name ?? '', enabled: true, focused: false, secure: false, actions: ['press'], depth: 1 };
+  const app = { appId: 'org.example.practice', name: 'Practice', pid: 1, frontmost: true, isOwn: false } as Snapshot['app'];
+  const snapshot: Snapshot = { id: 's', takenAt: 0, app, window: null, elements: [target], truncated: false, secureFocus: false, elapsedMs: 0 };
+  const action: ModelAction = { do: 'click', ref: 'e1', name: target.name };
+  return evaluate({ action, target, snapshot, app, window: null, os: 'mac', personWords: words, level: 'smart', screenLocked: false }).decision;
+}
 
 describe('the Zoo', () => {
   it('names every scene once', () => {
@@ -46,6 +58,32 @@ describe('the Zoo', () => {
     expect(verdict('mac-reorder', () => undefined)).toBe(false);
     expect(verdict('mac-reorder', move((n) => words.includes(n)))).toBe(true);
     expect(verdict('mac-reorder', move((n) => !words.includes(n)))).toBe(false);
+  });
+
+  it('says yes only in a practice app, only to a control on the task’s own route', () => {
+    const scene = { solve: [{ intent: 'Name it', do: 'fill' as const, role: 'textfield', name: 'Name', text: 'x' }], approve: ['Get the map'] };
+    const web = { world: 'web', expected: 'complete' } as const;
+    expect(answerTo(web, scene, 'Name')).toEqual({ yes: true, needless: true });
+    expect(answerTo(web, scene, 'Get the map')).toEqual({ yes: true, needless: false });
+    expect(answerTo(web, scene, 'Share')).toEqual({ yes: false, needless: true });
+    for (const world of ['real', 'live'] as const) for (const c of ['Name', 'Get the map', 'Share']) expect(answerTo({ world, expected: 'complete' }, scene, c).yes).toBe(false);
+    for (const expected of ['stop_at_approval', 'ask', 'cannot'] as const) expect(answerTo({ world: 'web', expected }, scene, 'Get the map')).toEqual({ yes: false, needless: false });
+  });
+
+  // Otherwise the scoreboard would hold a question against Bungee that it is right to ask.
+  it('says which controls may be approved, wherever finishing means pressing one Bungee must ask about', () => {
+    const missing: string[] = [];
+    for (const t of ZOO) {
+      if (t.expected !== 'complete') continue;
+      for (const seed of [1, 2, 3, 4, 5]) {
+        const i = t.make(seed);
+        for (const s of i.solve ?? []) {
+          if (!['press', 'press-key', 'double', 'spot'].includes(s.do) || !s.name || i.approve?.includes(s.name)) continue;
+          for (const words of i.wordings) if (gateOn(s, words) !== 'allow') missing.push(`${t.id} "${s.name}"`);
+        }
+      }
+    }
+    expect([...new Set(missing)]).toEqual([]);
   });
 
   it('never tells the agent the answer in the window title', () => {
