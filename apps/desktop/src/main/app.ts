@@ -30,6 +30,7 @@ import {
   type EngineEvent,
   type TaskStatus,
   type Timeline,
+  type TaskResult,
 } from '@bungee/core';
 import type { PermissionState, PermissionStatus } from '@bungee/driver';
 import type { EngineConfig, EngineModel, FilesConfig, SnapBackHow, SpeechStatus, SubmitOptions, SubmitOutcome, Transcript } from '../shared/engine-protocol';
@@ -48,7 +49,7 @@ import { registerScheme } from './pages';
 import { ORIGIN } from './page-path';
 import { ApprovalWindow, Bar, hardenSessions, OnboardingWindow, Overlays, SettingsWindow } from './windows';
 import { runSelftest } from './selftest';
-import { SentRequests } from './sent-requests';
+import { SentRequests, type SentRequest } from './sent-requests';
 import { TalkKeyHold, type TalkKeyState } from './talk-key';
 
 type From = NonNullable<BarView['from']>;
@@ -71,12 +72,25 @@ let pullListener: ((model: string, fraction: number, status: string) => void) | 
 let modelStatus: ModelStatus | null = null;
 let view: BarView;
 let pendingFrom: From | null = null;
-/** The words of the task now running or last run, and who asked, for the offer to try again. */
-let lastRequest: { text: string; from: From } | null = null;
+/** How a request was sent, besides its words and who sent it. */
+interface Sending {
+  preview?: boolean;
+  app?: string;
+  instantOnly?: boolean;
+  spoken?: boolean;
+  alone?: boolean;
+  maxMs?: number;
+  retry?: 'another' | 'same';
+}
+/** The task now running or last run, as it was asked, for the offer to try again. */
+let lastRequest: SentRequest<From, Sending> | null = null;
 /** Requests sent to the engine and not answered yet: the task that starts says which one it was. */
-const sent = new SentRequests<From>();
+const sent = new SentRequests<From, Sending>();
 /** What the offer in the bar would run again. Kept here, not in the view, so the source can't be changed from the bar. */
-let offered: { text: string; from: From } | null = null;
+let offered: { request: SentRequest<From, Sending>; by: NonNullable<TaskResult['offer']> } | null = null;
+const OFFER_WORDS: Record<NonNullable<TaskResult['offer']>, string> = { drive: 'Switch to Drive and try again', another: 'Try another way', again: 'Try again' };
+/** The last step did not work, so the next one is another way. */
+let missed = false;
 const approvals = new Map<string, ApprovalWindow>();
 let playground: ChildProcess | null = null;
 let shortcutAt = 0;
@@ -652,8 +666,10 @@ function onEvent(e: EngineEvent): void {
     case 'task-start': {
       const by = sent.starter(e.request);
       if (by) pendingFrom = by.from;
-      // A task started some other way (a connected agent's single step) is never offered again.
-      lastRequest = by ?? null;
+      // A task started some other way (a connected agent's single step), or one that stands
+      // by itself (a practice task), is never offered again.
+      lastRequest = by && !by.how.alone ? by : null;
+      missed = false;
       setView({
         busy: true,
         paused: false,
@@ -677,7 +693,8 @@ function onEvent(e: EngineEvent): void {
       else setView({ status: STATE_WORDS[e.state] ?? e.state, ...(view.paused ? { paused: false, message: '' } : {}) });
       return;
     case 'acting':
-      setView({ step: e.doing });
+      setView({ step: missed ? `That didn’t work. ${e.doing}` : e.doing });
+      missed = false;
       // The pointer goes only where there is something to point at: a key press has no place on the screen.
       if (e.points) overlays.point({ rect: e.target?.bounds ?? null, point: e.point ?? null, note: null });
       return;
@@ -689,6 +706,7 @@ function onEvent(e: EngineEvent): void {
         setView({ step: e.status === 'declined' ? 'Skipped, as you said' : 'Bungee won’t do that step', ...(e.reason ? { message: e.reason } : {}) });
       } else if (e.status === 'failed') {
         // One step that did not work is not the end: the model looks again and goes on.
+        missed = true;
         setView({ step: 'That didn’t work. Trying another way' });
       } else if (e.status === 'done') {
         setView({ step: e.label ?? sentence(e.described) });
@@ -707,10 +725,13 @@ function onEvent(e: EngineEvent): void {
       return;
     case 'task-end': {
       const w = END_WORDS[e.result.status];
-      // Drive is offered, never switched to: the person chooses it with a click.
+      // Another try is offered, never started: the person chooses it with a click.
       // Run again as asked the first time: words from the command line or an agent stay theirs, never the person's.
-      offered = e.result.offer === 'drive' && lastRequest ? lastRequest : null;
-      const offer = offered ? { label: offered.from === 'bar' ? 'Switch to Drive and try again' : `Switch to Drive and try again (asked from ${offered.from === 'command line' ? 'the command line' : 'a connected agent'})`, request: offered.text } : null;
+      offered = e.result.offer && lastRequest ? { request: lastRequest, by: e.result.offer } : null;
+      const asker = offered?.request.from;
+      const offer = offered
+        ? { label: `${OFFER_WORDS[offered.by]}${asker === 'bar' ? '' : ` (asked from ${asker === 'command line' ? 'the command line' : 'a connected agent'})`}`, request: offered.request.text, tried: e.result.tried ?? [] }
+        : null;
       // A question for the person: the bar opens for the answer, typed or spoken.
       const asking = e.result.status === 'needs-person' && Boolean(e.result.question);
       setView({ busy: false, paused: false, step: '', status: w.status, tone: w.tone, message: e.result.summary, offer, asking });
@@ -757,14 +778,14 @@ function onProblem(text: string): void {
   void bar.show(false);
 }
 
-async function submit(text: string, from: From, o: { preview?: boolean; app?: string; instantOnly?: boolean; spoken?: boolean; alone?: boolean; maxMs?: number } = {}): Promise<SubmitOutcome> {
+async function submit(text: string, from: From, o: Sending = {}): Promise<SubmitOutcome> {
   const s = settings.get();
   if (!view.busy) {
     offered = null;
     if (view.offer) setView({ offer: null });
   }
   // Who asked is settled when the task starts: of two requests sent together, only one starts it.
-  const answered = sent.add(text, from);
+  const answered = sent.add(text, from, o);
   const options: SubmitOptions = {
     // Only words typed into Bungee's own bar are the person's own words.
     source: from === 'bar' ? 'person' : 'agent',
@@ -778,6 +799,7 @@ async function submit(text: string, from: From, o: { preview?: boolean; app?: st
     ...(o.spoken ? { spoken: true } : {}),
     ...(o.alone ? { alone: true } : {}),
     ...(o.maxMs ? { maxMs: o.maxMs } : {}),
+    ...(o.retry ? { retry: o.retry } : {}),
   };
   try {
     const out = await engine.call<SubmitOutcome>('submit', { text, options }, TASK_CALL_MS);
@@ -814,6 +836,8 @@ async function snapBackNow(how: SnapBackHow, from: From): Promise<SubmitOutcome>
     message: '',
     tone: 'neutral',
     from,
+    // It can still be tried again after a snap back, but what was tried is history.
+    offer: view.offer && { ...view.offer, tried: [] },
     ...(view.timeline ? { timeline: { ...view.timeline, snapping: true, snapped: null } } : {}),
   });
   void bar.show(false);
@@ -911,9 +935,10 @@ function registerIpc(): void {
     if (!fromBar(e) || !o || !view.offer || view.busy) return;
     offered = null;
     // The mode changes where the person can see it, in the bar's mode menu, and stays until they change it back.
-    settings.update({ mode: 'drive' });
-    setView({ mode: 'drive', offer: null });
-    submit(o.text, o.from).catch((err: unknown) => setView({ message: (err as Error).message, tone: 'bad', busy: false }));
+    if (o.by === 'drive') settings.update({ mode: 'drive' });
+    setView({ ...(o.by === 'drive' ? { mode: 'drive' as const } : {}), offer: null });
+    const { text, from, how } = o.request;
+    submit(text, from, { ...how, retry: o.by === 'another' ? 'another' : 'same' }).catch((err: unknown) => setView({ message: (err as Error).message, tone: 'bad', busy: false }));
   });
   ipcMain.on(BAR.stop, (e) => {
     if (fromBar(e)) void stopAll();

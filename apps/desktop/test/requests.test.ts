@@ -223,4 +223,17 @@ describe('what a single request becomes', () => {
     await one;
     expect(engine.calls).toEqual(['snap back {"toStep":3}', 'snap back {"lastStepOnly":true}']);
   });
+
+  it('gives a second try by another way to the model, even when its words are a short command', async () => {
+    const { engine, requests } = setup();
+    const p = requests.submit('scroll down', { source: 'person', retry: 'another' });
+    await tick(20);
+    engine.end();
+    await p;
+    const q = requests.submit('scroll down', { source: 'person', retry: 'same' });
+    await tick(20);
+    engine.end();
+    await q;
+    expect(engine.calls).toEqual(['model scroll down', 'instant scroll down']);
+  });
 });

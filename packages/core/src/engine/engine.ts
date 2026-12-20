@@ -17,7 +17,7 @@ import { WELL_KNOWN_FOLDERS, type InstantStep, type OsFamily } from '../instant/
 import { basic } from '../gate/normalise';
 import { ProviderError, type ChatMessage, type ContentPart, type ModelProvider, type TurnEvent, type TurnRequest, type Usage } from '../model/types';
 import { placeOf, samePlace, type Journal, type Reversibility, type Undo } from './journal';
-import { beforeBlock, contextBlock, DEFAULT_SCREEN, describeScreen, fileToolsBlock, inMenuBar, INSTRUCTIONS, pastBlock, screenBlock, spokenBlock, type ScreenOptions } from './prompt';
+import { beforeBlock, contextBlock, DEFAULT_SCREEN, describeScreen, fileToolsBlock, inMenuBar, INSTRUCTIONS, pastBlock, retryBlock, screenBlock, spokenBlock, type ScreenOptions } from './prompt';
 import { resolveFlags, tryOut, type Flags } from './flags';
 import { findPlanted } from './planted';
 import { screenSoundsLike, soundsLike } from './sounds';
@@ -44,9 +44,25 @@ export interface TaskResult {
   usage: Usage;
   elapsedMs: number;
   stoppedBy?: StopReason;
-  /** A way to try again the person can choose: the app only takes input in front, so Drive mode may work. */
-  offer?: 'drive';
+  /**
+   * How the person can have it tried again, when it was not finished. 'drive': the app only takes
+   * input in front, so Drive mode may work. 'another': by a different way. 'again': the way was
+   * fine, and something else stopped it (a locked screen, the model's service).
+   */
+  offer?: 'drive' | 'another' | 'again';
+  /** What did not work, for a task that was not finished: the newest last. */
+  tried?: Tried[];
 }
+
+/** One thing Bungee tried that did not work, in words for the person. */
+export interface Tried {
+  /** 'Clicking "Save"'. */
+  what: string;
+  /** "Nothing changed". */
+  why: string;
+}
+/** How many of them are kept. */
+const MAX_TRIED = 6;
 
 export interface ApprovalRequest {
   task: string;
@@ -166,6 +182,11 @@ export interface TaskOptions {
   /** The task stands by itself: nothing is carried in from the tasks before it, or out to the next one. */
   alone?: boolean;
   /**
+   * The person chose to have the request before this one, with these same words, tried again.
+   * 'another': by a different way. 'same': what stopped it may be gone now.
+   */
+  retry?: 'another' | 'same';
+  /**
    * Look at this app ("pid:123", a bundle id or a name) instead of the front app,
    * until the task opens or switches to another app.
    */
@@ -275,6 +296,8 @@ interface Before {
   words: string[];
   /** What it did, in plain words, with the addresses it opened. */
   did: string[];
+  /** What did not work. */
+  tried: Tried[];
   at: number;
 }
 /** How many finished tasks Bungee remembers, so "close the tabs you opened" can be understood. */
@@ -298,6 +321,8 @@ interface Running {
   sureSteps: number;
   /** Steps in plain words, for the memory of recent tasks. */
   did: string[];
+  /** What did not work, and has not worked since. */
+  tried: Tried[];
   /** The last step, when doing it again would change nothing. */
   settled: string | null;
   /** How often the model kept to something that does not work. */
@@ -685,6 +710,7 @@ export class Engine {
       fileUnconfirmed: 0,
       sureSteps: 0,
       did: [],
+      tried: [],
       settled: null,
       stuck: 0,
       wantsPicture: false,
@@ -700,7 +726,8 @@ export class Engine {
       before,
       past: o.alone ? [] : this.past.filter((b) => b !== before && b.source === o.source && this.now() - b.at < BEFORE_MS),
       // An answer to Bungee's question carries on from the words the question was about.
-      personWords: o.source === 'person' ? [...(before?.answers ? before.words : []), request] : [],
+      // So does a second try, with what they added while the first one ran.
+      personWords: o.source === 'person' ? [...(before && (before.answers || o.retry) ? before.words : []), request] : [],
       appPin: o.appId ?? null,
       frame: null,
       points: 'frame-pixels',
@@ -733,12 +760,12 @@ export class Engine {
         await this.d.driver.releaseAll().catch(() => undefined);
         result = this.stoppedResult(r);
       } else if (err instanceof Stopped || r.ac.signal.aborted) result = this.stoppedResult(r);
-      else if (err instanceof ProviderError) result = this.result(r, 'failed', err.message);
+      else if (err instanceof ProviderError) result = { ...this.result(r, 'failed', err.message), offer: 'again' };
       else {
         // The driver died or something unexpected broke: stop safely and say so.
         await this.d.driver.releaseAll().catch(() => undefined);
         const msg = err instanceof Error ? err.message : String(err);
-        result = this.result(r, 'failed', `Bungee stopped because something went wrong: ${msg}`);
+        result = { ...this.result(r, 'failed', `Bungee stopped because something went wrong: ${msg}`), offer: 'again' };
       }
     } finally {
       r.hears = false;
@@ -746,13 +773,14 @@ export class Engine {
       clearTimeout(r.carryOn);
       unsubscribe();
     }
+    result = handBack(r, result);
     this.d.journal.endTask(task, result.status, result.summary);
     this.run_ = null;
     this.setState(task, 'idle');
     this.emit({ type: 'task-end', task, result });
     // One step for a connected agent is not something the person would refer back to.
     if (provider !== 'connected agent' && !o.alone) {
-      this.before = { asked: r.asked, status: result.status, summary: result.question ?? result.summary, answers: result.status === 'needs-person', source: o.source, words: r.personWords, did: r.did, at: this.now() };
+      this.before = { asked: r.asked, status: result.status, summary: result.question ?? result.summary, answers: result.status === 'needs-person', source: o.source, words: r.personWords, did: r.did, tried: r.tried, at: this.now() };
       this.past = [...this.past, this.before].slice(-PAST_TASKS);
     }
     this.tellIdle();
@@ -772,7 +800,7 @@ export class Engine {
     let askedClick = false;
     // A click, key or scroll the app reacted to, and the screen from before it. Apps announce
     // things that change nothing a person can see, so the next look has the last word.
-    let reacted: { described: string; look: string } | null = null;
+    let reacted: { described: string; doing: string; look: string } | null = null;
     const repeats = new Map<string, number>();
     const seenLook = new Map<string, string>();
     r.hears = true;
@@ -793,7 +821,7 @@ export class Engine {
       this.d.journal.timing(r.task, 'look', this.now() - lookFrom);
       // The person clicked or typed during the look, so it may be out of date already.
       if (r.paused && r.pressedKeys) continue;
-      if (!history.length) history.push({ role: 'user', text: [`Task: ${r.request}`, r.o.spoken ? await this.spokenNote(r, snap) : '', pastBlock(r.past), r.before ? beforeBlock(r.before) : '', await this.taskContext(r.o, snap)].filter(Boolean).join('\n\n') });
+      if (!history.length) history.push({ role: 'user', text: [`Task: ${r.request}`, r.o.spoken ? await this.spokenNote(r, snap) : '', pastBlock(r.past), !r.before ? '' : r.o.retry ? retryBlock(r.before, r.o.retry) : beforeBlock(r.before), await this.taskContext(r.o, snap)].filter(Boolean).join('\n\n') });
       if (r.steering.length) {
         const words = r.steering.splice(0);
         for (const w of words) this.d.journal.words(r.task, w.text, w.from);
@@ -807,7 +835,10 @@ export class Engine {
         repeats.clear();
         seenLook.clear();
       }
-      if (reacted && look(snap) === reacted.look) notes.push(`The screen below is the same as before your last step (${reacted.described}), so it probably did nothing. Do not repeat it: take a different way.`);
+      if (reacted && look(snap) === reacted.look) {
+        notes.push(`The screen below is the same as before your last step (${reacted.described}), so it probably did nothing. Do not repeat it: take a different way.`);
+        didNotWork(r, reacted.doing, NOTHING_CHANGED);
+      }
       reacted = null;
       let changedSinceLook = false;
       // Where keys go next. The turn's screen shows the focus from before this batch, so after
@@ -931,8 +962,7 @@ export class Engine {
           if (seen >= REPEAT_LIMIT) {
             r.stuck += 1;
             if (r.stuck >= STUCK_LIMIT) {
-              const el = 'ref' in a ? snap.elements.find((e) => e.ref === a.ref) : undefined;
-              endTurn = this.result(r, 'failed', `I could not finish this. ${sayDoing(a, el?.name || null)} did nothing, and I found no other way.`);
+              endTurn = this.result(r, 'failed', `I could not finish this. ${sayDoing(a, nameOf(a, snap))} did nothing, and I found no other way.`);
               break;
             }
             notes.push(`Not done: ${describeAction(a)}. You already did this ${seen - 1} times on this same screen and nothing changed, so it does not work here. If the screen already shows what the person asked for, say done. Otherwise take a different way: another element, a menu, a shortcut or a web address.`);
@@ -950,7 +980,7 @@ export class Engine {
             noEffect = outcome.unconfirmed && !mediaKey(a) ? describeAction(a) : null;
             askedClick = outcome.asked === true;
             changedSinceLook = true;
-            reacted = !outcome.note && !outcome.unconfirmed && (a.do === 'click' || a.do === 'key' || a.do === 'scroll') ? { described: describeAction(a), look: look(snap) } : null;
+            reacted = !outcome.note && !outcome.unconfirmed && (a.do === 'click' || a.do === 'key' || a.do === 'scroll') ? { described: describeAction(a), doing: sayDoing(a, nameOf(a, snap)), look: look(snap) } : null;
             rejectedDone = 0;
             keysGo = focusAfter(a, snap, keysGo);
           }
@@ -1065,12 +1095,12 @@ export class Engine {
     });
     const targetInfo = el ? { name: el.name, role: el.role, ...(el.bounds ? { bounds: el.bounds } : {}) } : null;
     const label = sayAction(a, el?.name || null) ?? undefined;
+    const doing = sayDoing(a, el?.name || null);
 
     if (verdict.decision === 'never') {
+      didNotWork(r, doing, verdict.why);
       this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'refused', reason: verdict.why, target: targetInfo });
-      if (verdict.rule === 'screen-locked') {
-        return { kind: 'stop', result: this.result(r, 'needs-person', 'The screen is locked. Unlock it, then ask again.') };
-      }
+      if (verdict.rule === 'screen-locked') return { kind: 'stop', result: this.lockedResult(r) };
       this.emit({ type: 'note', task: r.task, text: `I won't do that: ${verdict.why}` });
       return { kind: 'not-acted', final: true, note: `Refused: ${described}. ${verdict.why} Bungee never does this. Find another way or stop.` };
     }
@@ -1092,6 +1122,7 @@ export class Engine {
       if (gen !== this.generation) return { kind: 'stale' };
       if (answer !== 'yes') {
         const why = answer === 'timeout' ? 'No answer came in time, so I did not do it.' : 'You said no.';
+        didNotWork(r, doing, why);
         this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'declined', reason: why, target: targetInfo });
         return { kind: 'not-acted', final: true, note: `The person did not approve: ${described}. ${why} Do not try it again unless they ask.` };
       }
@@ -1154,7 +1185,7 @@ export class Engine {
     if ('problem' in driverAction) {
       receipt = { ok: false, delivered: 'none', reason: 'target-gone', detail: driverAction.problem, elapsedMs: 0 };
     } else {
-      this.emit({ type: 'acting', task: r.task, described, doing: sayDoing(a, el?.name || null), points: POINTS_AT.has(a.do) && (el !== null || !!res.point), target: targetInfo, ...(res.point ? { point: res.point } : {}) });
+      this.emit({ type: 'acting', task: r.task, described, doing, points: POINTS_AT.has(a.do) && (el !== null || !!res.point), target: targetInfo, ...(res.point ? { point: res.point } : {}) });
       receipt = await this.d.driver.act(driverAction, { mode: r.o.mode === 'drive' ? 'drive' : 'background', ...tryOut(r.o.flags), timeoutMs: driverAction.kind === 'openApp' || driverAction.kind === 'openUrl' ? Math.max(r.o.actTimeoutMs, OPEN_TIMEOUT_MS) : r.o.actTimeoutMs });
       if (receipt.ok && (driverAction.kind === 'openApp' || driverAction.kind === 'activateApp' || driverAction.kind === 'openUrl')) r.appPin = null;
     }
@@ -1164,9 +1195,9 @@ export class Engine {
       this.d.journal.outcome(r.task, step, { ok: false, reason: receipt.reason ?? 'driver-error' });
       const note = failureNote(described, receipt);
       this.emit({ type: 'step', task: r.task, step, described, label, status: 'failed', reason: note, target: targetInfo });
-      if (receipt.reason === 'screen-locked') {
-        return { kind: 'stop', result: this.result(r, 'needs-person', 'The screen is locked. Unlock it, then ask again.') };
-      }
+      if (receipt.reason === 'screen-locked') return { kind: 'stop', result: this.lockedResult(r) };
+      // Without the helper's own detail, which is for the model. A step the person interrupted was not a try.
+      if (receipt.reason !== 'paused') didNotWork(r, doing, failureReason(receipt.reason === 'target-gone' ? receipt : { ...receipt, detail: undefined }));
       if (receipt.reason === 'background-not-possible') {
         // With the real pointer allowed there is nothing to ask the person for: find another way.
         if (r.o.mode === 'drive') return { kind: 'not-acted', note };
@@ -1181,7 +1212,8 @@ export class Engine {
     if (check.confirmed) {
       r.settled = same;
       if (SEEN_FOR_ITSELF.has(a.do)) r.sureSteps += 1;
-    }
+      r.tried = r.tried.filter((t) => t.what !== doing);
+    } else if (!mediaKey(a)) didNotWork(r, doing, NOTHING_CHANGED);
     r.did.push(a.do === 'go' ? `Opened ${a.url}` : (label ?? described));
     // A click or a key can close the window it was meant for. The model must know at once, before it does that to the next one.
     const closed = (a.do === 'click' || a.do === 'key') && snap.window && !snap.window.popup ? await this.closedWindow(snap.window.id) : false;
@@ -1269,7 +1301,7 @@ export class Engine {
     const targetInfo = { name: p.name, role: p.kind };
     if (verdict.decision === 'never') {
       this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'refused', reason: verdict.why, target: targetInfo });
-      if (verdict.rule === 'screen-locked') return { kind: 'stop', result: this.result(r, 'needs-person', 'The screen is locked. Unlock it, then ask again.') };
+      if (verdict.rule === 'screen-locked') return { kind: 'stop', result: this.lockedResult(r) };
       return { kind: 'not-acted', note: `Refused: ${described}. ${verdict.why}` };
     }
     if (r.o.mode === 'preview') {
@@ -1331,6 +1363,7 @@ export class Engine {
     if (done.ok && !done.confirmed) r.fileUnconfirmed += 1;
     if (!done.ok) {
       this.d.journal.outcome(r.task, step, { ok: false, reason: done.why });
+      didNotWork(r, sayDoing(a, null), done.why);
       this.emit({ type: 'step', task: r.task, step, described, label, status: 'failed', reason: done.why, target: targetInfo });
       return { kind: 'not-acted', note: `Failed: ${described}. ${done.why}` };
     }
@@ -1616,6 +1649,10 @@ export class Engine {
 
   private result(r: Running, status: TaskStatus, summary: string): TaskResult {
     return { task: r.task, status, summary, steps: r.steps, turns: r.turns, frames: r.frames, usage: { ...r.usage }, elapsedMs: this.now() - r.started, ...(r.stopReason ? { stoppedBy: r.stopReason } : {}) };
+  }
+
+  private lockedResult(r: Running): TaskResult {
+    return { ...this.result(r, 'needs-person', 'The screen is locked. Unlock it, then ask again.'), offer: 'again' };
   }
 
   private stoppedResult(r: Running): TaskResult {
@@ -2037,7 +2074,37 @@ function emptyStream<T>(): AsyncIterable<T> {
   };
 }
 
-function failureNote(described: string, r: ActionReceipt): string {
+const NOTHING_CHANGED = 'Nothing changed.';
+
+/** The name of what an action is for, when it is on this screen. */
+function nameOf(a: ModelAction, snap: Snapshot): string | null {
+  return ('ref' in a && snap.elements.find((e) => e.ref === a.ref)?.name) || null;
+}
+
+/** Keeps what did not work, once, for the person and for a second try. */
+function didNotWork(r: Running, what: string, why: string): void {
+  r.tried = [...r.tried.filter((t) => t.what !== what), { what, why: asSentence(why) }].slice(-MAX_TRIED);
+}
+
+function asSentence(s: string): string {
+  const t = s.replace(/\s+/g, ' ').trim().slice(0, 200);
+  return t ? `${t[0]!.toUpperCase()}${t.slice(1)}${/[.!?…]$/.test(t) ? '' : '.'}` : '';
+}
+
+/**
+ * What goes back to the person with a task that was not finished: what did not work, and how it
+ * can be tried again. A task that ended with a question, or that they stopped, is theirs already.
+ */
+function handBack(r: Running, result: TaskResult): TaskResult {
+  const unfinished = result.status === 'failed' || result.status === 'limit' || result.status === 'needs-person' || result.stoppedBy === 'driver-died';
+  if (!unfinished || result.question) return result;
+  // Without a turn of the model's there was no way to choose, so no other one to offer.
+  const offer = result.offer ?? (result.stoppedBy === 'driver-died' ? 'again' : r.turns ? 'another' : null);
+  return { ...result, ...(offer ? { offer } : {}), ...(r.tried.length ? { tried: r.tried } : {}) };
+}
+
+/** Why the driver did not do a step, without a capital or a full stop. */
+function failureReason(r: ActionReceipt): string {
   const why: Record<string, string> = {
     'target-gone': 'the element is no longer there',
     'target-changed': 'the element changed since the screen was read, so Bungee did not act',
@@ -2052,8 +2119,12 @@ function failureNote(described: string, r: ActionReceipt): string {
     'screen-locked': 'the screen is locked',
   };
   // An app or a control that can't be found says why in its own words.
-  if (r.reason === 'target-gone' && r.detail) return `Not done: ${described}, because ${r.detail.replace(/^No /, 'no ').replace(/\.$/, '')}.`;
-  return `Not done: ${described}, because ${why[r.reason ?? 'driver-error'] ?? 'it failed'}${r.detail ? ` (${r.detail})` : ''}.`;
+  if (r.reason === 'target-gone' && r.detail) return r.detail.replace(/^No /, 'no ').replace(/\.$/, '');
+  return `${why[r.reason ?? 'driver-error'] ?? 'it failed'}${r.detail ? ` (${r.detail})` : ''}`;
+}
+
+function failureNote(described: string, r: ActionReceipt): string {
+  return `Not done: ${described}, because ${failureReason(r)}.`;
 }
 
 const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, twenty: 20 };

@@ -52,7 +52,16 @@
       <div class="line"><span id="dot" class="led" aria-hidden="true"></span><span id="state" class="state"></span><span id="from" class="from"></span></div>
       <p id="step" class="step"></p>
       <p id="message" class="message"></p>
-      <div class="actions"><button id="offer" class="btn" type="button" hidden></button></div>
+      <!-- A task that was not finished, handed back: what is done is in the steps above. -->
+      <div id="tried" class="tried" hidden>
+        <span id="tried-title" class="tag">Tried</span>
+        <ul id="tried-rows" aria-labelledby="tried-title"></ul>
+      </div>
+      <div class="actions">
+        <button id="offer" class="btn primary" type="button" hidden></button>
+        <button id="hand-snap" class="btn" type="button" title="Put back everything this task changed, newest first" hidden>Snap back</button>
+        <button id="hand-over" class="btn quiet" type="button" title="Close this and go back to your app" hidden>I’ll take it from here</button>
+      </div>
     </section>
     <section id="perm" class="notice" hidden>
       <p id="perm-text"></p>

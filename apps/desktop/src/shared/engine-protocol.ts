@@ -80,6 +80,8 @@ export interface SubmitOptions {
   alone?: boolean;
   /** Stop the task after this long. */
   maxMs?: number;
+  /** The person chose to have the request that was not finished tried again: by another way, or the same way. */
+  retry?: 'another' | 'same';
 }
 
 export type SubmitOutcome =

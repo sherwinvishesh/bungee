@@ -49,6 +49,11 @@ const ROWS: TimelineRow[] = [
   { step: 4, label: 'Pressed Space to play', mark: 'can', why: null, back: null },
 ];
 
+const TRIED = [
+  { what: 'Clicking "Captions"', why: 'Nothing changed.' },
+  { what: 'Pressing c', why: 'The app did not take the key.' },
+];
+
 function rows(n: number): TimelineRow[] {
   return Array.from({ length: n }, (_, i) => ({ step: i + 1, label: `Step number ${i + 1} of a long task`, mark: 'can' as const, why: null, back: null }));
 }
@@ -284,6 +289,34 @@ describe.skipIf(!ENABLED)('the pill, in Bungee itself', () => {
     expect((await b.barBounds()).visible).toBe(true);
   });
 
+  it('hands back a task it could not finish, with what was tried and three choices', async (ctx) => {
+    if (await screenLocked()) return ctx.skip();
+    const timeline = { task: 't-back', request: 'Turn on captions', rows: rows(2), canSnapBack: true, snapping: false, snapped: null };
+    const failed = view({ status: 'Could not finish', tone: 'bad', message: 'I could not find captions on this video.', offer: { label: 'Try another way', request: 'Turn on captions', tried: TRIED }, timeline });
+    await b.barView(failed);
+    await face('result');
+    await bar.click('#pill-main');
+    await waitFor('the panel', async () => (await measure(bar)).open);
+    expect(await bar.locator('#tried-rows li').allInnerTexts()).toHaveLength(2);
+    expect(await bar.textContent('#tried-rows')).toContain('Nothing changed.');
+    const choices = () => bar.locator('#status .actions .btn:visible').allInnerTexts();
+    expect(await choices()).toEqual(['Try another way', 'Snap back', 'I’ll take it from here']);
+    // One Snap back on show, not two.
+    expect(await bar.isVisible('#tl-snap')).toBe(false);
+    // Nothing to put back: two choices.
+    await b.barView({ ...failed, timeline: { ...timeline, canSnapBack: false } });
+    await waitFor('two choices', async () => (await choices()).length === 2);
+    // A finished task has none of it.
+    await b.barView(view({ status: 'Done', tone: 'good', message: 'Captions are on.', timeline }));
+    await waitFor('no choices', async () => (await choices()).length === 0);
+    expect(await bar.isVisible('#tried')).toBe(false);
+    expect(await bar.isVisible('#tl-snap')).toBe(true);
+    await b.barView(failed);
+    await bar.click('#hand-over');
+    await waitFor('the pill again', async () => !(await measure(bar)).open);
+    await b.barView(view({}));
+  });
+
   it('keeps a long list of steps inside the panel, with no scroll bar, and never scrolls the page', async () => {
     await closed();
     await b.barView(view({ status: 'Done', tone: 'good', message: 'Did all of it.', timeline: { task: 't-long', request: 'Do a long thing', rows: rows(40), canSnapBack: true, snapping: false, snapped: null } }));
@@ -361,9 +394,15 @@ describe.skipIf(!ENABLED)('the pill, in Bungee itself', () => {
       await face('result');
       await snap(`${theme}-7-done`);
 
-      await b.barView(view({ status: 'Could not finish', tone: 'bad', message: 'No video was playing in Chrome.', offer: { label: 'Try again in Drive', request: 'x' } }));
+      await b.barView(view({ status: 'Could not finish', tone: 'bad', message: 'No video was playing in Chrome.', offer: { label: 'Try another way', request: 'x', tried: TRIED }, timeline: { ...timeline, rows: ROWS.slice(0, 2) } }));
       await face('result');
       await snap(`${theme}-8-failed`);
+      await bar.click('#pill-main');
+      await waitFor('the panel', async () => (await measure(bar)).open);
+      await bar.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await snap(`${theme}-8-handed-back`);
+      await bar.keyboard.press('Escape');
+      await waitFor('the pill again', async () => !(await measure(bar)).open);
 
       await b.barView(view({ status: 'Done', tone: 'good', message: 'Moved the video to 2:30.', timeline }));
       await bar.click('#pill-main');

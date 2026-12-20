@@ -42,7 +42,7 @@ describe('the pill', () => {
     const done = view({ status: 'Done', tone: 'good', message: 'Opened a new tab.' });
     expect(pillFace({ view: done, voice: 'none', result: true })).toBe('result');
     expect(pillFace({ view: done, voice: 'none', result: false })).toBe('rest');
-    const failed = view({ status: 'Could not finish', tone: 'bad', message: 'No video was playing.', offer: { label: 'Try again in Drive', request: 'x' } });
+    const failed = view({ status: 'Could not finish', tone: 'bad', message: 'No video was playing.', offer: { label: 'Try another way', request: 'x', tried: [] } });
     expect(pillFace({ view: failed, voice: 'none', result: false })).toBe('result');
     // Seen and let go: Ready, nothing said.
     expect(pillFace({ view: view(), voice: 'none', result: true })).toBe('rest');

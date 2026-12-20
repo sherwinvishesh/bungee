@@ -54,8 +54,8 @@ export interface BarView {
   model: { label: string; local: boolean; problem: string | null };
   timeline: TimelineView | null;
   voice: VoiceView;
-  /** A one-click way to try the last request again, shown with its result. Never taken without a click. */
-  offer: { label: string; request: string } | null;
+  /** A task that was not finished, handed back: a one-click way to try it again, never taken without a click, and what did not work. */
+  offer: { label: string; request: string; tried: { what: string; why: string }[] } | null;
   /** The last task ended with a question for the person: the panel opens for the answer. */
   asking: boolean;
 }

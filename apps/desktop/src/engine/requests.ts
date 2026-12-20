@@ -81,6 +81,8 @@ export class Requests {
     // run() and runInstant() mark the engine busy before they return their promise.
     // A site's name is what speech gets wrong most ("fandingo dot com"), so the model reads it first.
     if (m && !o.instantOnly && o.spoken && this.d.model.usable && m.steps.some((s) => s.kind === 'openUrl')) m = null;
+    // Another way than the last one: a short command has only the one, so the model takes it.
+    if (o.retry === 'another' && this.d.model.usable) m = null;
     if (m && (o.instantOnly || !this.d.model.usable || (await e.instantFits(m.steps, opts)))) {
       return { started: e.runInstant(text, m.steps, { ...opts, orModel: !o.instantOnly && this.d.model.usable }).then((result): SubmitOutcome => ({ kind: 'instant', result })) };
     }

@@ -886,6 +886,75 @@ describe('engine: stopping, steering and pausing', () => {
     expect(told(r.model.requests[2])).not.toContain('Just before this');
   });
 
+  it('hands back a task it could not finish: what did not work, once each, and another way to offer', async () => {
+    const { ref } = await rig([scenes.signUpApp()], []);
+    const press = { do: 'click' as const, ref: ref('Full name') };
+    const r = await rig([scenes.signUpApp()], [
+      { actions: [press] },
+      { actions: [press] },
+      { actions: [{ do: 'fill', ref: ref('Email'), text: 'sam@example.com' }] },
+      { actions: [{ do: 'fail', reason: 'There is no newsletter to pick here.' }] },
+    ]);
+    const act = r.desk.act.bind(r.desk);
+    r.desk.act = async (a, o) => (a.kind === 'click' || a.kind === 'press' ? { ok: false, delivered: 'none', reason: 'not-supported', elapsedMs: 1 } : act(a, o));
+    const res = await r.engine.run('sign me up for the newsletter', FAST);
+    expect(res.status).toBe('failed');
+    expect(res.offer).toBe('another');
+    expect(res.tried).toHaveLength(1);
+    expect(res.tried![0]!.what).toBe('Clicking “Full name”'.replace(/[“”]/g, '"'));
+    // For the person: a sentence, with none of the engine's own words.
+    expect(res.tried![0]!.why).toMatch(/^[A-Z].*\.$/);
+    expect(res.tried![0]!.why).not.toMatch(/Not done|\be\d+\b/);
+  });
+
+  it('hands nothing back when the task is done, stopped by the person, or waiting for their answer', async () => {
+    const { ref } = await rig([scenes.signUpApp()], []);
+    const asks = await rig([scenes.signUpApp()], [{ actions: [{ do: 'ask', question: 'Which one?' }] }]);
+    const asked = await asks.engine.run('pick one', FAST);
+    expect([asked.status, asked.offer, asked.tried]).toEqual(['needs-person', undefined, undefined]);
+    const does = await rig([scenes.signUpApp()], [{ actions: [{ do: 'fill', ref: ref('Full name'), text: 'Ada' }] }, { actions: [{ do: 'done', summary: 'Filled in.', evidence: [ref('Full name')] }] }]);
+    const done = await does.engine.run('put Ada in the name', FAST);
+    expect([done.status, done.offer, done.tried]).toEqual(['done', undefined, undefined]);
+    const hangs = await rig([scenes.signUpApp()], [{ hang: true }]);
+    const p = hangs.engine.run('wait for me', FAST);
+    while (!hangs.model.requests.length) await new Promise((res) => setTimeout(res, 5));
+    await hangs.engine.stop('person');
+    expect((await p).offer).toBeUndefined();
+  });
+
+  it('offers the same way again when only the model’s service was in the way', async () => {
+    const r = await rig([scenes.signUpApp()], [{ error: new ProviderError('network', 'The model could not be reached.') }]);
+    const res = await r.engine.run('sign me up', FAST);
+    expect([res.status, res.offer]).toEqual(['failed', 'again']);
+  });
+
+  it('a second try knows what was done and what did not work, and keeps the person’s own words', async () => {
+    const { ref } = await rig([scenes.signUpApp()], []);
+    const name = ref('Full name');
+    const r = await rig([scenes.signUpApp()], [
+      { actions: [{ do: 'fill', ref: name, text: 'Ada Lovelace' }] },
+      { actions: [{ do: 'click', ref: ref('Email') }] },
+      { actions: [{ do: 'fail', reason: 'The rest is not here.' }] },
+      { actions: [{ do: 'fail', reason: 'x' }] },
+      { actions: [{ do: 'fail', reason: 'x' }] },
+    ]);
+    const act = r.desk.act.bind(r.desk);
+    r.desk.act = async (a, o) => (a.kind === 'click' || a.kind === 'press' ? { ok: false, delivered: 'none', reason: 'not-supported', elapsedMs: 1 } : act(a, o));
+    const mine = { ...FAST, source: 'person' as const };
+    await r.engine.run('sign up Ada Lovelace', mine);
+    await r.engine.run('sign up Ada Lovelace', { ...mine, retry: 'another' });
+    const again = told(r.model.requests[3]);
+    expect(again).toContain('You tried this same task just before');
+    expect(again).toContain('The rest is not here.');
+    expect(again).toContain('What did not work: Clicking "Email"');
+    expect(again).toContain('Take a different way');
+    expect(again).not.toContain('Just before this, the person asked');
+    await r.engine.run('sign up Ada Lovelace', { ...mine, retry: 'same' });
+    const same = told(r.model.requests[4]);
+    expect(same).toContain('the same way may work this time');
+    expect(same).not.toContain('Take a different way');
+  });
+
   it('a task that stands alone hears nothing of the one before, and leaves nothing for the next', async () => {
     const r = await rig([scenes.signUpApp()], Array.from({ length: 3 }, () => ({ actions: [{ do: 'fail' as const, reason: 'x' }] })));
     await r.engine.run('make the mug cheaper', FAST);

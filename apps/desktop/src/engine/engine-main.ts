@@ -297,6 +297,7 @@ function taskOptions(o: SubmitOptions): Partial<TaskOptions> & { homeDir: string
     ...(typeof o.maxCostUsd === 'number' && o.maxCostUsd > 0 ? { maxCostUsd: o.maxCostUsd } : {}),
     ...(typeof o.maxMs === 'number' && o.maxMs > 0 ? { maxMs: o.maxMs } : {}),
     ...(o.alone ? { alone: true } : {}),
+    ...(o.retry ? { retry: o.retry } : {}),
     fileFolders,
   };
 }

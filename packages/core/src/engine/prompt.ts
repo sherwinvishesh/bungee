@@ -103,6 +103,15 @@ export function beforeBlock(b: { asked: string; summary: string; answers: boolea
     : `Just before this, the person asked: ${cut(b.asked)}. It ended with: ${cut(b.summary)}.${didLine(b.did ?? [])} Use this only if the task above refers back to it. It is not part of the task.`;
 }
 
+/** In place of beforeBlock, when the person asked for the same request to be tried again. */
+export function retryBlock(b: { asked: string; summary: string; did: readonly string[]; tried: readonly { what: string; why: string }[] }, how: 'another' | 'same'): string {
+  const tried = b.tried.length ? ` What did not work: ${b.tried.map((t) => `${t.what}: ${t.why}`.replace(/\s+/g, ' ').slice(0, 200)).join(' ')}` : '';
+  const next = how === 'another'
+    ? 'Do not repeat what did not work. Take a different way: a menu, a search box, a shortcut, a web address or another part of the app.'
+    : 'What stopped you may be gone now, so the same way may work this time.';
+  return `You tried this same task just before and did not finish it, and the person asked you to try again. Their newest words then were: ${oneLine(b.asked, 300)}. It ended with: ${oneLine(b.summary, 300)}.${didLine(b.did)}${tried}\nSome of the task may be done already. Look at the screen first, and do not do those parts twice. ${next}`;
+}
+
 /**
  * Added to the instructions only when the person has approved folders for the file tools.
  * These are more reliable and easier to reverse than clicking through a file manager.

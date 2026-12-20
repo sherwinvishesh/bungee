@@ -52,6 +52,10 @@ const from = $<HTMLElement>('from');
 const step = $<HTMLElement>('step');
 const message = $<HTMLElement>('message');
 const offer = $<HTMLButtonElement>('offer');
+const tried = $<HTMLElement>('tried');
+const triedRows = $<HTMLUListElement>('tried-rows');
+const handSnap = $<HTMLButtonElement>('hand-snap');
+const handOver = $<HTMLButtonElement>('hand-over');
 const perm = $<HTMLElement>('perm');
 const permText = $<HTMLElement>('perm-text');
 const permAx = $<HTMLButtonElement>('perm-ax');
@@ -152,8 +156,19 @@ function render(v: BarView): void {
   from.textContent = v.busy && v.from === 'command line' ? 'Asked from the command line' : v.busy && v.from === 'connected agent' ? 'Asked by a connected agent' : '';
   step.textContent = v.step;
   message.textContent = v.message;
-  offer.hidden = v.busy || !v.offer;
-  offer.textContent = v.offer?.label ?? '';
+  // A task that was not finished comes back to the person with three choices.
+  const back = v.busy ? null : v.offer;
+  offer.hidden = handOver.hidden = !back;
+  offer.textContent = back?.label ?? '';
+  handSnap.hidden = !back || !v.timeline?.canSnapBack || v.timeline.snapped !== null;
+  tried.hidden = !back?.tried.length;
+  triedRows.replaceChildren(
+    ...(back?.tried ?? []).map((t) => {
+      const li = document.createElement('li');
+      li.append(el('span', 'tried-what', t.what), el('span', 'tried-why', t.why));
+      return li;
+    }),
+  );
 
   const p = v.permissions;
   const needAx = p?.accessibility === 'denied';
@@ -401,6 +416,8 @@ function renderTimeline(t: TimelineView | null, busy: boolean): void {
   tlSnap.hidden = Boolean(t.snapped && !t.canSnapBack);
   // Hidden while a task is still running: the buttons appear when it ends.
   if (busy && !t.snapping) tlSnap.hidden = tlStep.hidden = true;
+  // With a task handed back, Snap back is one of its choices below, and there only.
+  if (!handSnap.hidden) tlSnap.hidden = true;
 
   const summary = t.snapped?.summary ?? '';
   tlResult.hidden = !t.snapped;
@@ -652,6 +669,8 @@ stop.addEventListener('click', () => bungee.stop());
 go.addEventListener('click', () => bungee.resume());
 collapse.addEventListener('click', () => letGo());
 offer.addEventListener('click', () => bungee.acceptOffer());
+handSnap.addEventListener('click', () => bungee.snapBack('task'));
+handOver.addEventListener('click', () => letGo());
 permAx.addEventListener('click', () => bungee.openSettings('accessibility'));
 permSr.addEventListener('click', () => bungee.openSettings('screenRecording'));
 prefs.addEventListener('click', () => bungee.showSettings());
