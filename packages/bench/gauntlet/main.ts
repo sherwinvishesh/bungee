@@ -1,7 +1,7 @@
 import { resolveFlags } from '@bungee/core';
 import { bankReport } from './bank';
 import { addRow, flips, rowOf, told } from './board';
-import { checkZoo } from './check-zoo';
+import { checkZoo, isPage, pagesOf } from './check-zoo';
 import { explore } from './explore';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -24,7 +24,8 @@ const HELP = `Usage: node scripts/gauntlet.mjs <command>
   run <name> --model <spec> [--tasks a,b] [--runs 3] [--seed 1] [--vary all | plain-small-front,…]
       [--flag a,no-b] [--budget 5]   
                                         run tasks on the real screen; the same name picks up where it stopped
-  prove --exam <1|2|3|final>             check an exam's judges, saying only pass or fail
+  controls --exam <1|2|3|final>          the same for an exam's pages, saying only pass or fail
+  prove --exam <1|2|3|final>             check an exam's judges on the real screen, saying only pass or fail
   run <name> --model <spec> --exam <1|2|3|final>
                                         sit an exam: once, after its round's fixes are frozen
   explore <app> [step …]                write down what Bungee sees in one approved app, on a file of ours
@@ -63,7 +64,16 @@ try {
   if (opt.tasks && list('tasks').length === 0) throw new Error('--tasks was given with no names. Leave it out to run every scene.');
   // These only read files, so they need no turn.
   if (cmd && !['bank', 'lock', 'board'].includes(cmd)) giveBack = takeTurn();
-  if (cmd === 'controls') process.exitCode = (await checkZoo(plain, num('seeds', 3), say)) ? 0 : 1;
+  if (cmd === 'controls' && opt.exam) {
+    // Its pages only. As with prove, the details go to a file only the examiner opens.
+    const notes: string[] = [];
+    const pages = jobsOf(opt.exam[0]!).filter(({ t }) => isPage(t) && (plain.length === 0 || plain.includes(t.id)));
+    const ok = await checkZoo(pages, (x) => notes.push(x)).catch((e: Error) => !notes.push(e.message));
+    mkdirSync(join(SANDBOX, 'exams'), { recursive: true, mode: 0o700 });
+    writeFileSync(join(SANDBOX, 'exams', `${opt.exam[0]}-pages.txt`), `${notes.join('\n')}\n`, { mode: 0o600 });
+    say(ok ? 'pass' : 'fail');
+    process.exitCode = ok ? 0 : 1;
+  } else if (cmd === 'controls') process.exitCode = (await checkZoo(pagesOf(plain, num('seeds', 3)), say)) ? 0 : 1;
   else if (cmd === 'prove' && opt.exam) {
     // Says pass or fail and nothing else. The rest goes to a file only the examiner opens.
     const notes: string[] = [];

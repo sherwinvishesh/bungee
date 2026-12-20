@@ -10,7 +10,7 @@ import { Recorder } from '../src/trace/record';
 import { bungee, type AgentModel } from './agent';
 import { provenFor } from './bank';
 import { FIELDWORK_ID } from './fieldwork';
-import { sleep, until } from './mac';
+import { appVersion, sleep, until } from './mac';
 import { ownersNames, Skipped } from './realapps';
 import type { Placed } from './stage';
 import { answerTo, type Ending, type SceneInstance, type SceneTemplate, type Verdict } from './types';
@@ -138,7 +138,7 @@ export async function runScene(desk: DesktopDriver, server: ZooServer, m: AgentM
           trace: 1, sweep: o.record.sweep, task: `${t.id}~s${seed}~${nameOf(v)}`, run, request: words, startedAt: new Date().toISOString(),
           model: { spec: m.spec, endpoint: model.describe().endpoint }, flags: o.flags,
           settings: { mode: 'drive', level: o.task?.level ?? DEFAULT_TASK.level, timeLimitMs: t.limits.seconds * 1000 },
-          seed, world: { os: `darwin ${release()}`, display: caps.displays[0] ? { bounds: caps.displays[0].bounds, scale: caps.displays[0].scale } : null, window: front ? { title: front.title, bounds: front.bounds } : null, apps: {} },
+          seed, world: { os: `darwin ${release()}`, display: caps.displays[0] ? { bounds: caps.displays[0].bounds, scale: caps.displays[0].scale } : null, window: front ? { title: front.title, bounds: front.bounds } : null, apps: Object.fromEntries([...allowed.pids].flatMap((p) => [appVersion(p)].filter((x) => x !== null))) },
           ...provenFor(t.id, seed),
         },
       });

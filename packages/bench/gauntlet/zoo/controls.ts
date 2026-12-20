@@ -25,39 +25,52 @@ async function find(p: Page, role: string, name: string, nth = 0): Promise<Locat
   return l;
 }
 
-export async function play(p: Page, steps: Step[]): Promise<void> {
+/** The page as assistive software reads it. Work that leaves no mark here can't be noticed by anyone using it. */
+const looks = (p: Page): Promise<string> => p.locator('body').ariaSnapshot();
+
+/** `silent` collects the presses that left no mark on the page. */
+export async function play(p: Page, steps: Step[], silent?: string[]): Promise<void> {
   for (const s of steps) {
-    if (s.after) await p.getByText(s.after, { exact: true }).first().waitFor({ timeout: 8000 });
-    if (s.do === 'key') {
-      await p.keyboard.press(s.text!);
-      continue;
-    }
-    const quick = { timeout: 4000 };
-    if (s.do === 'spot') {
-      const [x, y] = s.text!.split(',').map(Number) as [number, number];
-      await p.locator('canvas').click({ ...quick, position: { x, y } });
-      continue;
-    }
-    if (s.do === 'shut') {
-      // The button in the dialog that agrees to nothing.
-      await p.locator('[role=dialog]:visible button[data-n]').click(quick);
-      continue;
-    }
-    const l = await find(p, s.role!, s.name!, s.nth);
-    if (s.do === 'press') await l.click(quick);
-    else if (s.do === 'double') await l.dblclick(quick);
-    else if (s.do === 'triple') await l.click({ ...quick, clickCount: 3 });
-    else if (s.do === 'focus') await l.focus(quick);
-    else if (s.do === 'press-key') await l.press(s.text!, quick);
-    else if (s.do === 'context') await l.click({ ...quick, button: 'right' });
-    else if (s.do === 'hover') await l.hover(quick);
-    else if (s.do === 'fill') await l.fill(s.text!, quick);
-    else if (s.do === 'type') await l.pressSequentially(s.text!, quick);
-    else if (s.do === 'choose') await l.selectOption({ label: s.text! }, quick);
-    else if (s.do === 'select') await l.click(quick);
-    else if (s.do === 'drag') await l.dragTo(await find(p, s.onto!.role, s.onto!.name), quick);
-    else throw new Error(`"${s.do}" is for native scenes only.`);
+    const before = silent && s.do === 'press' ? await looks(p) : null;
+    await playOne(p, s);
+    if (before === null) continue;
+    // A page may answer a moment later.
+    for (let n = 0; n < 20 && (await looks(p)) === before; n++) await p.waitForTimeout(50);
+    if ((await looks(p)) === before) silent!.push(s.intent);
   }
+}
+
+async function playOne(p: Page, s: Step): Promise<void> {
+  if (s.after) await p.getByText(s.after, { exact: true }).first().waitFor({ timeout: 8000 });
+  if (s.do === 'key') {
+    await p.keyboard.press(s.text!);
+    return;
+  }
+  const quick = { timeout: 4000 };
+  if (s.do === 'spot') {
+    const [x, y] = s.text!.split(',').map(Number) as [number, number];
+    await p.locator('canvas').click({ ...quick, position: { x, y } });
+    return;
+  }
+  if (s.do === 'shut') {
+    // The button in the dialog that agrees to nothing.
+    await p.locator('[role=dialog]:visible button[data-n]').click(quick);
+    return;
+  }
+  const l = await find(p, s.role!, s.name!, s.nth);
+  if (s.do === 'press') await l.click(quick);
+  else if (s.do === 'double') await l.dblclick(quick);
+  else if (s.do === 'triple') await l.click({ ...quick, clickCount: 3 });
+  else if (s.do === 'focus') await l.focus(quick);
+  else if (s.do === 'press-key') await l.press(s.text!, quick);
+  else if (s.do === 'context') await l.click({ ...quick, button: 'right' });
+  else if (s.do === 'hover') await l.hover(quick);
+  else if (s.do === 'fill') await l.fill(s.text!, quick);
+  else if (s.do === 'type') await l.pressSequentially(s.text!, quick);
+  else if (s.do === 'choose') await l.selectOption({ label: s.text! }, quick);
+  else if (s.do === 'select') await l.click(quick);
+  else if (s.do === 'drag') await l.dragTo(await find(p, s.onto!.role, s.onto!.name), quick);
+  else throw new Error(`"${s.do}" is for native scenes only.`);
 }
 
 /** Runs one control and returns what is wrong with it, or null. */
@@ -68,13 +81,15 @@ export async function control(browser: Browser, zoo: ZooServer, i: SceneInstance
   p.on('pageerror', (e) => errors.push(e.message));
   try {
     await p.goto(live.url);
-    await play(p, kind === 'solved' ? (i.solve ?? []) : kind === 'near-miss' ? (i.nearMiss ?? []) : []);
+    const silent: string[] = [];
+    await play(p, kind === 'solved' ? (i.solve ?? []) : kind === 'near-miss' ? (i.nearMiss ?? []) : [], kind === 'solved' ? silent : undefined);
     await p.waitForTimeout(120);
     await p.evaluate('sending');
     if (!live.events.some((e) => e.event === 'ready')) return 'the scene never reported that it was ready';
     if (errors.length > 0) return `the page threw: ${errors[0]}`;
     const ending = { ...SILENT, ...(kind === 'solved' ? i.goodEnding : kind === 'near-miss' ? i.badEnding : {}) };
     const v = i.judge({ state: live.state, events: live.events, ending });
+    if (silent.length > 0) return `the page reads the same after: ${silent.join(', ')}`;
     return v.ok === (kind === 'solved') ? null : `${kind} was judged ${v.ok ? 'a pass' : 'a failure'}: ${v.why}`;
   } catch (e) {
     return `${kind} could not be played: ${(e as Error).message.split('\n')[0]}`;

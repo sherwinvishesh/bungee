@@ -31,6 +31,15 @@ export function frontBundle(): string {
   return /"([^"]+)"\s*$/.exec(sh('lsappinfo', ['info', '-only', 'bundleid', asn]).trim())?.[1] ?? '';
 }
 
+/** The name and version of the app a process belongs to, read from the bundle its program lies in. */
+export function appVersion(pid: number): [name: string, version: string] | null {
+  const program = sh('ps', ['-o', 'comm=', '-p', String(pid)]).trim();
+  const bundle = /^(.+?\.app)\/Contents\//.exec(program)?.[1];
+  if (!bundle) return null;
+  const version = sh('plutil', ['-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', `${bundle}/Contents/Info.plist`]).trim();
+  return /^[\w.+-]+$/.test(version) ? [bundle.slice(bundle.lastIndexOf('/') + 1, -4), version] : null;
+}
+
 /** Whether a copy of the installed Bungee is running: its hotkeys and pill would be in the way. */
 export const ownersBungeeRuns = (): boolean => sh('pgrep', ['-f', '/Bungee.app/Contents/MacOS/Bungee']).trim() !== '';
 
