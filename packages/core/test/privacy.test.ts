@@ -66,7 +66,7 @@ function diaryApp(): FakeAppSpec {
     ],
   };
 }
-const DIARY = { name: 'Moodlog Diary', ids: ['com.example.diary'] };
+const DIARY = { name: 'Moodlog Diary', ids: ['com.example.diary'], why: 'The person asked for it.' };
 const DIARY_WORDS = ['Moodlog', 'Diary', 'diary', 'therapy', 'appointment', 'Save entry'];
 
 function vaultApp(): FakeAppSpec {

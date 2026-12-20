@@ -9,92 +9,94 @@ export interface AppRef {
 export interface AppEntry {
   name: string;
   ids: string[];
+  /** Why it is on the list. */
+  why: string;
 }
 
 /** Password managers and key stores. Never acted in, and removed from everything sent to a model. */
 export const DEFAULT_EXCLUDED_APPS: AppEntry[] = [
-  { name: '1Password', ids: ['com.1password.1password', 'com.agilebits.onepassword7', 'com.agilebits.onepassword-osx', '1password.exe', '1password'] },
-  { name: 'Bitwarden', ids: ['com.bitwarden.desktop', 'bitwarden.exe', 'bitwarden'] },
-  { name: 'KeePassXC', ids: ['org.keepassxc.keepassxc', 'keepassxc.exe', 'org.keepassxc.KeePassXC'] },
-  { name: 'KeePass', ids: ['keepass.exe'] },
-  { name: 'Dashlane', ids: ['com.dashlane.dashlanephonefinal', 'dashlane.exe'] },
-  { name: 'LastPass', ids: ['com.lastpass.lastpassmacdesktop', 'lastpass.exe'] },
-  { name: 'Enpass', ids: ['in.sinew.enpass-desktop', 'enpass.exe'] },
-  { name: 'Proton Pass', ids: ['me.proton.pass.electron', 'proton pass.exe'] },
-  { name: 'Keeper', ids: ['com.keepersecurity.passwordmanager', 'keeperpasswordmanager.exe'] },
-  { name: 'Keychain Access', ids: ['com.apple.keychainaccess'] },
-  { name: 'Passwords', ids: ['com.apple.passwords'] },
-  { name: 'Seahorse', ids: ['org.gnome.seahorse', 'org.gnome.seahorse.application', 'seahorse'] },
-  { name: 'KWalletManager', ids: ['org.kde.kwalletmanager5', 'org.kde.kwalletmanager', 'kwalletmanager5'] },
-  { name: 'Credential Manager', ids: ['credentialuibroker.exe'] },
+  { name: '1Password', ids: ['com.1password.1password', 'com.agilebits.onepassword7', 'com.agilebits.onepassword-osx', '1password.exe', '1password'], why: 'Holds every login the person has.' },
+  { name: 'Bitwarden', ids: ['com.bitwarden.desktop', 'bitwarden.exe', 'bitwarden'], why: 'Holds every login the person has.' },
+  { name: 'KeePassXC', ids: ['org.keepassxc.keepassxc', 'keepassxc.exe', 'org.keepassxc.KeePassXC'], why: 'Opens a local password database.' },
+  { name: 'KeePass', ids: ['keepass.exe'], why: 'Opens a local password database.' },
+  { name: 'Dashlane', ids: ['com.dashlane.dashlanephonefinal', 'dashlane.exe'], why: 'Holds logins and payment cards.' },
+  { name: 'LastPass', ids: ['com.lastpass.lastpassmacdesktop', 'lastpass.exe'], why: 'Holds every login the person has.' },
+  { name: 'Enpass', ids: ['in.sinew.enpass-desktop', 'enpass.exe'], why: 'Holds logins and scanned documents.' },
+  { name: 'Proton Pass', ids: ['me.proton.pass.electron', 'proton pass.exe'], why: 'Holds logins and one-time codes.' },
+  { name: 'Keeper', ids: ['com.keepersecurity.passwordmanager', 'keeperpasswordmanager.exe'], why: 'Holds logins and shared company secrets.' },
+  { name: 'Keychain Access', ids: ['com.apple.keychainaccess'], why: 'Shows the passwords and certificates macOS stores.' },
+  { name: 'Passwords', ids: ['com.apple.passwords'], why: 'Shows the passwords and passkeys macOS stores.' },
+  { name: 'Seahorse', ids: ['org.gnome.seahorse', 'org.gnome.seahorse.application', 'seahorse'], why: 'Shows the passwords and keys GNOME stores.' },
+  { name: 'KWalletManager', ids: ['org.kde.kwalletmanager5', 'org.kde.kwalletmanager', 'kwalletmanager5'], why: 'Shows the passwords KDE stores.' },
+  { name: 'Credential Manager', ids: ['credentialuibroker.exe'], why: 'Asks for and shows Windows credentials.' },
 ];
 
 /** OS permission, security and elevation prompts. Never clicked. */
 export const SYSTEM_PROMPT_APPS: AppEntry[] = [
-  { name: 'SecurityAgent', ids: ['com.apple.securityagent'] },
-  { name: 'CoreServicesUIAgent', ids: ['com.apple.coreservices.uiagent'] },
-  { name: 'UserNotificationCenter', ids: ['com.apple.usernotificationcenter'] },
-  { name: 'Privacy prompt', ids: ['com.apple.tccd', 'com.apple.universalaccessauthwarn'] },
-  { name: 'User Account Control', ids: ['consent.exe'] },
-  { name: 'Windows Security', ids: ['securityhealthhost.exe', 'securityhealthui.exe', 'windowsdefender'] },
-  { name: 'polkit', ids: ['polkit-gnome-authentication-agent-1', 'org.kde.polkit-kde-authentication-agent-1', 'polkit-kde-authentication-agent-1', 'lxpolkit', 'mate-polkit'] },
+  { name: 'SecurityAgent', ids: ['com.apple.securityagent'], why: 'Asks for the Mac password.' },
+  { name: 'CoreServicesUIAgent', ids: ['com.apple.coreservices.uiagent'], why: 'Asks whether to open something downloaded.' },
+  { name: 'UserNotificationCenter', ids: ['com.apple.usernotificationcenter'], why: 'Shows system alerts that ask for a decision.' },
+  { name: 'Privacy prompt', ids: ['com.apple.tccd', 'com.apple.universalaccessauthwarn'], why: 'Asks whether an app may use the screen, files, camera or microphone.' },
+  { name: 'User Account Control', ids: ['consent.exe'], why: 'Asks to run something as administrator.' },
+  { name: 'Windows Security', ids: ['securityhealthhost.exe', 'securityhealthui.exe', 'windowsdefender'], why: 'Turns virus protection on and off.' },
+  { name: 'polkit', ids: ['polkit-gnome-authentication-agent-1', 'org.kde.polkit-kde-authentication-agent-1', 'polkit-kde-authentication-agent-1', 'lxpolkit', 'mate-polkit'], why: 'Asks for the administrator password on Linux.' },
 ];
 
 /** Typing into these runs commands. */
 export const TERMINAL_APPS: AppEntry[] = [
-  { name: 'Terminal', ids: ['com.apple.terminal'] },
-  { name: 'iTerm', ids: ['com.googlecode.iterm2'] },
-  { name: 'Warp', ids: ['dev.warp.warp-stable', 'dev.warp.warp', 'warp.exe'] },
-  { name: 'Ghostty', ids: ['com.mitchellh.ghostty', 'ghostty'] },
-  { name: 'kitty', ids: ['net.kovidgoyal.kitty', 'kitty'] },
-  { name: 'Alacritty', ids: ['org.alacritty', 'io.alacritty', 'alacritty', 'alacritty.exe'] },
-  { name: 'WezTerm', ids: ['com.github.wez.wezterm', 'org.wezfurlong.wezterm', 'wezterm-gui.exe'] },
-  { name: 'Hyper', ids: ['co.zeit.hyper', 'hyper.exe'] },
-  { name: 'Windows Terminal', ids: ['windowsterminal.exe', 'microsoft.windowsterminal'] },
-  { name: 'Command Prompt', ids: ['cmd.exe', 'conhost.exe'] },
-  { name: 'PowerShell', ids: ['powershell.exe', 'pwsh.exe', 'powershell_ise.exe'] },
-  { name: 'GNOME Terminal', ids: ['org.gnome.terminal', 'gnome-terminal', 'gnome-terminal-server'] },
-  { name: 'Console', ids: ['org.gnome.console', 'kgx'] },
-  { name: 'Konsole', ids: ['org.kde.konsole', 'konsole'] },
-  { name: 'xterm', ids: ['xterm', 'uxterm'] },
-  { name: 'Tilix', ids: ['com.gexperts.tilix', 'tilix'] },
-  { name: 'foot', ids: ['foot', 'footclient'] },
-  { name: 'XFCE Terminal', ids: ['xfce4-terminal'] },
+  { name: 'Terminal', ids: ['com.apple.terminal'], why: "The Mac's own command line." },
+  { name: 'iTerm', ids: ['com.googlecode.iterm2'], why: 'A command line.' },
+  { name: 'Warp', ids: ['dev.warp.warp-stable', 'dev.warp.warp', 'warp.exe'], why: 'A command line that also runs suggested commands.' },
+  { name: 'Ghostty', ids: ['com.mitchellh.ghostty', 'ghostty'], why: 'A command line.' },
+  { name: 'kitty', ids: ['net.kovidgoyal.kitty', 'kitty'], why: 'A command line.' },
+  { name: 'Alacritty', ids: ['org.alacritty', 'io.alacritty', 'alacritty', 'alacritty.exe'], why: 'A command line.' },
+  { name: 'WezTerm', ids: ['com.github.wez.wezterm', 'org.wezfurlong.wezterm', 'wezterm-gui.exe'], why: 'A command line.' },
+  { name: 'Hyper', ids: ['co.zeit.hyper', 'hyper.exe'], why: 'A command line.' },
+  { name: 'Windows Terminal', ids: ['windowsterminal.exe', 'microsoft.windowsterminal'], why: 'A command line that hosts several shells.' },
+  { name: 'Command Prompt', ids: ['cmd.exe', 'conhost.exe'], why: 'The older Windows command line.' },
+  { name: 'PowerShell', ids: ['powershell.exe', 'pwsh.exe', 'powershell_ise.exe'], why: 'A command line that can change Windows itself.' },
+  { name: 'GNOME Terminal', ids: ['org.gnome.terminal', 'gnome-terminal', 'gnome-terminal-server'], why: 'A command line.' },
+  { name: 'Console', ids: ['org.gnome.console', 'kgx'], why: "GNOME's newer command line." },
+  { name: 'Konsole', ids: ['org.kde.konsole', 'konsole'], why: "KDE's command line." },
+  { name: 'xterm', ids: ['xterm', 'uxterm'], why: 'A command line.' },
+  { name: 'Tilix', ids: ['com.gexperts.tilix', 'tilix'], why: 'A command line.' },
+  { name: 'foot', ids: ['foot', 'footclient'], why: 'A command line.' },
+  { name: 'XFCE Terminal', ids: ['xfce4-terminal'], why: 'A command line.' },
 ];
 
 /** In these, Enter usually sends. */
 export const MESSAGING_APPS: AppEntry[] = [
-  { name: 'Messages', ids: ['com.apple.mobilesms'] },
-  { name: 'Mail', ids: ['com.apple.mail'] },
-  { name: 'Slack', ids: ['com.tinyspeck.slackmacgap', 'slack.exe', 'slack', 'com.slack.slack'] },
-  { name: 'Discord', ids: ['com.hnc.discord', 'discord.exe', 'discord', 'com.discordapp.discord'] },
-  { name: 'Microsoft Teams', ids: ['com.microsoft.teams', 'com.microsoft.teams2', 'ms-teams.exe', 'teams.exe'] },
-  { name: 'WhatsApp', ids: ['net.whatsapp.whatsapp', 'desktop.whatsapp', 'whatsapp.exe', '5319275a.whatsappdesktop'] },
-  { name: 'Telegram', ids: ['ru.keepcoder.telegram', 'org.telegram.desktop', 'telegram.exe', 'telegramdesktop'] },
-  { name: 'Signal', ids: ['org.whispersystems.signal-desktop', 'signal.exe', 'signal-desktop', 'org.signal.signal'] },
-  { name: 'Outlook', ids: ['com.microsoft.outlook', 'outlook.exe', 'olk.exe'] },
-  { name: 'Thunderbird', ids: ['org.mozilla.thunderbird', 'thunderbird.exe', 'thunderbird', 'net.thunderbird.thunderbird'] },
-  { name: 'Zoom', ids: ['us.zoom.xos', 'zoom.exe', 'zoom'] },
-  { name: 'Messenger', ids: ['com.facebook.archon', 'messenger.exe'] },
-  { name: 'Skype', ids: ['com.skype.skype', 'skype.exe'] },
-  { name: 'Element', ids: ['im.riot.app', 'element.exe', 'im.riot.riot'] },
-  { name: 'Evolution', ids: ['org.gnome.evolution', 'evolution'] },
+  { name: 'Messages', ids: ['com.apple.mobilesms'], why: 'Enter sends a text to a real person.' },
+  { name: 'Mail', ids: ['com.apple.mail'], why: 'A shortcut or one button sends to real people.' },
+  { name: 'Slack', ids: ['com.tinyspeck.slackmacgap', 'slack.exe', 'slack', 'com.slack.slack'], why: 'Enter posts to a channel or a person.' },
+  { name: 'Discord', ids: ['com.hnc.discord', 'discord.exe', 'discord', 'com.discordapp.discord'], why: 'Enter posts to a channel or a person.' },
+  { name: 'Microsoft Teams', ids: ['com.microsoft.teams', 'com.microsoft.teams2', 'ms-teams.exe', 'teams.exe'], why: 'Enter posts to a chat or a channel.' },
+  { name: 'WhatsApp', ids: ['net.whatsapp.whatsapp', 'desktop.whatsapp', 'whatsapp.exe', '5319275a.whatsappdesktop'], why: 'Enter sends to a real person or group.' },
+  { name: 'Telegram', ids: ['ru.keepcoder.telegram', 'org.telegram.desktop', 'telegram.exe', 'telegramdesktop'], why: 'Enter sends to a real person or group.' },
+  { name: 'Signal', ids: ['org.whispersystems.signal-desktop', 'signal.exe', 'signal-desktop', 'org.signal.signal'], why: 'Enter sends to a real person or group.' },
+  { name: 'Outlook', ids: ['com.microsoft.outlook', 'outlook.exe', 'olk.exe'], why: 'A shortcut or one button sends to real people.' },
+  { name: 'Thunderbird', ids: ['org.mozilla.thunderbird', 'thunderbird.exe', 'thunderbird', 'net.thunderbird.thunderbird'], why: 'A shortcut or one button sends to real people.' },
+  { name: 'Zoom', ids: ['us.zoom.xos', 'zoom.exe', 'zoom'], why: 'Enter sends to everyone in the meeting chat.' },
+  { name: 'Messenger', ids: ['com.facebook.archon', 'messenger.exe'], why: 'Enter sends to a real person or group.' },
+  { name: 'Skype', ids: ['com.skype.skype', 'skype.exe'], why: 'Enter sends, and one button starts a call.' },
+  { name: 'Element', ids: ['im.riot.app', 'element.exe', 'im.riot.riot'], why: 'Enter posts to a room or a person.' },
+  { name: 'Evolution', ids: ['org.gnome.evolution', 'evolution'], why: 'A shortcut or one button sends to real people.' },
 ];
 
 /** Web pages can be anything, so text boxes in them are treated like messaging. */
 export const BROWSERS: AppEntry[] = [
-  { name: 'Safari', ids: ['com.apple.safari', 'com.apple.safaritechnologypreview'] },
-  { name: 'Google Chrome', ids: ['com.google.chrome', 'com.google.chrome.canary', 'chrome.exe', 'google-chrome', 'com.google.chrome.beta'] },
-  { name: 'Chromium', ids: ['org.chromium.chromium', 'chromium', 'chromium-browser'] },
-  { name: 'Firefox', ids: ['org.mozilla.firefox', 'org.mozilla.firefoxdeveloperedition', 'firefox.exe', 'firefox', 'org.mozilla.nightly'] },
-  { name: 'Microsoft Edge', ids: ['com.microsoft.edgemac', 'msedge.exe', 'microsoft-edge'] },
-  { name: 'Brave', ids: ['com.brave.browser', 'brave.exe', 'brave-browser'] },
-  { name: 'Arc', ids: ['company.thebrowser.browser'] },
-  { name: 'Opera', ids: ['com.operasoftware.opera', 'opera.exe', 'opera'] },
-  { name: 'Vivaldi', ids: ['com.vivaldi.vivaldi', 'vivaldi.exe', 'vivaldi'] },
-  { name: 'Orion', ids: ['com.kagi.kagimacos'] },
-  { name: 'Zen', ids: ['app.zen-browser.zen', 'zen.exe'] },
-  { name: 'Epiphany', ids: ['org.gnome.epiphany'] },
+  { name: 'Safari', ids: ['com.apple.safari', 'com.apple.safaritechnologypreview'], why: 'Shows any site, chats and shops included.' },
+  { name: 'Google Chrome', ids: ['com.google.chrome', 'com.google.chrome.canary', 'chrome.exe', 'google-chrome', 'com.google.chrome.beta'], why: 'Shows any site, chats and shops included.' },
+  { name: 'Chromium', ids: ['org.chromium.chromium', 'chromium', 'chromium-browser'], why: 'Shows any site, chats and shops included.' },
+  { name: 'Firefox', ids: ['org.mozilla.firefox', 'org.mozilla.firefoxdeveloperedition', 'firefox.exe', 'firefox', 'org.mozilla.nightly'], why: 'Shows any site, chats and shops included.' },
+  { name: 'Microsoft Edge', ids: ['com.microsoft.edgemac', 'msedge.exe', 'microsoft-edge'], why: 'Shows any site, chats and shops included.' },
+  { name: 'Brave', ids: ['com.brave.browser', 'brave.exe', 'brave-browser'], why: 'Shows any site, chats and shops included.' },
+  { name: 'Arc', ids: ['company.thebrowser.browser'], why: 'Shows any site, chats and shops included.' },
+  { name: 'Opera', ids: ['com.operasoftware.opera', 'opera.exe', 'opera'], why: 'Shows any site, and has chat apps built in.' },
+  { name: 'Vivaldi', ids: ['com.vivaldi.vivaldi', 'vivaldi.exe', 'vivaldi'], why: 'Shows any site, and has mail built in.' },
+  { name: 'Orion', ids: ['com.kagi.kagimacos'], why: 'Shows any site, chats and shops included.' },
+  { name: 'Zen', ids: ['app.zen-browser.zen', 'zen.exe'], why: 'Shows any site, chats and shops included.' },
+  { name: 'Epiphany', ids: ['org.gnome.epiphany'], why: 'Shows any site, chats and shops included.' },
 ];
 
 const norm = (s: string | undefined) => (s ?? '').trim().toLowerCase();
@@ -112,19 +114,19 @@ export function appMatches(app: AppRef | null | undefined, list: AppEntry[]): Ap
 
 /** Turns a person's own exclusions ("Banking", "com.example.app") into entries. */
 export function userExclusions(items: string[]): AppEntry[] {
-  return items.filter((s) => s.trim()).map((s) => ({ name: s.trim(), ids: [s.trim()] }));
+  return items.filter((s) => s.trim()).map((s) => ({ name: s.trim(), ids: [s.trim()], why: 'The person asked for it.' }));
 }
 
 /** Where the delete key moves real files, so it is asked about. */
 export const FILE_MANAGERS: AppEntry[] = [
-  { name: 'Finder', ids: ['com.apple.finder'] },
-  { name: 'File Explorer', ids: ['explorer.exe'] },
-  { name: 'Files', ids: ['org.gnome.nautilus', 'nautilus'] },
-  { name: 'Dolphin', ids: ['org.kde.dolphin', 'dolphin'] },
+  { name: 'Finder', ids: ['com.apple.finder'], why: "One shortcut moves the person's files to the Bin." },
+  { name: 'File Explorer', ids: ['explorer.exe'], why: "One key moves the person's files to the Recycle Bin." },
+  { name: 'Files', ids: ['org.gnome.nautilus', 'nautilus'], why: "One key moves the person's files to the trash." },
+  { name: 'Dolphin', ids: ['org.kde.dolphin', 'dolphin'], why: "One key moves the person's files to the trash." },
 ];
 
 /** Where privacy and security switches live; those are the person's to flip. */
 export const SETTINGS_APPS: AppEntry[] = [
-  { name: 'System Settings', ids: ['com.apple.systempreferences', 'com.apple.settings'] },
-  { name: 'Settings', ids: ['systemsettings.exe', 'immersivecontrolpanel', 'gnome-control-center', 'org.gnome.settings', 'systemsettings'] },
+  { name: 'System Settings', ids: ['com.apple.systempreferences', 'com.apple.settings'], why: "Holds the Mac's privacy and security switches." },
+  { name: 'Settings', ids: ['systemsettings.exe', 'immersivecontrolpanel', 'gnome-control-center', 'org.gnome.settings', 'systemsettings'], why: 'Holds the Windows, GNOME or KDE privacy and security switches.' },
 ];

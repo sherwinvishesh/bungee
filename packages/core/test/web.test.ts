@@ -102,7 +102,7 @@ describe('going to a web address', () => {
 
   it('never uses an excluded browser', async () => {
     const r = rig({ apps: [brave, chrome] });
-    const o = { ...FAST, extraExcludedApps: [{ name: 'Brave Browser', ids: ['com.brave.Browser'] }] };
+    const o = { ...FAST, extraExcludedApps: [{ name: 'Brave Browser', ids: ['com.brave.Browser'], why: 'The person asked for it.' }] };
     await r.desk.act({ kind: 'activateApp', appId: 'com.brave.Browser' }, { mode: 'drive', timeoutMs: 1000 });
     await r.engine.runInstant('go to youtube.com', [{ kind: 'openUrl', url: 'https://youtube.com/' }], o as never);
     expect(went(r.desk, 'com.brave.Browser')).toEqual([]);
