@@ -87,6 +87,18 @@ function describeEvent(e: Record<string, unknown>): string | null {
   return null;
 }
 
+interface SelftestEvent {
+  n: number;
+  of: number;
+  asked: string;
+  done?: { ok: boolean; why: string; ms: number };
+}
+
+function selftestLine(e: SelftestEvent): string {
+  if (!e.done) return `${e.n} of ${e.of}  ${e.asked}`;
+  return `   ${e.done.ok ? '✓' : '✗'} ${e.done.ok ? 'Done' : e.done.why} (${Math.max(1, Math.round(e.done.ms / 1000))} s)`;
+}
+
 /** One line per step, newest first: ✓ put back, – could not be undone or may not have been, ✗ failed or left. */
 function printSnapBack(p: Parsed, io: Io, r: SnapBackAnswer, raw: unknown): number {
   const lines = r.steps.map((s) => `${BACK_OK.has(s.result) ? '✓' : s.result === 'cannot' || s.result === 'may-not' ? '–' : '✗'} ${s.described}: ${s.reason}`);
@@ -171,6 +183,18 @@ async function runCommand(c: Command, p: Parsed, io: Io, client: ControlClient):
       const s = await client.call<{ text: string }>('look', { ...(c.app ? { app: c.app } : {}), elements: c.elements }, p.timeoutMs ?? 15_000);
       print(p, io, s, s.text);
       return EXIT.ok;
+    }
+    case 'selftest': {
+      if (!p.json && !p.quiet) {
+        io.err('Bungee will do ten practice tasks in its own practice window, with your model.\nPlease leave the mouse and keyboard alone. bungee stop, or Escape, ends it.\n\n');
+        await client.call('subscribe');
+        client.onEvent((ev) => {
+          if (ev.ev === 'selftest') io.err(`${selftestLine(ev as unknown as SelftestEvent)}\n`);
+        });
+      }
+      const r = await client.call<{ text: string; stopped: string | null }>('selftest', {}, p.timeoutMs ?? 45 * 60_000);
+      print(p, io, r, `${p.quiet ? '' : '\n'}${r.text}`);
+      return r.stopped ? EXIT.stopped : EXIT.ok;
     }
     case 'playground': {
       const s = await client.call<{ pid: number; stateLog: string }>('playground', c.scene ? { scene: c.scene } : {});

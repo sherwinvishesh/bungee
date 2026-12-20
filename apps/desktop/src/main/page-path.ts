@@ -10,6 +10,15 @@ export const ORIGIN = `${SCHEME}://app`;
 export const CSP =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
 
+/** What a practice page of `bungee selftest` may do: run its own script and report back to the address it came from. */
+export const PRACTICE_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+
+/** The address of a practice page, or null for anything that is not one page served by this computer to itself. */
+export function practicePage(raw: string | null): string | null {
+  return raw !== null && /^http:\/\/127\.0\.0\.1:\d{2,5}\/p\d{1,4}\/$/.test(raw) ? raw : null;
+}
+
 export const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',

@@ -163,6 +163,8 @@ export interface TaskOptions {
   source: 'person' | 'agent';
   /** The words came from speech recognition, which mishears names. */
   spoken?: boolean;
+  /** The task stands by itself: nothing is carried in from the tasks before it, or out to the next one. */
+  alone?: boolean;
   /**
    * Look at this app ("pid:123", a bundle id or a name) instead of the front app,
    * until the task opens or switches to another app.
@@ -670,7 +672,7 @@ export class Engine {
     if (this.snapping) throw new Error('Bungee is snapping back. Wait for it, or stop it first.');
     const o: TaskOptions = { ...DEFAULT_TASK, ...options };
     const task = this.newId();
-    const before = this.recent(o);
+    const before = o.alone ? null : this.recent(o);
     const r: Running = {
       task,
       request,
@@ -696,7 +698,7 @@ export class Engine {
       steering: [],
       hears: false,
       before,
-      past: this.past.filter((b) => b !== before && b.source === o.source && this.now() - b.at < BEFORE_MS),
+      past: o.alone ? [] : this.past.filter((b) => b !== before && b.source === o.source && this.now() - b.at < BEFORE_MS),
       // An answer to Bungee's question carries on from the words the question was about.
       personWords: o.source === 'person' ? [...(before?.answers ? before.words : []), request] : [],
       appPin: o.appId ?? null,
@@ -749,7 +751,7 @@ export class Engine {
     this.setState(task, 'idle');
     this.emit({ type: 'task-end', task, result });
     // One step for a connected agent is not something the person would refer back to.
-    if (provider !== 'connected agent') {
+    if (provider !== 'connected agent' && !o.alone) {
       this.before = { asked: r.asked, status: result.status, summary: result.question ?? result.summary, answers: result.status === 'needs-person', source: o.source, words: r.personWords, did: r.did, at: this.now() };
       this.past = [...this.past, this.before].slice(-PAST_TASKS);
     }

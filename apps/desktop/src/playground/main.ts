@@ -5,7 +5,7 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { app, BrowserWindow, ipcMain, Menu, type MenuItemConstructorOptions } from 'electron';
-import { pageUrl } from '../main/page-path';
+import { pageUrl, practicePage } from '../main/page-path';
 import { registerScheme } from '../main/pages';
 import { playgroundDataDir } from '../main/paths';
 import { hardenSessions, lockDown, secure } from '../main/windows';
@@ -20,6 +20,8 @@ export function startPlayground(): void {
   const stateLog = arg('state-log') ?? join(playgroundDataDir(), 'state.jsonl');
   const sceneArg = arg('scene');
   const scene = sceneArg && (SCENES as readonly string[]).includes(sceneArg) ? sceneArg : 'grid';
+  /** For `bungee selftest`: one practice page that the app itself serves, instead of a scene. */
+  const practice = practicePage(arg('page'));
 
   app.setName('Bungee Playground');
   app.setPath('userData', playgroundDataDir());
@@ -54,7 +56,7 @@ export function startPlayground(): void {
     app.setAccessibilitySupportEnabled(true);
     // Bungee itself has no Dock icon; the Playground is an ordinary app and has one.
     if (process.platform === 'darwin') void app.dock?.show();
-    hardenSessions();
+    hardenSessions(undefined, practice);
     ipcMain.on(PLAYGROUND_LOG, (e, raw: unknown) => {
       if (!win || e.sender !== win.webContents || e.senderFrame !== win.webContents.mainFrame) return;
       const m = checkLog(raw);
@@ -82,7 +84,7 @@ export function startPlayground(): void {
     win.on('blur', () => write('window', { change: 'blurred' }));
     Menu.setApplicationMenu(Menu.buildFromTemplate(menu(() => win, write)));
     write('start', { pid: process.pid, scene });
-    void win.loadURL(pageUrl('playground', scene));
+    void win.loadURL(practice ?? pageUrl('playground', scene));
   });
 }
 

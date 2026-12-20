@@ -886,6 +886,17 @@ describe('engine: stopping, steering and pausing', () => {
     expect(told(r.model.requests[2])).not.toContain('Just before this');
   });
 
+  it('a task that stands alone hears nothing of the one before, and leaves nothing for the next', async () => {
+    const r = await rig([scenes.signUpApp()], Array.from({ length: 3 }, () => ({ actions: [{ do: 'fail' as const, reason: 'x' }] })));
+    await r.engine.run('make the mug cheaper', FAST);
+    await r.engine.run('close the harbour page', { ...FAST, alone: true });
+    expect(told(r.model.requests[1])).not.toContain('mug');
+    await r.engine.run('do that again', FAST);
+    const third = told(r.model.requests[2]);
+    expect(third).toContain('make the mug cheaper');
+    expect(third).not.toContain('harbour');
+  });
+
   it('a short command cannot take new words, and says when it has finished', async () => {
     const r = await rig([scenes.signUpApp()], []);
     const p = r.engine.runInstant('scroll down', [{ kind: 'scroll', direction: 'down', amount: 5 }], FAST);

@@ -202,6 +202,15 @@ describe('what a single request becomes', () => {
     engine.end();
   });
 
+  it('a practice task never becomes a change of course for the task that is running', async () => {
+    const { engine, requests } = setup();
+    void requests.submit('fill in the sign-up form', bar);
+    await tick();
+    expect(await requests.submit('close the harbour page', { source: 'agent', alone: true })).toEqual({ kind: 'refused', message: 'Bungee is working on a task. Wait for it to finish, or stop it.' });
+    expect(engine.calls.some((c) => c.startsWith('steer'))).toBe(false);
+    engine.end();
+  });
+
   it('"snap back to step 3" and "undo that" ask the engine for exactly that much', async () => {
     const { engine, requests } = setup();
     const to = requests.submit('snap back to step 3', bar);

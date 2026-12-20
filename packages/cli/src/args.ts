@@ -2,7 +2,7 @@
 
 export type Command =
   | { cmd: 'run'; task: string; preview: boolean; app: string | null }
-  | { cmd: 'stop' | 'status' | 'permissions' | 'show' | 'hide' | 'quit' | 'help' | 'version' | 'playground-close' | 'doctor' | 'mcp' }
+  | { cmd: 'stop' | 'status' | 'permissions' | 'show' | 'hide' | 'quit' | 'help' | 'version' | 'playground-close' | 'doctor' | 'mcp' | 'selftest' }
   | { cmd: 'permissions-open'; pane: 'accessibility' | 'screenRecording' }
   | { cmd: 'look'; app: string | null; elements: boolean }
   | { cmd: 'playground'; scene: string | null }
@@ -65,6 +65,8 @@ Usage:
   bungee status                Show what Bungee is doing
   bungee doctor                Check this computer, permissions and models, and say how
                                to fix what is missing. Works when Bungee is not running
+  bungee selftest              Let Bungee do ten practice tasks with your model, and see how
+                               many it finishes. It uses its own practice window only
   bungee bench [options]       Run the benchmark on practice scenes. Needs a copy of the
                                source; bungee bench --help lists the options
   bungee trace show|diff|why   Look at recorded benchmark runs. Needs a copy of the source;
@@ -166,7 +168,7 @@ export function parseArgs(argv: string[]): Parsed {
   }
 
   const PANES: Record<string, 'accessibility' | 'screenRecording'> = { accessibility: 'accessibility', 'screen-recording': 'screenRecording' };
-  const noArgs = (cmd: 'stop' | 'status' | 'permissions' | 'show' | 'hide' | 'quit' | 'doctor' | 'mcp'): Parsed => {
+  const noArgs = (cmd: 'stop' | 'status' | 'permissions' | 'show' | 'hide' | 'quit' | 'doctor' | 'mcp' | 'selftest'): Parsed => {
     if (rest.length) throw new UsageError(`bungee ${verb} takes no words after it.`);
     return { ...base, command: { cmd } };
   };
@@ -192,6 +194,7 @@ export function parseArgs(argv: string[]): Parsed {
     case 'hide':
     case 'quit':
     case 'mcp':
+    case 'selftest':
       return noArgs(verb);
     case 'steps':
       if (rest.length) throw new UsageError('bungee steps takes no words after it.');

@@ -57,6 +57,7 @@ export class Requests {
       if (!m || c || m.steps.some((s) => s.kind === 'control')) return { now: { kind: 'refused', message: 'That is not one of Bungee’s short commands.' } };
       if (e.busy) return { now: { kind: 'refused', message: 'Bungee is working on a task. Wait for it to finish, or stop it.' } };
     }
+    if (o.alone && e.busy) return { now: { kind: 'refused', message: 'Bungee is working on a task. Wait for it to finish, or stop it.' } };
     if (c?.what === 'continue') {
       if (e.busy) {
         e.resume();

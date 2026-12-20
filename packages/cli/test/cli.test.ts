@@ -148,6 +148,32 @@ describe('main, against a real control channel', () => {
     expect(seen).toEqual([{ text: 'open Calculator', preview: false }]);
   });
 
+  it('runs the selftest, telling how each practice task went, and repeats the app’s own words at the end', async () => {
+    const { out, err, run } = await start({
+      subscribe: (_p, ctx) => {
+        ctx.subscribe();
+        return true;
+      },
+      selftest: async () => {
+        server?.broadcast({ ev: 'selftest', n: 1, of: 2, asked: 'Archive the order for the blue mug.' });
+        server?.broadcast({ ev: 'selftest', n: 1, of: 2, asked: 'Archive the order for the blue mug.', done: { ok: true, why: 'x', ms: 3200 } });
+        server?.broadcast({ ev: 'selftest', n: 2, of: 2, asked: 'Count the late ones.', done: { ok: false, why: 'It said 4, not 6.', ms: 9000 } });
+        await new Promise((r) => setTimeout(r, 30));
+        return { text: 'With a model, Bungee finished 1 of 2.', stopped: null };
+      },
+    });
+    expect(await run(['selftest'])).toBe(EXIT.ok);
+    expect(out.join('')).toBe('\nWith a model, Bungee finished 1 of 2.\n');
+    expect(err.join('')).toContain('leave the mouse and keyboard alone');
+    expect(err.slice(1).join('')).toBe('1 of 2  Archive the order for the blue mug.\n   ✓ Done (3 s)\n   ✗ It said 4, not 6. (9 s)\n');
+  });
+
+  it('says a selftest that was stopped did not finish', async () => {
+    const { run } = await start({ selftest: () => ({ text: 'The selftest ended after 1 of 10 tasks: you stopped it.', stopped: 'you stopped it.' }) });
+    expect(await run(['selftest', '--quiet'])).toBe(EXIT.stopped);
+    expect(() => parseArgs(['selftest', 'please'])).toThrow(UsageError);
+  });
+
   it('prints JSON and a refusal exit code', async () => {
     const { out, run } = await start({ run: () => ({ kind: 'refused', message: 'No model is set up yet.' }) });
     expect(await run(['run', 'write a poem', '--json'])).toBe(EXIT.stopped);

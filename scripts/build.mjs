@@ -58,8 +58,10 @@ const cli = await build({
 chmodSync(join(root, 'packages', 'cli', 'dist', 'bungee.cjs'), 0o755);
 
 // Test code can drive this app and answer its approval prompts, so none of it may ship.
+// The practice pages of `bungee selftest` may: they are pages, their own checks and a small server.
+const PRACTICE = /packages\/bench\/gauntlet\/zoo\/(kit|server|web-\d+)\.ts$/;
 if (release) {
-  const forTests = [...built, cli].flatMap((b) => Object.values(b.metafile.outputs)).flatMap((o) => Object.entries(o.inputs)).filter(([path, i]) => i.bytesInOutput > 0 && /packages\/bench\/|bench-door/.test(path));
+  const forTests = [...built, cli].flatMap((b) => Object.values(b.metafile.outputs)).flatMap((o) => Object.entries(o.inputs)).filter(([path, i]) => i.bytesInOutput > 0 && /packages\/bench\/|bench-door/.test(path) && !PRACTICE.test(path));
   if (forTests.length > 0) {
     rmSync(dist, { recursive: true, force: true });
     console.error(`Test code would ship in this build: ${[...new Set(forTests.map(([p]) => p))].join(', ')}`);

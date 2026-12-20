@@ -39,6 +39,7 @@ import { KeyStore, NoSecretStore } from './keys';
 import { EngineHost } from './engine-host';
 import { appName, asset, dataDir, helperPath, isRelease, playgroundDataDir, speechModuleDir } from './paths';
 import { cleanAppName, COST_CAP_RANGE, dataFolderProblem, DEFAULT_SHORTCUT, folderProblem, MAX_EXCLUDED_APPS, MAX_FILE_FOLDERS, prettyShortcut, SettingsStore, type Settings } from './settings';
+import { selftestWords, type SelftestReport } from '../shared/selftest';
 import { canonicalShortcut, shortcutProblem } from '../shared/shortcut';
 import * as check from './validate';
 import { pictureView } from './picture';
@@ -46,6 +47,7 @@ import { AskLog, buildId, ownBundleId, TCC_SERVICE, type Pane } from './permissi
 import { registerScheme } from './pages';
 import { ORIGIN } from './page-path';
 import { ApprovalWindow, Bar, hardenSessions, OnboardingWindow, Overlays, SettingsWindow } from './windows';
+import { runSelftest } from './selftest';
 import { SentRequests } from './sent-requests';
 import { TalkKeyHold, type TalkKeyState } from './talk-key';
 
@@ -755,7 +757,7 @@ function onProblem(text: string): void {
   void bar.show(false);
 }
 
-async function submit(text: string, from: From, o: { preview?: boolean; app?: string; instantOnly?: boolean; spoken?: boolean } = {}): Promise<SubmitOutcome> {
+async function submit(text: string, from: From, o: { preview?: boolean; app?: string; instantOnly?: boolean; spoken?: boolean; alone?: boolean; maxMs?: number } = {}): Promise<SubmitOutcome> {
   const s = settings.get();
   if (!view.busy) {
     offered = null;
@@ -774,6 +776,8 @@ async function submit(text: string, from: From, o: { preview?: boolean; app?: st
     ...(o.app ? { app: o.app } : {}),
     ...(o.instantOnly ? { instantOnly: true } : {}),
     ...(o.spoken ? { spoken: true } : {}),
+    ...(o.alone ? { alone: true } : {}),
+    ...(o.maxMs ? { maxMs: o.maxMs } : {}),
   };
   try {
     const out = await engine.call<SubmitOutcome>('submit', { text, options }, TASK_CALL_MS);
@@ -828,6 +832,7 @@ async function snapBackNow(how: SnapBackHow, from: From): Promise<SubmitOutcome>
 }
 
 async function stopAll(): Promise<void> {
+  if (selftest) selftest.stopped = true;
   await engine.stopTask('person');
   overlays.clear();
 }
@@ -1434,10 +1439,10 @@ function updateTray(): void {
 // ---------------------------------------------------------------------------
 // The Playground: Bungee's own binary with a flag, as a separate process.
 
-function launchPlayground(scene?: string): { pid: number; stateLog: string } {
+function launchPlayground(scene?: string, page?: string): { pid: number; stateLog: string } {
   const stateLog = join(playgroundDataDir(), 'state.jsonl');
   if (playground?.pid && playground.exitCode === null && playground.signalCode === null) return { pid: playground.pid, stateLog };
-  const args = [...(process.defaultApp && process.argv[1] ? [process.argv[1]] : []), '--playground', `--state-log=${stateLog}`, ...(scene ? [`--scene=${scene}`] : [])];
+  const args = [...(process.defaultApp && process.argv[1] ? [process.argv[1]] : []), '--playground', `--state-log=${stateLog}`, ...(scene ? [`--scene=${scene}`] : []), ...(page ? [`--page=${page}`] : [])];
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
   const child = spawn(process.execPath, args, { stdio: 'ignore', env });
@@ -1453,6 +1458,50 @@ function launchPlayground(scene?: string): { pid: number; stateLog: string } {
 function closePlayground(): void {
   if (playground && playground.exitCode === null) playground.kill();
   playground = null;
+}
+
+/** Closes the Playground and waits for its process to end, so the next one can start. */
+async function playgroundGone(): Promise<void> {
+  const child = playground;
+  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
+  const gone = new Promise<void>((r) => child.once('exit', () => r()));
+  child.kill();
+  const force = setTimeout(() => child.kill('SIGKILL'), 5000);
+  await gone;
+  clearTimeout(force);
+}
+
+/** The selftest now running, and whether the person has stopped it. */
+let selftest: { stopped: boolean } | null = null;
+
+/** Ten practice tasks with the person's own model and settings, judged by code. */
+async function selftestNow(): Promise<SelftestReport & { text: string }> {
+  if (selftest) throw new Error('A selftest is already running.');
+  if (view.busy) throw new Error('Bungee is working on a task. Wait for it to finish, or stop it.');
+  if (!modelStatus || modelStatus.problem) throw new Error(modelStatus?.problem ?? 'No model is set up yet.');
+  if (settings.get().mode === 'preview') throw new Error('Bungee is set to preview, so it would only describe the practice tasks. Switch first: bungee mode background');
+  const allowed = await engine.call<PermissionStatus>('permissions', {}, 5000).catch(() => null);
+  if (allowed?.accessibility === 'denied') throw new Error('Bungee needs Accessibility before it can do anything. Turn it on with: bungee permissions open accessibility');
+  const mine = { stopped: false };
+  selftest = mine;
+  try {
+    const report = await runSelftest({
+      model: modelStatus.label,
+      open: async (url) => {
+        await playgroundGone();
+        const { pid } = launchPlayground(undefined, url);
+        await tellOwnPids();
+        return { pid };
+      },
+      close: playgroundGone,
+      submit: (words, o) => submit(words, 'command line', { ...o, alone: true }),
+      stopped: () => mine.stopped,
+      tell: (e) => control?.broadcast({ ev: 'selftest', ...e }),
+    });
+    return { ...report, text: selftestWords(report) };
+  } finally {
+    selftest = null;
+  }
 }
 
 async function tellOwnPids(): Promise<void> {
@@ -1611,6 +1660,10 @@ const handlers: Record<string, ControlHandler> = {
   'playground-close': () => {
     closePlayground();
     return true;
+  },
+  selftest: (_p, ctx) => {
+    if (ctx.client === 'mcp') throw new Error('Only the person can start the selftest, with: bungee selftest');
+    return selftestNow();
   },
   'show-bar': async () => {
     shortcutAt = Date.now();

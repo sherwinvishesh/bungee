@@ -76,6 +76,10 @@ export interface SubmitOptions {
   maxCostUsd?: number;
   /** Run it only if it is a short command (no model), and never steer a running task with it. */
   instantOnly?: boolean;
+  /** A task that stands by itself: refused while another runs, and it neither sees nor leaves any memory of other tasks. */
+  alone?: boolean;
+  /** Stop the task after this long. */
+  maxMs?: number;
 }
 
 export type SubmitOutcome =

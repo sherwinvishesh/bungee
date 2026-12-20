@@ -295,6 +295,8 @@ function taskOptions(o: SubmitOptions): Partial<TaskOptions> & { homeDir: string
     ...(o.app ? { appId: o.app } : {}),
     ...(o.excludedApps ? { extraExcludedApps: userExclusions(o.excludedApps.slice(0, 30)) } : {}),
     ...(typeof o.maxCostUsd === 'number' && o.maxCostUsd > 0 ? { maxCostUsd: o.maxCostUsd } : {}),
+    ...(typeof o.maxMs === 'number' && o.maxMs > 0 ? { maxMs: o.maxMs } : {}),
+    ...(o.alone ? { alone: true } : {}),
     fileFolders,
   };
 }

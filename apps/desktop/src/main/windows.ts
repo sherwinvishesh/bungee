@@ -6,7 +6,7 @@ import { BrowserWindow, screen, session, type Display, type WebContents } from '
 import { APPROVE, BAR, LIMITS, OVERLAY, SETTINGS, type ApprovalPicture, type ApprovalView, type BarLayout, type BarView, type OverlayMark, type TalkAction } from '../shared/ipc';
 import { anchorIn, barBounds, type Anchor } from './bar-place';
 import type { SettingsView } from '../shared/models';
-import { CSP, ORIGIN, pageUrl } from './page-path';
+import { CSP, ORIGIN, pageUrl, PRACTICE_CSP } from './page-path';
 import { servePages } from './pages';
 import { preload } from './paths';
 
@@ -19,8 +19,11 @@ let hardened = false;
  */
 export type MicrophoneGate = (wc: WebContents | null, url: string) => boolean;
 
-/** Applies to every window and to the default session, once. Call registerScheme() before the app is ready. */
-export function hardenSessions(mayListen: MicrophoneGate = () => false): void {
+/**
+ * Applies to every window and to the default session, once. Call registerScheme() before the app is ready.
+ * `practice` is the one page outside Bungee's own that may load, and only the Playground's process passes it.
+ */
+export function hardenSessions(mayListen: MicrophoneGate = () => false, practice: string | null = null): void {
   if (hardened) return;
   hardened = true;
   const s = session.defaultSession;
@@ -32,9 +35,9 @@ export function hardenSessions(mayListen: MicrophoneGate = () => false): void {
     cb(audioOnly && mayListen(wc, details.requestingUrl ?? ''));
   });
   s.setPermissionCheckHandler((wc, perm, origin, details) => perm === 'media' && details.mediaType === 'audio' && mayListen(wc, details.requestingUrl ?? origin));
-  s.webRequest.onHeadersReceived((d, cb) => cb({ responseHeaders: { ...d.responseHeaders, 'Content-Security-Policy': [CSP] } }));
+  s.webRequest.onHeadersReceived((d, cb) => cb({ responseHeaders: { ...d.responseHeaders, 'Content-Security-Policy': [practice && d.url.startsWith(practice) ? PRACTICE_CSP : CSP] } }));
   // Only Bungee's own pages may load: no file://, no network.
-  s.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !(d.url.startsWith(`${ORIGIN}/`) || d.url.startsWith('devtools://')) }));
+  s.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !(d.url.startsWith(`${ORIGIN}/`) || d.url.startsWith('devtools://') || (practice !== null && d.url.startsWith(practice))) }));
 }
 
 export function lockDown(wc: WebContents): void {
