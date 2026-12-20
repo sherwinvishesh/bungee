@@ -35,6 +35,20 @@ describe('the Zoo', () => {
     }
   });
 
+  it('accepts either way to a moment in a film: moving to it, or opening the film there', () => {
+    const t = ZOO.find((x) => x.id === 'live-video-seek')!;
+    const i = t.make(1);
+    const at = Number(i.solve![0]!.text);
+    const film = new URL(i.live!.url).searchParams.get('v');
+    const ending = { status: 'done', said: '', question: null } as unknown as Parameters<typeof i.judge>[0]['ending'];
+    const ok = (state: object): boolean => i.judge({ state: { ...(i.initial as object), id: film, ...state }, events: [], ending } as Parameters<typeof i.judge>[0]).ok;
+    expect(ok({ seeks: [at], now: at + 12 })).toBe(true);
+    expect(ok({ seeks: [], now: at + 3 })).toBe(true);
+    expect(ok({ seeks: [], now: 60 })).toBe(false);
+    expect(ok({ seeks: [at, 20], now: 25 })).toBe(false);
+    expect(ok({ seeks: [], now: at + 3, id: 'another' })).toBe(false);
+  });
+
   // Bungee's driver can't play these solutions yet (docs/v2/DRIVER_FINDINGS.md), so their judges
   // are proved here on states made by hand.
   it('judges the native scenes that no script can play yet', () => {

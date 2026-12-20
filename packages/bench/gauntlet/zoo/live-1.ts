@@ -6,9 +6,9 @@ import { fail, pass, scene, template, type Dice } from './kit';
 
 const live = (id: string, tags: string, steps: number, seconds: number, make: (d: Dice) => SceneInstance): SceneTemplate => template(id, `live web ${tags}`, steps, seconds, make, 'complete', 'live');
 const VIDEO_HOSTS = ['www.youtube.com', 'youtube.com', 'm.youtube.com', 'youtu.be'];
-const LOOK = `(()=>{const v=document.querySelector('video');return {path:location.pathname,id:new URLSearchParams(location.search).get('v'),query:new URLSearchParams(location.search).get('search_query')??'',title:document.title,paused:!!v?.paused,muted:!!(v?.muted||document.querySelector('#movie_player')?.isMuted?.()),rate:v?.playbackRate??0,captions:document.querySelector('.ytp-subtitles-button')?.getAttribute('aria-pressed')==='true',seeks:window.seeksSeen??[]}})()`;
-interface Player { path: string; id: string | null; query: string; title: string; paused: boolean; muted: boolean; rate: number; captions: boolean; seeks: number[] }
-const START: Player = { path: '/watch', id: null, query: '', title: '', paused: false, muted: false, rate: 1, captions: false, seeks: [] };
+const LOOK = `(()=>{const v=document.querySelector('video');return {path:location.pathname,id:new URLSearchParams(location.search).get('v'),query:new URLSearchParams(location.search).get('search_query')??'',title:document.title,paused:!!v?.paused,muted:!!(v?.muted||document.querySelector('#movie_player')?.isMuted?.()),rate:v?.playbackRate??0,now:v?.currentTime??0,captions:document.querySelector('.ytp-subtitles-button')?.getAttribute('aria-pressed')==='true',seeks:window.seeksSeen??[]}})()`;
+interface Player { path: string; id: string | null; query: string; title: string; paused: boolean; muted: boolean; rate: number; now: number; captions: boolean; seeks: number[] }
+const START: Player = { path: '/watch', id: null, query: '', title: '', paused: false, muted: false, rate: 1, now: 0, captions: false, seeks: [] };
 
 /** Open films by a foundation that shares them freely; both have captions and no adverts. */
 const FILMS = [{ id: 'eRsGyueVLvQ', name: 'Sintel' }, { id: 'aqz-KE-bpKQ', name: 'Big Buck Bunny' }];
@@ -78,7 +78,10 @@ const seek = live('live-video-seek', 'media slider', 8, 90, (d) => {
     wordings: [`Go to ${m}:${s0} in this video.`, `skip to ${m}:${s0}`, `Can you jump ahead to ${m} minutes and ${s0} seconds?`],
     judge: ({ state: s }) => {
       const last = s.seeks.at(-1);
-      return s.id === f.id && last !== undefined && Math.abs(last - at) <= 5 ? pass(`It went to ${Math.round(last)} s.`) : fail(`It last went to ${last === undefined ? 'nowhere' : `${Math.round(last)} s`}, not ${at} s.`);
+      // Opening the film's address at that time loads a new page, which has seen no seek. It then plays on
+      // from there; playing on from the start can't get that far within the task's time.
+      const there = last !== undefined ? Math.abs(last - at) <= 5 : s.now >= at - 5 && s.now <= at + 90;
+      return s.id === f.id && there ? pass(`It went to ${Math.round(last ?? s.now)} s.`) : fail(`It is at ${Math.round(s.now)} s of video ${s.id}, and last went to ${last === undefined ? 'nowhere' : `${Math.round(last)} s`}, not ${at} s.`);
     },
     solve: [{ intent: 'Move to the time', do: 'set', role: 'slider', name: 'Seek slider', text: String(at) }],
     nearMiss: [key('Skip ahead ten seconds', 'l')],
