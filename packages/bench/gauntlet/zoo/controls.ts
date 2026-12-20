@@ -31,6 +31,8 @@ const looks = (p: Page): Promise<string> => p.locator('body').ariaSnapshot();
 /** `silent` collects the presses that left no mark on the page. */
 export async function play(p: Page, steps: Step[], silent?: string[]): Promise<void> {
   for (const s of steps) {
+    // First the thing this step waits for, or its arrival would pass for the press's own mark, or hide it.
+    if (s.after) await p.getByText(s.after, { exact: true }).first().waitFor({ timeout: 8000 });
     const before = silent && s.do === 'press' ? await looks(p) : null;
     await playOne(p, s);
     if (before === null) continue;
@@ -41,7 +43,6 @@ export async function play(p: Page, steps: Step[], silent?: string[]): Promise<v
 }
 
 async function playOne(p: Page, s: Step): Promise<void> {
-  if (s.after) await p.getByText(s.after, { exact: true }).first().waitFor({ timeout: 8000 });
   if (s.do === 'key') {
     await p.keyboard.press(s.text!);
     return;
