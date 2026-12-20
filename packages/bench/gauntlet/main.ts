@@ -11,6 +11,7 @@ import { chosen, proveAll } from './prove';
 import { ZOO } from './zoo';
 import type { RealAppName } from './realapps';
 import { SAMPLES } from './samples';
+import { setOf } from './sets';
 import { sight } from './sight';
 import { nameOf, PLAIN, VARIATIONS, type Variation } from './run';
 import { readSweep, sweep } from './sweep';
@@ -21,7 +22,8 @@ const HELP = `Usage: node scripts/gauntlet.mjs <command>
   controls [scene ids] [--seeds 3]      prove every judge, in a hidden browser
   prove [scene ids | mac | electron | web | real | live] [--seed 1,2]
                                         play every scripted solution through Bungee's driver on the real screen, with no model
-  run <name> --model <spec> [--tasks a,b] [--runs 3] [--seed 1] [--vary all | plain-small-front,…]
+  run <name> --model <spec> [--tasks a,b | --set smoke|table|pilot|look|varied] [--runs 3] [--seed 1]
+      [--vary all | others | plain-small-front,…]
       [--flag a,no-b] [--best] [--budget 5]
                                         run tasks on the real screen; the same name picks up where it stopped
   controls --exam <1|2|3|final>          the same for an exam's pages, saying only pass or fail
@@ -48,14 +50,15 @@ const list = (k: string): string[] => (opt[k] ?? []).flatMap((x) => x.split(',')
 const num = (k: string, d: number): number => (opt[k] ? Number(opt[k][0]) : d);
 const say = (s: string): void => console.log(s);
 
-/** The ways to set a task up: plain alone, all seven, or some by name. */
+/** The ways to set a task up: plain alone, all seven, the six that are not plain, or some by name. */
 function variations(): Variation[] {
   const names = list('vary');
   if (names.length === 0) return [PLAIN];
   if (names.includes('all')) return [...VARIATIONS];
+  if (names.includes('others')) return VARIATIONS.filter((v) => v !== PLAIN);
   return names.map((n) => {
     const v = VARIATIONS.find((x) => nameOf(x) === n);
-    if (!v) throw new Error(`There is no variation called ${n}. Use all, or: ${VARIATIONS.map(nameOf).join(', ')}.`);
+    if (!v) throw new Error(`There is no variation called ${n}. Use all, others, or: ${VARIATIONS.map(nameOf).join(', ')}.`);
     return v;
   });
 }
@@ -90,7 +93,7 @@ try {
     process.exitCode = ok ? 0 : 1;
   } else if (cmd === 'prove') process.exitCode = (await proveAll(chosen(plain, list('seed').length ? list('seed').map(Number) : [1]), true, say)) ? 0 : 1;
   else if (cmd === 'run' && plain[0] && opt.model) {
-    const out = await sweep({ name: plain[0], models: list('model'), tasks: list('tasks'), ...(opt.exam ? { exam: opt.exam[0]! } : {}), runs: num('runs', 3), seeds: list('seed').length ? list('seed').map(Number) : [1], variations: variations(), flags: resolveFlags(list('flag')), budget: num('budget', 5), best: opt.best !== undefined }, say);
+    const out = await sweep({ name: plain[0], models: list('model'), tasks: opt.set ? setOf(opt.set[0]!) : list('tasks'), ...(opt.exam ? { exam: opt.exam[0]! } : {}), runs: num('runs', 3), seeds: list('seed').length ? list('seed').map(Number) : [1], variations: variations(), flags: resolveFlags(list('flag')), budget: num('budget', 5), best: opt.best !== undefined }, say);
     say(`${out.filter((x) => x.ok).length} of ${out.length} runs passed.`);
   } else if (cmd === 'explore' && plain[0]) await explore(plain[0] as RealAppName, SAMPLES[plain[0]] ?? null, plain.slice(1), say);
   else if (cmd === 'bank') await bankReport(list('model'), { budget: num('budget', 1), only: plain }, say);
