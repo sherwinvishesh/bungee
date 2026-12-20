@@ -34,6 +34,15 @@ export function readBank(dir = resolve('sandbox', 'steps')): BankEntry[] {
   return files.map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as BankEntry);
 }
 
+/** What the scripted solution showed about a task: whether the driver can do it, and the named controls it takes. */
+export function provenFor(task: string, seed: number, dir = resolve('sandbox', 'steps')): { control: 'passed' | 'failed' | null; needs: { name: string; role: string }[] } {
+  const f = join(dir, `${task}~s${seed}.json`);
+  if (!existsSync(f)) return { control: null, needs: [] };
+  const b = JSON.parse(readFileSync(f, 'utf8')) as BankEntry;
+  const needs = b.steps.flatMap((s) => (s.target?.name ? [{ name: s.target.name, role: s.target.role }] : []));
+  return { control: b.ok ? 'passed' : 'failed', needs };
+}
+
 /** Steps with a right control to find. Keys and places on a canvas have none. */
 export function itemsOf(bank: BankEntry[]): Item[] {
   return bank.flatMap((b) => b.steps.map((s, i) => ({ ...s, id: `${b.task}~s${b.seed}#${i + 1}`, world: b.world }))).filter((s) => s.target !== null);

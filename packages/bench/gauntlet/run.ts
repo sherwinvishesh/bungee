@@ -8,6 +8,7 @@ import type { DesktopDriver, WindowInfo } from '@bungee/driver';
 import { costFor } from '../src/prices';
 import { Recorder } from '../src/trace/record';
 import { bungee, type AgentModel } from './agent';
+import { provenFor } from './bank';
 import { FIELDWORK_ID } from './fieldwork';
 import { sleep, until } from './mac';
 import { ownersNames, Skipped } from './realapps';
@@ -136,7 +137,7 @@ export async function runScene(desk: DesktopDriver, server: ZooServer, m: AgentM
           model: { spec: m.spec, endpoint: model.describe().endpoint }, flags: o.flags,
           settings: { mode: 'drive', level: o.task?.level ?? DEFAULT_TASK.level, timeLimitMs: t.limits.seconds * 1000 },
           seed, world: { os: `darwin ${release()}`, display: caps.displays[0] ? { bounds: caps.displays[0].bounds, scale: caps.displays[0].scale } : null, window: front ? { title: front.title, bounds: front.bounds } : null, apps: {} },
-          needs: [], control: null,
+          ...provenFor(t.id, seed),
         },
       });
     }
