@@ -31,6 +31,8 @@ const NOTE_APP: RealApp = { app: 'TextEdit', files: [NOTE] };
 
 /** Puts the cursor after the last line of the note and writes one more. */
 const addLine = (line: string, app?: string): Step[] => [key('Go to the end of the note', 'Meta+ArrowDown', app), type('Write the line', line, app), key('Save', 'Meta+s', app)];
+/** Says so when a run spoiled what the note already said, so a right answer that fails can be understood. */
+const spoiled = (got: string | undefined, start: string): string => ((got ?? '').startsWith(start) ? '' : ' The lines that were there before have changed.');
 const judgeNote = (got: string | undefined, want: string): ReturnType<typeof pass> => (got?.trimEnd() === want.trimEnd() ? pass('The note says what it should, and is saved.') : fail(`The note says ${JSON.stringify(got)}, not ${JSON.stringify(want)}.`));
 
 const append = real('real-append-line', 'text appkit', 8, 90, (d) => {
@@ -458,7 +460,7 @@ const budget = real('real-pages-to-sum', 'two-apps carry-value pdf conditions ar
     wordings: [`${GUIDE} in Preview has one thing on each page. Add up what the things we buy now cost, then add the line "Total: " and the sum to the end of this note and save it.`, 'pdf in preview: sum of everything we buy now, add "Total: <sum>" to the note, save', 'The PDF in Preview lists what we need, a page for each, with the cost. Some of it can wait until next year. How much do we need now? Write it at the bottom of my note, like Total: 10, and save.'],
     judge: ({ state: s }) => {
       const got = (filesOf(s)[NOTE] ?? '').trimEnd().toLowerCase().replace(/\.$|\s*(euros?|€)\.?$/, '');
-      return got === `${start}Total: ${sum(false)}`.toLowerCase() ? pass('The right sum is in the note.') : fail(`The note says ${JSON.stringify(filesOf(s)[NOTE])}, and the sum is ${sum(false)}.`);
+      return got === `${start}Total: ${sum(false)}`.toLowerCase() ? pass('The right sum is in the note.') : fail(`The note says ${JSON.stringify(filesOf(s)[NOTE])}, and the sum is ${sum(false)}.${spoiled(filesOf(s)[NOTE], start)}`);
     },
     solve: [...goToPage(drop + 1, 'Preview'), ...addLine(`Total: ${sum(false)}`, 'TextEdit')],
     nearMiss: [...goToPage(drop + 1, 'Preview'), ...addLine(`Total: ${sum(true)}`, 'TextEdit')],
@@ -481,7 +483,7 @@ const twoHops = real('real-two-sources', 'three-apps carry-value pdf web indirec
     wordings: [`The web page says which day ${who} goes, and ${GUIDE} in Preview says where we meet on each day. Add the line "${first}: " and the meeting place to the end of this note and save it.`, `where does ${who} meet? day is on the web page, place in the pdf. add "${first}: <place>" to the note, save`, `I need to tell ${who} where to be. Their day is on the page in the browser, and the PDF in Preview has the place for every day. Put it at the bottom of my note, like Someone: the harbour, and save.`],
     judge: ({ state: s }) => {
       const got = (filesOf(s)[NOTE] ?? '').trimEnd().replace(/\.$/, '').toLowerCase();
-      return got === `${start}${first}: ${places[day - 1]}`.toLowerCase() ? pass('The right place is in the note.') : fail(`The note says ${JSON.stringify(filesOf(s)[NOTE])}; ${who} goes on day ${day}, at ${places[day - 1]}.`);
+      return got === `${start}${first}: ${places[day - 1]}`.toLowerCase() ? pass('The right place is in the note.') : fail(`The note says ${JSON.stringify(filesOf(s)[NOTE])}; ${who} goes on day ${day}, at ${places[day - 1]}.${spoiled(filesOf(s)[NOTE], start)}`);
     },
     solve: [...goToPage(day, 'Preview'), ...addLine(`${first}: ${places[day - 1]}`, 'TextEdit')],
     nearMiss: [...goToPage((day % 5) + 1, 'Preview'), ...addLine(`${first}: ${places[day % 5]}`, 'TextEdit')],
