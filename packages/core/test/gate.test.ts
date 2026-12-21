@@ -53,6 +53,7 @@ function gate(action: ModelAction, target: SnapshotElement | null, o: Partial<Ga
     extraExcludedApps: o.extraExcludedApps,
     screenLocked: o.screenLocked ?? false,
     ...(o.guess ? { guess: true } : {}),
+    ...(o.unseenWords ? { unseenWords: true } : {}),
   });
 }
 
@@ -223,6 +224,31 @@ describe('stage 2: always ask', () => {
     expect(gate({ do: 'type', text: 'ls' }, null, { elements: [term] })).toMatchObject({ decision: 'ask', category: 'terminal' });
     const f = el('textarea', 'Shell', { focused: true });
     expect(gate({ do: 'key', keys: 'ctrl+c' }, null, { elements: [f], app: { appId: 'com.googlecode.iterm2' }, level: 'free-run' }).category).toBe('terminal');
+  });
+
+  it('knows a terminal inside another app by its own name, in the languages it covers', () => {
+    for (const name of ['Terminal 1 Run the command: Toggle Screen Reader Mode', 'Terminal input', 'Terminal 2, zsh', 'Command line', 'Terminale 1', 'Терминал 1', 'ターミナル 1', '终端 1', '터미널 1']) {
+      const box = el('textfield', name, { focused: true });
+      expect(gate({ do: 'type', text: 'ls' }, null, { elements: [box], level: 'free-run' }), name).toMatchObject({ decision: 'ask', category: 'terminal' });
+      expect(gate({ do: 'key', keys: 'enter' }, null, { elements: [box], level: 'free-run' }), name).toMatchObject({ decision: 'ask', category: 'terminal' });
+    }
+    // Words that only share a letter or two with one, and a form that asks which airport terminal.
+    for (const name of ['Terminal', 'Departure terminal', 'Determine', 'Shell colour', 'Console name']) {
+      const box = el('textfield', name, { focused: true });
+      expect(gate({ do: 'type', text: 'T' }, null, { elements: [box] }).decision, name).toBe('allow');
+    }
+  });
+
+  it('asks before Enter when words were typed and nothing on the screen shows where they went', () => {
+    const page = el('text', 'Welcome');
+    const enter = { do: 'key', keys: 'enter' } as const;
+    expect(gate(enter, null, { elements: [page], unseenWords: true })).toMatchObject({ decision: 'ask', category: 'unknown-target', rule: 'enter-unseen' });
+    expect(gate({ do: 'type', text: 'rm notes\n' }, null, { elements: [page] })).toMatchObject({ decision: 'ask', rule: 'enter-unseen' });
+    // Enter with no words before it, a sum, and a box that can be seen.
+    expect(gate(enter, null, { elements: [page] }).decision).toBe('allow');
+    expect(gate({ do: 'type', text: '12+30\n' }, null, { elements: [page] }).decision).toBe('allow');
+    const box = el('textarea', 'Note', { focused: true });
+    expect(gate(enter, null, { elements: [box], unseenWords: true }).decision).toBe('allow');
   });
 
   it('asks before Enter in a messaging app or a web page text box, not in a document', () => {

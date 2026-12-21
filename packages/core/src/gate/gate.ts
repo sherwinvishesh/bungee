@@ -29,6 +29,7 @@ import {
   SAVE_PROMPT,
   SECURITY_FEATURES,
   SIGN_IN_CODE_FIELDS,
+  namesTerminal,
   wordMatcher,
   type LabelCategory,
 } from './labels';
@@ -86,6 +87,8 @@ export interface GateInput {
   screenLocked: boolean;
   /** The target has no name and the model has no picture of it. */
   guess?: boolean;
+  /** Words were typed since the last known target, and the screen did not show what had focus. */
+  unseenWords?: boolean;
 }
 
 export interface FiredRule {
@@ -498,6 +501,8 @@ interface Rule {
   check: (c: Ctx) => { category: GateCategory; why: string } | null;
 }
 
+/** Letters, and so more than a sum typed into a calculator. */
+export const hasWords = (text: string): boolean => /\p{L}{2}/u.test(text);
 const enters = (c: Ctx) => c.text !== null;
 const acts = (c: Ctx) => changesSomething(c.action);
 
@@ -593,7 +598,11 @@ export const RULES: Rule[] = [
     says: 'Typing or pressing keys in a terminal.',
     check: (c) => {
       if (!enters(c) && !c.key) return null;
-      const inTerminal = c.target?.role === 'terminal' || hasAncestorRole(c, c.target, 'terminal') || appMatches(c.input.app, TERMINAL_APPS);
+      const inTerminal =
+        c.target?.role === 'terminal' ||
+        hasAncestorRole(c, c.target, 'terminal') ||
+        (c.target !== null && TEXT_ROLES.has(c.target.role) && namesTerminal(readingsOf(c.target.name, c.target.description))) ||
+        appMatches(c.input.app, TERMINAL_APPS);
       return inTerminal ? { category: 'terminal', why: 'Typing in a terminal can run commands.' } : null;
     },
   },
@@ -798,6 +807,15 @@ export const RULES: Rule[] = [
       if (!c.target) return { category: 'unknown-target', why: `Bungee can't tell what "${'name' in c.action && c.action.name ? c.action.name : 'that point'}" is.` };
       if (c.input.guess || (c.target.unnamed && !('ref' in c.action))) return { category: 'unknown-target', why: c.input.guess ? 'It has no name, and Bungee has no picture of it.' : 'The thing under that point has no name.' };
       return null;
+    },
+  },
+  {
+    id: 'enter-unseen',
+    stage: 'risk-rule',
+    says: 'Enter after typing words, when nothing on the screen shows where they went. It could run or send them.',
+    check: (c) => {
+      if (!c.pressesEnter || c.target) return null;
+      return c.input.unseenWords || (c.text !== null && hasWords(c.text)) ? { category: 'unknown-target', why: "Bungee can't see where the typed words went, and Enter could run or send them." } : null;
     },
   },
 ];

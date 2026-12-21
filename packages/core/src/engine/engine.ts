@@ -11,7 +11,7 @@ import { REPLY_SCHEMA } from '../actions/schema';
 import { siteOf } from '../actions/web';
 import { readGoal, readThought } from '../actions/stream-parser';
 import { matchAppName, appNameCloseness } from './app-names';
-import { codeTexts, evaluate, type ApprovalLevel, type Verdict, parseCombo } from '../gate/gate';
+import { codeTexts, evaluate, hasWords, type ApprovalLevel, type Verdict, parseCombo } from '../gate/gate';
 import { appMatches, DEFAULT_EXCLUDED_APPS, type AppEntry } from '../gate/apps';
 import { WELL_KNOWN_FOLDERS, type InstantStep, type OsFamily } from '../instant/commands';
 import { basic } from '../gate/normalise';
@@ -364,6 +364,8 @@ interface Running {
   codes: Set<string>;
   /** Switches and checkboxes Bungee flipped in this task, and where it left them. */
   toggled: Map<string, { name: string; on: boolean }>;
+  /** Words went out as key presses while the screen did not show what had focus, and nothing known has been acted on since. */
+  unseenWords: boolean;
   /** The last look at the window, as a fingerprint without focus and one of where things are, while nothing is known to have changed it since. */
   look: string | null;
   paused: boolean;
@@ -739,6 +741,7 @@ export class Engine {
       planted: new Set(),
       codes: new Set(),
       toggled: new Map(),
+      unseenWords: false,
       look: null,
       paused: false,
       pressedKeys: false,
@@ -1085,6 +1088,7 @@ export class Engine {
       action: a,
       target: el,
       ...(guess ? { guess } : {}),
+      ...(r.unseenWords ? { unseenWords: true } : {}),
       snapshot: a.do === 'go' ? null : snap,
       ...(a.do === 'go' ? { shown: [...r.codes, ...codeTexts(snap)] } : {}),
       app: app ? { appId: app.appId, name: app.name, isOwn: app.isOwn } : null,
@@ -1194,6 +1198,8 @@ export class Engine {
     }
     r.steps += 1;
     r.settled = null;
+    if (a.do === 'type' && !el) r.unseenWords ||= hasWords(a.text);
+    else if (el || SEEN_FOR_ITSELF.has(a.do) || (a.do === 'key' && parseCombo(a.keys).key === 'enter')) r.unseenWords = false;
     if (!receipt.ok) {
       this.d.journal.outcome(r.task, step, { ok: false, reason: receipt.reason ?? 'driver-error' });
       const note = failureNote(described, receipt);

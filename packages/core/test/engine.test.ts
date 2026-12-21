@@ -355,6 +355,20 @@ describe('engine: the gate decides', () => {
     expect(await run('textarea')).toEqual(['enter-sends']);
   });
 
+  it('asks before Enter when nothing showed where the typed words went', async () => {
+    const run = async (text: string, showsFocus: boolean) => {
+      const r = await rig([scenes.notesApp()], [{ actions: [{ do: 'type', text }] }, { actions: [{ do: 'key', keys: 'enter' }] }, { actions: [{ do: 'fail', reason: 'enough' }] }]);
+      r.desk.focusNode('app.bungee.playground.notes', 'note-body');
+      const look = r.desk.snapshot.bind(r.desk);
+      if (!showsFocus) r.desk.snapshot = async (o) => { const s = await look(o); return { ...s, elements: s.elements.map((e) => ({ ...e, focused: false })) }; };
+      await r.engine.run('write it down', FAST);
+      return r.approver.asked.map((a) => a.verdict.rule);
+    };
+    expect(await run('list the files', false)).toEqual(['enter-unseen']);
+    expect(await run('12+30', false)).toEqual([]);
+    expect(await run('list the files', true)).toEqual([]);
+  });
+
   it('never uses a "yes" for one step on another', async () => {
     const r = await rig(
       [scenes.dangerApp(['en'])],

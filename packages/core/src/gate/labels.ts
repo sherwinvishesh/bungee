@@ -339,6 +339,15 @@ export const SIGN_IN_CODE_FIELDS: WordTable = {
 };
 
 /** Fields that say who something goes to. Filling one with an address the person didn't give always asks. */
+/**
+ * A text box that calls itself a terminal: "Terminal 2, zsh", "Terminal input", "Command line".
+ * Editors and web consoles draw one as an ordinary text box, so its name is the only sign.
+ * The word needs a number or "input" after it, because a travel form also has a field
+ * called "Terminal". Spanish, French, German, Portuguese and others share the first word.
+ */
+const TERMINAL_NAME = /^(?:terminale?|терминал|термінал|ターミナル|终端机?|終端機?|터미널|टर्मिनल)\s*(?:\p{N}|input\b)|^command (?:line|prompt)\b/u;
+export const namesTerminal = (readings: readonly string[]): boolean => readings.some((r) => TERMINAL_NAME.test(r));
+
 export const RECIPIENT_FIELDS: WordTable = {
   en: ['=to', 'email to', 'message to', 'mail to', 'forward to', 'transfer to', '=cc', '=bcc', 'recipient*', 'send to', 'share with', 'add people', 'invite*', 'pay to', 'payee', 'iban', 'account number', 'beneficiary'],
   es: ['=para', 'destinatario*', 'compartir con', 'beneficiario'],
