@@ -217,6 +217,8 @@ struct StoredSnapshot {
 /// Behaviours that are being measured (packages/core/src/engine/flags.ts), as named in the request
 /// being worked on. Empty is the everyday way. Used on the work queue only.
 var trying = Set<String>()
+/// How much of a name is read. A paragraph on a page is a name too.
+var nameMax: Int { trying.contains("whole-text") ? 1000 : 200 }
 func takeTrying(_ p: Params) { trying = Set((p.list("tryOut") ?? []).compactMap { $0 as? String }) }
 
 final class SnapshotStore {
@@ -350,7 +352,7 @@ final class Walker {
             if role == "form" { formHere = ref }
             var d: [String: Any] = [
                 "ref": ref, "role": role, "nativeRole": sub.map { "\(axRole)/\($0)" } ?? axRole,
-                "name": clip(name, 200), "enabled": (a["AXEnabled"] as? Bool) ?? true,
+                "name": clip(name, nameMax), "enabled": (a["AXEnabled"] as? Bool) ?? true,
                 "focused": focused.map { CFEqual($0, el) } ?? false, "secure": secure, "depth": depth,
             ]
             if name.isEmpty { d["unnamed"] = true }
@@ -392,7 +394,7 @@ final class Walker {
             out.append(d)
             els.append(el)
             roles.append(role)
-            names.append(clip(name, 200))
+            names.append(clip(name, nameMax))
         }
         if dialogHere == false && axRole == "AXSheet" { dialogHere = true }
         if LEAF_ROLES.contains(role) && !(role == "popup" && (a["AXExpanded"] as? Bool) == true) { return }
@@ -689,7 +691,7 @@ func resolve(_ t: Params?) -> Resolved {
             let value = role == "securefield" ? nil : axStr(el, "AXValue")
             var name = nameOf(a, role: role, value: value)
             if name.isEmpty { name = innerText(el) ?? "" }
-            if clip(name, 200) != wantName { return .changed("It is now called \"\(clip(name, 60))\".") }
+            if clip(name, nameMax) != wantName { return .changed("It is now called \"\(clip(name, 60))\".") }
         }
     }
     return .ok(el, pid: snap.pid, role: role)

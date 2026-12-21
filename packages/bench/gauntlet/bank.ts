@@ -31,7 +31,9 @@ export interface Item extends Taken {
 }
 
 /** Where the proven solutions are kept: one folder for everyday driving, one per set of behaviours being measured. */
-export const bankName = (tryOut?: readonly string[]): string => ['steps', ...(tryOut ?? [])].join('+');
+export const bankName = (tryOut?: readonly string[]): string => ['steps', ...(tryOut ?? []).filter((f) => !SAME_SCREENS.has(f))].join('+');
+/** Behaviours that change what is made of a screen, not what is on it: they share the everyday folder. */
+const SAME_SCREENS: ReadonlySet<string> = new Set(['whole-text', 'count-said']);
 
 export function readBank(dir = resolve('sandbox', 'steps')): BankEntry[] {
   if (!existsSync(dir)) throw new Error('The step bank is empty. Fill it first: node scripts/gauntlet.mjs prove');

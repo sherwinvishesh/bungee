@@ -35,7 +35,7 @@ function kept(e: SnapshotElement): TraceElement {
     name: e.name,
     enabled: e.enabled,
     depth: e.depth,
-    ...(e.value !== undefined && !e.secure ? { value: e.value.slice(0, 400) } : {}),
+    ...(e.value !== undefined && !e.secure ? { value: e.value.slice(0, 2000) } : {}),
     ...(e.bounds ? { bounds: e.bounds } : {}),
     ...(e.checked !== undefined ? { checked: e.checked } : {}),
     ...(e.selected ? { selected: true } : {}),
