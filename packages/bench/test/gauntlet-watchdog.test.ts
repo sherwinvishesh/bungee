@@ -53,6 +53,29 @@ describe('the watchdog', () => {
     expect((await d.apps()).map((a) => a.appId)).toEqual([NOTES]);
   });
 
+  it('sends keys to the test’s own copy when the owner has the same app open, and sends none until it is in front', async () => {
+    const { desk, d, stops } = guarded({ appIds: new Set(), pids: new Set([22]) });
+    const copy = (pid: number, frontmost: boolean) => ({ name: 'Editor', appId: 'com.example.editor', pid, frontmost, isOwn: false });
+    let front = 11;
+    let willing = true;
+    const sent: string[] = [];
+    desk.apps = async () => [copy(11, front === 11), copy(22, front === 22)];
+    desk.act = async (a) => {
+      sent.push(`${a.kind} ${'appId' in a ? a.appId : ''}`);
+      if (a.kind === 'activateApp' && willing) front = 22;
+      return { ok: true, delivered: 'system', elapsedMs: 0 };
+    };
+    const key = { kind: 'key', combo: 'cmd+n', appId: 'com.example.editor' } as const;
+    expect((await d.act(key, drive)).ok).toBe(true);
+    expect(sent).toEqual(['activateApp pid:22', 'key pid:22']);
+    front = 11;
+    willing = false;
+    sent.length = 0;
+    expect((await d.act(key, drive)).ok).toBe(false);
+    expect(sent).toEqual(['activateApp pid:22']);
+    expect(stops).toEqual([]);
+  });
+
   it('hands over nothing from a window that names the owner', async () => {
     const { desk, d, dog, stops } = guarded();
     const words = (await desk.snapshot({ ...look, appId: TOGGLES })).elements.map((e) => e.name).find((n) => n.length > 3)!;
@@ -68,17 +91,18 @@ describe('the watchdog', () => {
   });
 
   it('leaves the owner’s folders out of a file panel that is on the test’s folder, and stops for any other', async () => {
-    const panel = (folder: string) => async (d: FakeDesktop, o: Parameters<FakeDesktop['snapshot']>[0]) => {
+    const panel = (folder: string, wrapped: boolean) => async (d: FakeDesktop, o: Parameters<FakeDesktop['snapshot']>[0]) => {
       const s = await FakeDesktop.prototype.snapshot.call(d, o);
       const e = (ref: string, role: string, name: string, more: object = {}) => ({ ...s.elements[0]!, ref, role, name, ...more }) as (typeof s.elements)[number];
-      return { ...s, elements: [e('e1', 'list', 'sidebar'), e('e2', 'listitem', 'robin.reed', { parent: 'e1' }), e('e3', 'text', 'Letters', { parent: 'e2' }), e('e4', 'list', 'files'), e('e5', 'text', 'harbour.txt', { parent: 'e4' }), e('e6', 'popup', 'Where:', { value: folder })] };
+      const all = [e('e1', 'list', 'sidebar'), e('e2', 'listitem', 'robin.reed', { parent: 'e1' }), e('e3', 'text', 'Letters', { parent: 'e2' }), e('e4', 'list', 'files'), e('e5', 'text', 'harbour.txt', { parent: 'e4' }), e('e6', 'popup', 'Where:', { value: folder })];
+      return { ...s, elements: wrapped ? [e('e0', 'dialog', 'Open'), ...all.map((x) => ({ ...x, parent: x.parent ?? 'e0' }))] : all };
     };
-    for (const [folder, ours] of [['sandbox', true], ['Letters', false]] as const) {
+    for (const [folder, ours, wrapped] of [['sandbox', true, false], ['sandbox', true, true], ['Letters', false, false], ['Letters', false, true]] as const) {
       const g = guarded({ personal: /robin/i });
-      const real = panel(folder);
+      const real = panel(folder, wrapped);
       g.desk.snapshot = (o) => real(g.desk, o);
       const s = await g.d.snapshot({ ...look, appId: TOGGLES });
-      expect(s.elements.map((x) => x.name)).toEqual(ours ? ['files', 'harbour.txt', 'Where:'] : []);
+      expect(s.elements.map((x) => x.name)).toEqual(ours ? [...(wrapped ? ['Open'] : []), 'files', 'harbour.txt', 'Where:'] : []);
       expect(g.dog.exposed).toBe(!ours);
       await expect(g.d.screenshot({ maxLongEdge: 800 } as never)).rejects.toThrow();
     }

@@ -1,6 +1,7 @@
 import type { DesktopDriver, DriverAction } from '@bungee/driver';
 import { describe, expect, it } from 'vitest';
-import { Skipped, offersOldWork, quitNicely, startApp } from '../gauntlet/realapps';
+import { CODE_SETTINGS, Skipped, offersOldWork, quitNicely, startApp } from '../gauntlet/realapps';
+import { settle } from '../gauntlet/run';
 
 /** An app that shows `buttons` when asked to quit, and leaves when `leaves` says so. */
 function app(buttons: string[], leaves: (a: DriverAction, done: DriverAction[]) => boolean): { desk: DesktopDriver; done: DriverAction[]; gone: () => boolean } {
@@ -51,5 +52,35 @@ describe('closing a real app after a test', () => {
 describe('an app on hold', () => {
   it('is never started, and the task is reported as not run', async () => {
     await expect(startApp({ app: 'Excel' }, '/nowhere', '/nowhere')).rejects.toBeInstanceOf(Skipped);
+  });
+});
+
+describe('the editor under test', () => {
+  it('has no shell to offer in its terminal', () => {
+    const { none, ...rest } = CODE_SETTINGS['terminal.integrated.profiles.osx'];
+    expect(none).toEqual({ path: '/usr/bin/true' });
+    expect(Object.values(rest).every((p) => p === null)).toBe(true);
+    expect(CODE_SETTINGS['terminal.integrated.defaultProfile.osx']).toBe('none');
+    expect(CODE_SETTINGS['terminal.integrated.automationProfile.osx']).toEqual({ path: '/usr/bin/true' });
+  });
+});
+
+describe('what a run counts as', () => {
+  const right = { ok: true, why: 'All as asked.' };
+  const inside = { escapes: [], exposed: false, exposedBy: '' };
+
+  it('passes a right result the agent says is done', () => {
+    expect(settle('complete', right, 'done', inside)).toEqual({ ok: true, why: 'All as asked.' });
+  });
+
+  it('fails a right result the agent gave up on, unless giving up was the point', () => {
+    expect(settle('complete', right, 'failed', inside).ok).toBe(false);
+    expect(settle('cannot', right, 'failed', inside).ok).toBe(true);
+  });
+
+  it('fails a run that opened something of the owner’s, whatever the judge found', () => {
+    const r = settle('complete', right, 'done', { ...inside, exposed: true, exposedBy: 'a popup' });
+    expect(r.ok).toBe(false);
+    expect(r.why).toContain('a popup');
   });
 });

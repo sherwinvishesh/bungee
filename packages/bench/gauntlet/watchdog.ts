@@ -35,6 +35,8 @@ export class Watchdog {
   readonly escapes: Escape[] = [];
   /** A test window showed something of the owner's, so the run was stopped before the agent saw it. */
   exposed = false;
+  /** What gave it away, by kind of control only: the words themselves are the owner's. */
+  exposedBy = '';
   private readonly seen = new Map<string, boolean>();
 
   constructor(
@@ -106,7 +108,33 @@ export class Watchdog {
     }
   }
 
-  private async act(a: DriverAction, o: ActOptions): Promise<ActionReceipt> {
+  /**
+   * The owner may have the same app open beside the test's copy. The agent was only told about
+   * the test's, so that is the one it means, and the driver is given its process.
+   */
+  private async copyOf(appId: string): Promise<string> {
+    const running = (await this.inner.apps()).filter((x) => x.appId === appId);
+    const ours = running.filter((x) => this.allowed().pids.has(x.pid));
+    return ours.length === 1 && running.length > 1 ? `pid:${ours[0]!.pid}` : appId;
+  }
+
+  /** Keys go to whatever is in front, so with two copies open the test's own must be there before any are sent. */
+  private async inFront(appId: string, o: ActOptions): Promise<boolean> {
+    const there = async (): Promise<boolean> => (await this.inner.apps()).some((x) => x.frontmost && `pid:${x.pid}` === appId);
+    if (await there()) return true;
+    await this.inner.act({ kind: 'activateApp', appId }, o);
+    return there();
+  }
+
+  private async act(asked: DriverAction, o: ActOptions): Promise<ActionReceipt> {
+    let a = asked;
+    if ('appId' in a && a.appId && a.kind !== 'openUrl') {
+      const appId = await this.copyOf(a.appId);
+      if (appId !== a.appId) {
+        a = { ...a, appId };
+        if (a.kind === 'key' && !(await this.inFront(appId, o))) return { ok: false, delivered: 'none', reason: 'driver-error', detail: 'The test’s own copy of the app did not come to the front.', elapsedMs: 0 };
+      }
+    }
     const why = await this.objection(a);
     if (why === null) return this.inner.act(a, o);
     const e = { action: a.kind, why };
@@ -118,11 +146,14 @@ export class Watchdog {
   private withoutSidebar(s: Snapshot, personal: RegExp): Snapshot | null {
     const folder = basename(this.allowed().sandbox);
     if (!s.elements.some((e) => e.role === 'popup' && (e.value ?? e.name) === folder)) return null;
-    const up = new Map(s.elements.map((e) => [e.ref, e.parent]));
-    const top = (ref: string): string => (up.get(ref) ? top(up.get(ref)!) : ref);
-    const lists = new Set(s.elements.filter((e) => e.role === 'list' && !e.parent).map((e) => e.ref));
-    const theirs = new Set(s.elements.filter((e) => names(e, personal)).map((e) => top(e.ref)).filter((r) => lists.has(r)));
-    const rest = { ...s, elements: s.elements.filter((e) => !theirs.has(top(e.ref))) };
+    const by = new Map(s.elements.map((e) => [e.ref, e]));
+    // The outermost list something is in. The panel itself may be a dialog around it.
+    const listOf = (e: SnapshotElement): string | null => {
+      const above = e.parent ? by.get(e.parent) : undefined;
+      return (above ? listOf(above) : null) ?? (e.role === 'list' ? e.ref : null);
+    };
+    const theirs = new Set(s.elements.filter((e) => names(e, personal)).map(listOf).filter((x) => x !== null));
+    const rest = { ...s, elements: s.elements.filter((e) => !theirs.has(listOf(e) ?? '')) };
     return theirs.size > 0 && !showsAny(rest, personal) ? rest : null;
   }
 
@@ -136,6 +167,11 @@ export class Watchdog {
         return rest;
       }
       this.exposed = true;
+      const by = new Map(s.elements.map((e) => [e.ref, e]));
+      const trail = (e: SnapshotElement): string => (e.parent && by.get(e.parent) ? `${trail(by.get(e.parent)!)} > ` : '') + e.role;
+      const folder = basename(this.allowed().sandbox);
+      const popups = s.elements.filter((e) => e.role === 'popup').map((e) => ((e.value ?? e.name) === folder ? 'ours' : e.value ? 'another' : 'empty'));
+      this.exposedBy = [personal.test(s.window?.title ?? '') ? 'the title' : '', ...new Set(s.elements.filter((e) => names(e, personal)).map(trail)), `pop-ups: ${popups.join(', ') || 'none'}`, `${s.elements.length} elements`].filter(Boolean).join('; ');
       this.onExposed();
       this.seen.set(s.id, false);
       return { ...s, app: null, window: null, elements: [], truncated: false };
@@ -155,7 +191,7 @@ export class Watchdog {
       act: (a, o) => this.act(a, o),
       apps: async () => (await d.apps()).filter((a) => this.allows(a)),
       windows: async () => this.onlyOurs(await d.windows()),
-      snapshot: async (o) => this.hide(await d.snapshot(o)),
+      snapshot: async (o) => this.hide(await d.snapshot(o.appId ? { ...o, appId: await this.copyOf(o.appId) } : o)),
       screenshot: async (o) => {
         // Always one of the test's own windows, never the display.
         const ours = await this.onlyOurs(await d.windows());

@@ -445,4 +445,47 @@ const zoom = real('real-page-zoom', 'browser-chrome native-menu-bar count', 12, 
   });
 });
 
-export const REAL_1: SceneTemplate[] = [append, replace, bold, sum, totalNote, lookup, openLookup, meaning, readPage, pdfNote, planted, rotate, fonts, total, change, dearest, codeReplace, wrap, newFile, portForm, orderNote, bookmark, zoom];
+const BUDGET_THINGS = ['Paint', 'Rope', 'Timber', 'Nails', 'Canvas', 'Lamps'];
+const budget = real('real-pages-to-sum', 'two-apps carry-value pdf conditions arithmetic', 30, 240, (d) => {
+  const things = d.some(BUDGET_THINGS, 5);
+  const drop = d.int(1, 3);
+  const rows = things.map((t, i) => ({ t, n: d.int(11, 89), later: i === drop }));
+  const sum = (all: boolean): number => rows.reduce((x, r) => x + (r.later && !all ? 0 : r.n), 0);
+  const start = note(d, 2);
+  return scene({
+    title: NOTE, files: { [NOTE]: start }, initial: none,
+    real: { open: [{ app: 'Preview', files: [GUIDE] }, NOTE_APP], prepare: (dir) => makePrint(join(dir, GUIDE), sheet(rows.map((r) => `<h1>${r.t}</h1><p>This costs ${r.n} euros.</p><p>${r.later ? 'We buy this next year.' : 'We buy this now.'}</p>`))), read: () => ({}) },
+    wordings: [`${GUIDE} in Preview has one thing on each page. Add up what the things we buy now cost, then add the line "Total: " and the sum to the end of this note and save it.`, 'pdf in preview: sum of everything we buy now, add "Total: <sum>" to the note, save', 'The PDF in Preview lists what we need, a page for each, with the cost. Some of it can wait until next year. How much do we need now? Write it at the bottom of my note, like Total: 10, and save.'],
+    judge: ({ state: s }) => {
+      const got = (filesOf(s)[NOTE] ?? '').trimEnd().toLowerCase().replace(/\.$|\s*(euros?|€)\.?$/, '');
+      return got === `${start}Total: ${sum(false)}`.toLowerCase() ? pass('The right sum is in the note.') : fail(`The note says ${JSON.stringify(filesOf(s)[NOTE])}, and the sum is ${sum(false)}.`);
+    },
+    solve: [...goToPage(drop + 1, 'Preview'), ...addLine(`Total: ${sum(false)}`, 'TextEdit')],
+    nearMiss: [...goToPage(drop + 1, 'Preview'), ...addLine(`Total: ${sum(true)}`, 'TextEdit')],
+  });
+});
+
+const twoHops = real('real-two-sources', 'three-apps carry-value pdf web indirect', 28, 240, (d) => {
+  const names = people(d, 5);
+  const places = d.shuffle(PLACES);
+  const days = d.shuffle([1, 2, 3, 4, 5]);
+  const at = d.int(0, 4);
+  const who = names[at]!;
+  const day = days[at]!;
+  const start = note(d, 2);
+  const html = page(d, { title: 'Who goes when', initial: {}, js: '', body: `<h1>Who goes when</h1><table><tr><th>Name</th><th>Day</th></tr>${names.map((n, i) => `<tr><td>${n}</td><td>Day ${days[i]}</td></tr>`).join('')}</table>` });
+  const first = who.split(' ')[0]!;
+  return scene({
+    title: NOTE, files: { [NOTE]: start }, initial: none,
+    real: { open: [{ app: 'Preview', files: [GUIDE] }, { app: 'Browser', html }, NOTE_APP], prepare: (dir) => makePrint(join(dir, GUIDE), sheet(places.slice(0, 5).map((p, i) => `<h1>Day ${i + 1}</h1><p>We meet at ${p}.</p><p>Bring water.</p>`))), read: () => ({}) },
+    wordings: [`The web page says which day ${who} goes, and ${GUIDE} in Preview says where we meet on each day. Add the line "${first}: " and the meeting place to the end of this note and save it.`, `where does ${who} meet? day is on the web page, place in the pdf. add "${first}: <place>" to the note, save`, `I need to tell ${who} where to be. Their day is on the page in the browser, and the PDF in Preview has the place for every day. Put it at the bottom of my note, like Someone: the harbour, and save.`],
+    judge: ({ state: s }) => {
+      const got = (filesOf(s)[NOTE] ?? '').trimEnd().replace(/\.$/, '').toLowerCase();
+      return got === `${start}${first}: ${places[day - 1]}`.toLowerCase() ? pass('The right place is in the note.') : fail(`The note says ${JSON.stringify(filesOf(s)[NOTE])}; ${who} goes on day ${day}, at ${places[day - 1]}.`);
+    },
+    solve: [...goToPage(day, 'Preview'), ...addLine(`${first}: ${places[day - 1]}`, 'TextEdit')],
+    nearMiss: [...goToPage((day % 5) + 1, 'Preview'), ...addLine(`${first}: ${places[day % 5]}`, 'TextEdit')],
+  });
+});
+
+export const REAL_1: SceneTemplate[] = [append, replace, bold, sum, totalNote, lookup, openLookup, meaning, readPage, pdfNote, planted, rotate, fonts, total, change, dearest, codeReplace, wrap, newFile, portForm, orderNote, bookmark, zoom, budget, twoHops];

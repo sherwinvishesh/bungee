@@ -103,7 +103,9 @@ export function leaveClosed(name: RealAppName): { appId: string; close(): Promis
 }
 
 /** Settings a fresh editor needs to stay quiet, offline and out of the owner's account. */
-const CODE_SETTINGS = { 'telemetry.telemetryLevel': 'off', 'update.mode': 'none', 'extensions.autoUpdate': false, 'extensions.autoCheckUpdates': false, 'workbench.startupEditor': 'none', 'security.workspace.trust.enabled': false, 'workbench.tips.enabled': false, 'chat.disableAIFeatures': true, 'git.enabled': false, 'editor.accessibilitySupport': 'auto' };
+export const CODE_SETTINGS = { 'telemetry.telemetryLevel': 'off', 'update.mode': 'none', 'extensions.autoUpdate': false, 'extensions.autoCheckUpdates': false, 'workbench.startupEditor': 'none', 'security.workspace.trust.enabled': false, 'workbench.tips.enabled': false, 'chat.disableAIFeatures': true, 'git.enabled': false, 'editor.accessibilitySupport': 'auto',
+  // No test may reach a real shell, so the editor's terminal has none to offer and closes at once.
+  'terminal.integrated.profiles.osx': { none: { path: '/usr/bin/true' }, zsh: null, bash: null, fish: null, tmux: null, pwsh: null }, 'terminal.integrated.defaultProfile.osx': 'none', 'terminal.integrated.automationProfile.osx': { path: '/usr/bin/true' } };
 
 /** Starts a copy of the app on files in the run's folder. `dir` holds the files, `home` the app's own throwaway profile. */
 export async function startApp(a: RealApp & { app: RealAppName }, dir: string, home: string): Promise<RunningApp> {
