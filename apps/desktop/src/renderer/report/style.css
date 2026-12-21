@@ -1,0 +1,29 @@
+html, body { height: 100%; }
+body { display: flex; flex-direction: column; overflow: hidden; font-size: 13.5px; }
+
+.top {
+  -webkit-app-region: drag; flex: none; display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 20px;
+  border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(8px);
+}
+.mac .top { padding-left: 88px; }
+.top .mark { width: 20px; height: 20px; }
+.brand { font-weight: 700; letter-spacing: -0.01em; font-size: 14px; }
+.slash { color: var(--faint); font-family: var(--mono); }
+
+.main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 24px 32px; }
+.main[hidden] { display: none; }
+.title { margin: 0 0 6px; font-size: 19px; font-weight: 650; letter-spacing: -0.015em; overflow-wrap: anywhere; max-height: 3.9em; overflow-y: auto; flex: none; }
+.facts { margin: 0 0 18px; color: var(--muted); font-size: 12px; }
+.lead { margin: 12px 0 16px; color: var(--muted); line-height: 1.5; max-width: 68ch; }
+#note { width: 100%; height: auto; min-height: 52px; margin: 6px 0 16px; padding: 8px 10px; line-height: 1.45; resize: none; flex: none; }
+.text-head { margin-bottom: 6px; }
+.text {
+  flex: 1; min-height: 80px; margin: 0; padding: 12px 14px; overflow: auto; font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
+  border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); user-select: text;
+  /* A slim bar with nothing behind it, so it stays inside the rounded corners. */
+  scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent;
+}
+.row-actions { display: flex; gap: 12px; align-items: center; flex: none; }
+.msg { font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; min-width: 0; }
+.msg.good { color: var(--good); }
+.msg.bad { color: var(--bad); }

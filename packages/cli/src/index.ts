@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
-import { appDataDir, ControlClient, ControlError, controlEndpoint, doctor, doctorText, osKind, probeLmStudio, probeOllama, readToken, tokenPath, type AppName, type DoctorProbes } from '@bungee/core';
+import { appDataDir, ControlClient, ControlError, controlEndpoint, doctor, doctorText, osKind, probeLmStudio, probeOllama, readToken, saveReport, tokenPath, type AppName, type DoctorProbes } from '@bungee/core';
 import { serveMcp } from '@bungee/mcp';
 import { EXIT, exitForStatus, HELP, parseArgs, UsageError, type Command, type Parsed } from './args';
 import { nodeProbes } from './doctor';
@@ -152,6 +152,8 @@ async function runCommand(c: Command, p: Parsed, io: Io, client: ControlClient):
       print(p, io, t, [`Last task: ${t.request}`, ...(lines.length ? lines : ['  (it changed nothing)']), t.canSnapBack ? 'bungee snap-back puts it back.' : 'Nothing left to put back.'].join('\n'));
       return EXIT.ok;
     }
+    case 'report':
+      return report(c, p, io, client);
     case 'snap-back': {
       const o = await client.call<Outcome>('snap-back', c.how === 'to' ? { how: 'to', step: c.step } : { how: c.how }, p.timeoutMs ?? 5 * 60_000);
       if (o.kind === 'refused') {
@@ -366,6 +368,31 @@ async function yes(p: Parsed, io: Io, question: string): Promise<boolean | null>
   if (!io.ask) return null;
   const a = (await io.ask(`${question} [y/N] `)).trim().toLowerCase();
   return a === 'y' || a === 'yes';
+}
+
+/** bungee report: the last task written up. It is shown in full, then saved only where the person says. */
+async function report(c: Extract<Command, { cmd: 'report' }>, p: Parsed, io: Io, client: ControlClient): Promise<number> {
+  const fail = (code: string, msg: string, exit: number): number => {
+    if (p.json) io.out(`${JSON.stringify({ error: code, message: msg })}\n`);
+    else io.err(`${msg}\n`);
+    return exit;
+  };
+  const r = await client.call<{ text: string } | null>('report', { note: c.note });
+  if (!r) return fail('no-task', 'Bungee has not done a task yet, so there is nothing to report.', EXIT.failed);
+  const folder = resolve(c.to ?? '.');
+  // Shown before the question, whatever the options: nobody should say yes to something they have not seen.
+  if (!p.json && !(p.quiet && c.yes)) io.out(r.text);
+  else if (!c.yes) io.err(r.text);
+  const ok = await yes(p, io, `That is everything in the report. Save it in ${folder}?`);
+  if (ok === null) return fail('needs-yes', 'Nobody is here to say yes. Add --yes to save it without a question.', EXIT.needsPerson);
+  if (!ok) return fail('declined', 'Nothing was saved.', EXIT.stopped);
+  try {
+    const path = saveReport(folder, r.text);
+    print(p, io, { saved: path }, `Saved as ${path}`);
+    return EXIT.ok;
+  } catch (e) {
+    return fail('not-saved', `Couldn't save it there: ${(e as Error).message}`, EXIT.failed);
+  }
 }
 
 /** bungee models pull: the local Ollama downloads the model; Bungee shows its progress. */

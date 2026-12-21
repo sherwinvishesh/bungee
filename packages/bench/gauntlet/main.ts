@@ -10,6 +10,7 @@ import { drift, lockOf, readLock, writeLock } from './lock';
 import { chosen, proveAll } from './prove';
 import { ZOO } from './zoo';
 import type { RealAppName } from './realapps';
+import { fromReport, readReported } from './reported';
 import { SAMPLES } from './samples';
 import { setOf } from './sets';
 import { sight } from './sight';
@@ -33,6 +34,8 @@ const HELP = `Usage: node scripts/gauntlet.mjs <command>
   explore <app> [step …]                write down what Bungee sees in one approved app, on a file of ours
   bank [scene ids] [--model <spec>] [--budget 1] [--flag a,b]
                                         target recall, and with a model its step accuracy; needs no screen
+  from-report <file> [--screen 3] [--press "button:Its name"] [--step "what it should do there"]
+                                        read a saved report of a bad run, and turn one of its screens into a regression test; needs no screen
   lock [write]                          check that no frozen task has changed; with write, freeze them
   board <run name> [--against <run name>] [--round "Round 0"]
                                         what a run scored and which tasks changed sides; with --round, add its row to the scoreboard
@@ -67,7 +70,7 @@ let giveBack = (): void => undefined;
 try {
   if (opt.tasks && list('tasks').length === 0) throw new Error('--tasks was given with no names. Leave it out to run every scene.');
   // These only read files, so they need no turn.
-  if (cmd && !['bank', 'lock', 'board'].includes(cmd)) giveBack = takeTurn();
+  if (cmd && !['bank', 'from-report', 'lock', 'board'].includes(cmd)) giveBack = takeTurn();
   if (cmd === 'controls' && opt.exam) {
     // Its pages only. As with prove, the details go to a file only the examiner opens.
     const notes: string[] = [];
@@ -96,7 +99,8 @@ try {
     const out = await sweep({ name: plain[0], models: list('model'), tasks: opt.set ? setOf(opt.set[0]!) : list('tasks'), ...(opt.exam ? { exam: opt.exam[0]! } : {}), runs: num('runs', 3), seeds: list('seed').length ? list('seed').map(Number) : [1], variations: variations(), flags: resolveFlags(list('flag')), budget: num('budget', 5), best: opt.best !== undefined }, say);
     say(`${out.filter((x) => x.ok).length} of ${out.length} runs passed.`);
   } else if (cmd === 'explore' && plain[0]) await explore(plain[0] as RealAppName, SAMPLES[plain[0]] ?? null, plain.slice(1), say);
-  else if (cmd === 'bank') await bankReport(list('model'), { budget: num('budget', 1), only: plain, from: bankName(tryOut(resolveFlags(list('flag'))).tryOut) }, say);
+  else if (cmd === 'bank') await bankReport(list('model'), { budget: num('budget', 1), only: plain, reported: readReported(), from: bankName(tryOut(resolveFlags(list('flag'))).tryOut) }, say);
+  else if (cmd === 'from-report' && plain[0]) fromReport(plain[0], { screen: num('screen', 0), ...(opt.press ? { press: opt.press[0]! } : {}), ...(opt.step ? { step: opt.step[0]! } : {}) }, say);
   else if (cmd === 'lock') {
     const was = readLock();
     const now = lockOf(ZOO, was?.frozen ?? new Date().toISOString().slice(0, 10));

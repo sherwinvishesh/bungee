@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('bungee', {
   openPermission: (pane: string) => ipcRenderer.send(SETTINGS.openPermission, { pane: String(pane) }),
   resetPermissions: (): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke(SETTINGS.resetPermissions),
   openPlayground: () => ipcRenderer.send(SETTINGS.openPlayground),
+  report: () => ipcRenderer.send(SETTINGS.report),
   addFolder: (): Promise<FolderAnswer> => ipcRenderer.invoke(SETTINGS.addFolder),
   removeFolder: (path: string): Promise<SettingsView> => ipcRenderer.invoke(SETTINGS.removeFolder, { path: String(path) }),
   setStorage: (s: { days: number; gb: number }): Promise<SettingsView> => ipcRenderer.invoke(SETTINGS.setStorage, { days: Number(s.days), gb: Number(s.gb) }),

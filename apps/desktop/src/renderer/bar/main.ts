@@ -20,6 +20,8 @@ interface Bridge extends VoiceBridge {
   setMode(mode: ModeName): void;
   openSettings(pane: 'accessibility' | 'screenRecording'): void;
   showSettings(): void;
+  /** Opens the window that saves a write-up of the last task. */
+  report(): void;
   painted(): void;
   snapBack(how: 'task' | 'step' | 'to', step?: number): void;
   acceptOffer(): void;
@@ -56,6 +58,7 @@ const tried = $<HTMLElement>('tried');
 const triedRows = $<HTMLUListElement>('tried-rows');
 const handSnap = $<HTMLButtonElement>('hand-snap');
 const handOver = $<HTMLButtonElement>('hand-over');
+const report = $<HTMLButtonElement>('report');
 const perm = $<HTMLElement>('perm');
 const permText = $<HTMLElement>('perm-text');
 const permAx = $<HTMLButtonElement>('perm-ax');
@@ -158,7 +161,7 @@ function render(v: BarView): void {
   message.textContent = v.message;
   // A task that was not finished comes back to the person with three choices.
   const back = v.busy ? null : v.offer;
-  offer.hidden = handOver.hidden = !back;
+  offer.hidden = handOver.hidden = report.hidden = !back;
   offer.textContent = back?.label ?? '';
   handSnap.hidden = !back || !v.timeline?.canSnapBack || v.timeline.snapped !== null;
   tried.hidden = !back?.tried.length;
@@ -671,6 +674,7 @@ collapse.addEventListener('click', () => letGo());
 offer.addEventListener('click', () => bungee.acceptOffer());
 handSnap.addEventListener('click', () => bungee.snapBack('task'));
 handOver.addEventListener('click', () => letGo());
+report.addEventListener('click', () => bungee.report());
 permAx.addEventListener('click', () => bungee.openSettings('accessibility'));
 permSr.addEventListener('click', () => bungee.openSettings('screenRecording'));
 prefs.addEventListener('click', () => bungee.showSettings());

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -166,6 +166,43 @@ describe('main, against a real control channel', () => {
     expect(out.join('')).toBe('\nWith a model, Bungee finished 1 of 2.\n');
     expect(err.join('')).toContain('leave the mouse and keyboard alone');
     expect(err.slice(1).join('')).toBe('1 of 2  Archive the order for the blue mug.\n   ✓ Done (3 s)\n   ✗ It said 4, not 6. (9 s)\n');
+  });
+
+  it('shows a report in full, and saves it only after a yes', async () => {
+    const asked: unknown[] = [];
+    const { out, err, run } = await start({
+      report: (p) => {
+        asked.push(p);
+        return { text: '{"report": 1}\n' };
+      },
+    });
+    const files = () => readdirSync(dir).filter((f) => f.startsWith('bungee-report-'));
+    // Nobody at the keyboard: everything is shown and nothing is written.
+    expect(await run(['report', '--to', dir, '--note', 'wrong row'])).toBe(EXIT.needsPerson);
+    expect(asked).toEqual([{ note: 'wrong row' }]);
+    expect(out.join('')).toBe('{"report": 1}\n');
+    expect(err.join('')).toContain('--yes');
+    expect(files()).toEqual([]);
+    const io = { out: (s: string) => out.push(s), err: (s: string) => err.push(s), env: { BUNGEE_HOME: dir }, version: '9.9.9' };
+    expect(await main(['report', '--to', dir], { ...io, ask: async () => 'n' })).toBe(EXIT.stopped);
+    expect(files()).toEqual([]);
+    let question = '';
+    expect(await main(['report', '--to', dir], { ...io, ask: async (q) => ((question = q), 'y') })).toBe(EXIT.ok);
+    expect(question).toContain(dir);
+    expect(files()).toHaveLength(1);
+    expect(readFileSync(join(dir, files()[0]!), 'utf8')).toBe('{"report": 1}\n');
+    expect(out.at(-1)).toBe(`Saved as ${join(dir, files()[0]!)}\n`);
+  });
+
+  it('says when there is nothing to report, and when the folder is not there', async () => {
+    let answer: unknown = null;
+    const { out, err, run } = await start({ report: () => answer });
+    expect(await run(['report', '--yes'])).toBe(EXIT.failed);
+    expect(err.join('')).toContain('has not done a task yet');
+    answer = { text: '{}\n' };
+    expect(await run(['report', '--yes', '--json', '--to', join(dir, 'nowhere')])).toBe(EXIT.failed);
+    expect(JSON.parse(out.join(''))).toMatchObject({ error: 'not-saved' });
+    expect(() => parseArgs(['report', 'wrong', 'row'])).toThrow(UsageError);
   });
 
   it('says a selftest that was stopped did not finish', async () => {

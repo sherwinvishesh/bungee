@@ -30,10 +30,20 @@ The gate and the code that builds each request make sure of these, so the model 
 Everything is in the app-data folder (`~/Library/Application Support/Bungee` on macOS, `%APPDATA%\Bungee` on Windows, `~/.config/Bungee` on Linux). The folder can be read only by you.
 
 - **Settings**, including the model you chose and the apps you excluded.
-- **API keys**, in the operating system's secret store (macOS Keychain, Windows DPAPI, the Linux secret service) through Electron's `safeStorage`. Not in a plain file. A key added with `bungee key --session` is held in memory only.
+- **API keys**, in a plain file called `keys.env` in that folder, which only your account can read (mode 600). Any program running as you could read it too. Turn on **Settings › Model › Keychain lock** to encrypt them with the operating system's secret store instead (macOS Keychain, Windows DPAPI, the Linux secret service). A key added with `bungee key --session` is held in memory only.
 - **The journal** of recent tasks (the newest 50, older ones are dropped when the engine starts), so snap back can undo them: each step's target, the value before and after, and how to reverse it. Text typed into fields is in it, because snap back needs it.
 - **The vault**: copies of files a task replaced, so snap back can put them back. It is trimmed at 7 days or 2 GB by default; both can be changed in Settings.
 - **The speech model**, if you downloaded it (661 MB).
+
+Bungee also holds, in memory only, the controls it saw on up to 30 screens of the newest task, so that you can report a run that went wrong. They are gone when the next task starts or Bungee quits.
+
+## Reporting a bad run
+
+"Report…" on the card of a task that could not be finished, the menu-bar menu, Settings › Diagnostics and `bungee report` all make the same file. **Nothing is sent anywhere.** Bungee shows you the whole text first and saves it only in a folder you pick.
+
+- **In it:** your request in your own words, your note, each step with the name of the button or field it used, the names and places of the controls on the screens, the names of the apps, the model, and the versions of Bungee and your system.
+- **Not in it:** pictures, sound, and what was written in fields, documents, lists and tables, which appear only as a length ("[12 characters]").
+- **Taken out where Bungee recognises them:** email addresses, phone and card numbers, keys, file names and the rest of a web address after the site. This works by pattern and can miss something, so read the text before you pass the file on.
 
 `bungee uninstall --data` removes the app and this folder. `bungee uninstall` without `--data` keeps your settings.
 

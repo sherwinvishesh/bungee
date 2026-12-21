@@ -139,6 +139,8 @@ export interface BankOptions {
   budget: number;
   screen?: ScreenOptions;
   only?: string[];
+  /** Screens from reported runs. */
+  reported?: BankEntry[];
 }
 
 /** Shows the model each screen once, with the step in words, and sees whether it picks the right control. */
@@ -185,9 +187,14 @@ export async function accuracy(bank: BankEntry[], spec: string, o: BankOptions, 
 }
 
 export async function bankReport(models: string[], o: BankOptions, say: (s: string) => void): Promise<void> {
-  const bank = readBank(resolve('sandbox', o.from ?? bankName()));
+  await reportOn(readBank(resolve('sandbox', o.from ?? bankName())), 'solutions', models, o, say);
+  // Counted apart: these are screens somebody reported, picked because a run went wrong there.
+  if (o.reported?.length) await reportOn(o.reported, 'reported screens', models, o, say);
+}
+
+async function reportOn(bank: BankEntry[], kind: string, models: string[], o: BankOptions, say: (s: string) => void): Promise<void> {
   const r = recall(bank, o.screen);
-  say(`Target recall: ${withInterval(r.shown, r.of)} over ${bank.length} solutions.`);
+  say(`Target recall: ${withInterval(r.shown, r.of)} over ${bank.length} ${kind}.`);
   for (const x of r.missed) say(`  ${x.why.padEnd(10)} ${x.id}: ${x.intent}`);
   for (const spec of models) {
     const a = await accuracy(bank, spec, o, say);

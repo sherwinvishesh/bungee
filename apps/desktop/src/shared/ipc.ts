@@ -165,7 +165,29 @@ export const BAR = {
   voiceEnd: 'bar:voice-end',
   /** Let go too soon, or another key was pressed: nothing is kept. */
   voiceCancel: 'bar:voice-cancel',
+  /** Opens the window that saves a write-up of the last task. */
+  report: 'bar:report',
 } as const;
+
+/** The "Report a bad run" window. */
+export const REPORT = {
+  /** The person's note, if any, in; the report as it would be saved, out (ReportView, or null before the first task). */
+  show: 'report:show',
+  /** Asks for a folder and saves exactly the text last shown (ReportSaved). */
+  save: 'report:save',
+} as const;
+
+/** What the report window shows. */
+export interface ReportView {
+  request: string;
+  status: string;
+  /** Exactly what would be saved. */
+  text: string;
+  steps: number;
+  screens: number;
+}
+
+export type ReportSaved = { path: string } | { cancelled: true } | { problem: string };
 
 export const OVERLAY = {
   mark: 'overlay:mark',
@@ -208,6 +230,8 @@ export const SETTINGS = {
   /** Removes Bungee's own stale entries in the system's privacy lists, then asks again. */
   resetPermissions: 'settings:reset-permissions',
   openPlayground: 'settings:open-playground',
+  /** Opens the window that saves a write-up of the last task. */
+  report: 'settings:report',
   /** Opens the system folder picker; only a folder the person picks there is approved. */
   addFolder: 'settings:add-folder',
   removeFolder: 'settings:remove-folder',

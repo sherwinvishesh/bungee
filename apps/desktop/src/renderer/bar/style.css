@@ -251,6 +251,7 @@ body {
 .actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .actions:not(:has(> :not([hidden]))) { display: none; }
 .actions .btn { height: 26px; font-size: 12px; }
+.actions .report { margin-left: auto; color: var(--muted); }
 
 .foot {
   flex: none; display: flex; align-items: center; gap: 10px; padding: 0 14px; height: 28px;

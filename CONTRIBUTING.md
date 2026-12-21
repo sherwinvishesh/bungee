@@ -24,6 +24,7 @@ npm run dev            # rebuild and stage Bungee Dev after a change
 | `npm run test:screen` | The same tests one file at a time, with one hands-off notice and a summary; model parts use `gpt-6-luna` when `OPENAI_API_KEY` is in `.env` (`-- --local` for the local model) | The same, with Bungee Dev not running and the screen unlocked |
 | `npm run test:soak` | 50 tasks back to back on `FakeDesktop`, looking for leaks | Nothing |
 | `npm run bench` | The benchmark (`docs/bench/METHOD.md`) | A model |
+| `node scripts/gauntlet.mjs from-report <file>` | Reads a report of a bad run (put it in `sandbox/reports/`). With `--screen 3 --press "button:Its name"` it adds that screen to the step bank, where the fast suite checks for good that the model is shown the right control | Nothing |
 | `npm run clean-room` | The similarity check against `./references/` | The reference clones |
 | `node scripts/package.mjs` | The Mac app and its zip in `release/` | macOS |
 | `node scripts/check-release.mjs` | The packed npm launcher installs the Mac app from a local server, and refuses a tampered one | A packaged app and `node scripts/pack-npm.mjs` |

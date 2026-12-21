@@ -33,8 +33,8 @@ import {
   type TaskResult,
 } from '@bungee/core';
 import type { PermissionState, PermissionStatus } from '@bungee/driver';
-import type { EngineConfig, EngineModel, FilesConfig, SnapBackHow, SpeechStatus, SubmitOptions, SubmitOutcome, Transcript } from '../shared/engine-protocol';
-import { APPROVE, BAR, ONBOARD, SETTINGS, type ApprovalView, type BarView, type PermissionView, type TimelineRow, type TimelineView, type VoiceResult, type VoiceStart, type VoiceView } from '../shared/ipc';
+import type { EngineConfig, EngineModel, FilesConfig, SnapBackHow, SpeechStatus, SubmitOptions, SubmitOutcome, TaskReport, Transcript } from '../shared/engine-protocol';
+import { APPROVE, BAR, ONBOARD, REPORT, SETTINGS, type ApprovalView, type BarView, type PermissionView, type ReportSaved, type ReportView, type TimelineRow, type TimelineView, type VoiceResult, type VoiceStart, type VoiceView } from '../shared/ipc';
 import { KINDS, cleanUrl, kindInfo, pullable, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type KeyCheck, type LocalServerView, type KeyStatus, type ModelKind, type ModelStatus, type ProbeView, type SettingsView, type VoiceSettingsView } from '../shared/models';
 import { KeyStore, NoSecretStore } from './keys';
 import { EngineHost } from './engine-host';
@@ -47,7 +47,8 @@ import { pictureView } from './picture';
 import { AskLog, buildId, ownBundleId, TCC_SERVICE, type Pane } from './permission-asks';
 import { registerScheme } from './pages';
 import { ORIGIN } from './page-path';
-import { ApprovalWindow, Bar, hardenSessions, OnboardingWindow, Overlays, SettingsWindow } from './windows';
+import { ApprovalWindow, Bar, hardenSessions, OnboardingWindow, Overlays, ReportWindow, SettingsWindow } from './windows';
+import { ReportDesk } from './report-desk';
 import { runSelftest } from './selftest';
 import { SentRequests, type SentRequest } from './sent-requests';
 import { TalkKeyHold, type TalkKeyState } from './talk-key';
@@ -67,6 +68,11 @@ let control: ControlServer | null = null;
 let settings: SettingsStore;
 let keys: KeyStore;
 let settingsWin: SettingsWindow | null = null;
+let reportWin: ReportWindow | null = null;
+/** The last task written up, with what Bungee is and runs on. Never the keys, and never sent anywhere. */
+const SYSTEMS: Partial<Record<NodeJS.Platform, string>> = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' };
+const writeUp = (): Promise<TaskReport | null> => engine.call('report', { bungee: app.getVersion(), system: `${SYSTEMS[process.platform] ?? process.platform} ${systemVersion()}` }, 5000) as Promise<TaskReport | null>;
+const reportDesk = new ReportDesk(writeUp);
 let onboardWin: OnboardingWindow | null = null;
 let pullListener: ((model: string, fraction: number, status: string) => void) | null = null;
 let modelStatus: ModelStatus | null = null;
@@ -981,8 +987,14 @@ function registerIpc(): void {
     if (!view.busy) collapseBar();
     openSettingsWindow();
   });
+  ipcMain.on(BAR.report, (e) => {
+    if (!fromBar(e) || view.busy) return;
+    collapseBar();
+    void openReportWindow();
+  });
   ipcMain.on(APPROVE.answer, onAnswer);
   registerSettingsIpc();
+  registerReportIpc();
 }
 
 // ---------------------------------------------------------------------------
@@ -1090,6 +1102,45 @@ function openSettingsWindow(): void {
   });
   w.win.on('blur', () => pauseShortcut(false));
   void refreshPermissions().then(pushSettings);
+}
+
+/** Opens "Report a bad run" on the newest task. If it is already open on that task, the note stays. */
+async function openReportWindow(): Promise<void> {
+  if (view.busy) return;
+  const open = reportWin;
+  if (open?.alive) {
+    const another = await reportDesk.take().catch(() => false);
+    if (another && open.alive) open.win.webContents.reload();
+    open.focus();
+    return;
+  }
+  reportDesk.clear();
+  const w = new ReportWindow();
+  reportWin = w;
+  w.win.on('closed', () => {
+    if (reportWin !== w) return;
+    reportWin = null;
+    reportDesk.clear();
+  });
+}
+
+function registerReportIpc(): void {
+  const own = (e: IpcMainInvokeEvent) => Boolean(reportWin?.owns(e.sender, e.senderFrame));
+  ipcMain.handle(REPORT.show, (e, raw: unknown): Promise<ReportView | null> => {
+    const note = check.note(raw);
+    return own(e) && note !== null ? reportDesk.show(note) : Promise.reject(new Error('Not allowed.'));
+  });
+  ipcMain.handle(REPORT.save, async (e): Promise<ReportSaved> => {
+    if (!own(e) || !reportWin) return Promise.reject(new Error('Not allowed.'));
+    const r = await dialog.showOpenDialog(reportWin.win, { title: 'Choose a folder for the report', buttonLabel: 'Save here', properties: ['openDirectory', 'createDirectory'] });
+    const folder = r.canceled ? undefined : r.filePaths[0];
+    if (!folder) return { cancelled: true };
+    try {
+      return { path: reportDesk.save(folder) };
+    } catch (err) {
+      return { problem: `Couldn't save it there: ${(err as Error).message}` };
+    }
+  });
 }
 
 /** Saves the key, encrypted, then hands it to the engine if this provider is in use. The key is never returned. */
@@ -1270,6 +1321,9 @@ function registerSettingsIpc(): void {
     if (!own(e)) return { ok: false, message: '' };
     return resetPermissions().catch(() => ({ ok: false, message: 'Could not reach the helper. Try again in a moment.' }));
   });
+  ipcMain.on(SETTINGS.report, (e) => {
+    if (own(e)) void openReportWindow();
+  });
   ipcMain.on(SETTINGS.openPlayground, (e) => {
     if (own(e)) launchPlayground();
   });
@@ -1444,6 +1498,7 @@ function updateTray(): void {
       { label: 'Stop', enabled: view.busy, click: () => void stopAll() },
       { label: 'Snap back the last task', enabled: !view.busy && view.timeline?.canSnapBack !== false, click: () => void snapBackNow({ how: 'task' }, 'bar').catch(() => undefined) },
       { label: 'Undo the last step', enabled: !view.busy && view.timeline?.canSnapBack !== false, click: () => void snapBackNow({ how: 'step' }, 'bar').catch(() => undefined) },
+      { label: 'Report a bad run…', enabled: !view.busy, click: () => void openReportWindow() },
       { type: 'separator' },
       { label: 'Settings…', accelerator: 'CommandOrControl+,', registerAccelerator: false, click: () => openSettingsWindow() },
       { label: 'Open the Playground', click: () => void launchPlayground() },
@@ -1612,6 +1667,14 @@ const handlers: Record<string, ControlHandler> = {
     return snapBackNow(how, ctx.client === 'mcp' ? 'connected agent' : 'command line');
   },
   timeline: () => engine.call('timeline', {}, 3000),
+  report: async (p, ctx) => {
+    if (ctx.client === 'mcp') throw new Error('Only the person can report a bad run, with: bungee report');
+    if (view.busy) throw new Error('Bungee is working. Try again when it has finished.');
+    const note = check.note(p);
+    if (note === null) throw new Error('That note is too long.');
+    // Its own desk, so that this never changes what an open window is showing.
+    return new ReportDesk(writeUp).show(note);
+  },
   steer: (p) => {
     const t = check.text(p);
     if (!t) throw new Error('Say how to change course.');
@@ -1746,6 +1809,7 @@ async function cleanUp(): Promise<void> {
   approvals.clear();
   closePlayground();
   if (settingsWin?.alive) settingsWin.win.destroy();
+  if (reportWin?.alive) reportWin.win.destroy();
   await control?.close().catch(() => undefined);
   await engine?.shutdown().catch(() => undefined);
   overlays?.destroy();

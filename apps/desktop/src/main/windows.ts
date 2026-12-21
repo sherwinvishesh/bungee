@@ -391,7 +391,7 @@ class PageWindow {
   readonly win: BrowserWindow;
   readonly loaded: Promise<void>;
 
-  constructor(page: 'settings' | 'onboarding', o: { title: string; width: number; height: number; minWidth: number; minHeight: number }) {
+  constructor(page: 'settings' | 'onboarding' | 'report', o: { title: string; width: number; height: number; minWidth: number; minHeight: number }) {
     const mac = process.platform === 'darwin';
     this.win = new BrowserWindow({
       ...o,
@@ -437,6 +437,13 @@ export class SettingsWindow extends PageWindow {
 
   push(v: SettingsView): void {
     this.send(SETTINGS.changed, v);
+  }
+}
+
+/** "Report a bad run": everything the file would hold, then Save. Nothing is sent anywhere. */
+export class ReportWindow extends PageWindow {
+  constructor() {
+    super('report', { title: 'Report a bad run', width: 760, height: 640, minWidth: 600, minHeight: 520 });
   }
 }
 

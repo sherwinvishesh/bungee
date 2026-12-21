@@ -2,7 +2,7 @@
 // The main process never calls the OS layer or a model itself; it asks the
 // engine, which owns the driver helper and the model.
 
-import type { ApprovalLevel, ApprovalRequest, EngineEvent, SnapBackResult, TargetPicture, TaskResult } from '@bungee/core';
+import type { ApprovalLevel, ApprovalRequest, BadRun, EngineEvent, SnapBackResult, TargetPicture, TaskResult } from '@bungee/core';
 import type { InputMode, PermissionStatus } from '@bungee/driver';
 import type { ModelChoice } from './models';
 
@@ -102,7 +102,13 @@ export type ToEngine =
 /** Snap back the last task, its last step ("undo that"), or back to just after a step. */
 export type SnapBackHow = { how: 'task' } | { how: 'step' } | { how: 'to'; step: number };
 
-export type EngineMethod = 'submit' | 'snap-back' | 'timeline' | 'stop' | 'steer' | 'status' | 'permissions' | 'request-permission' | 'open-settings' | 'set-own-pids' | 'look' | 'read-field' | 'agent-act' | 'agent-read' | 'agent-screenshot' | 'agent-apps' | 'set-files' | 'set-model' | 'model-status' | 'probe-model' | 'check-model' | 'local-models' | 'pull-model' | 'cancel-pull' | 'talk-key' | 'quiet-sound' | 'resume' | SpeechMethod;
+/** What the `report` call answers: the newest task and its write-up. */
+export interface TaskReport {
+  task: string;
+  report: BadRun;
+}
+
+export type EngineMethod = 'submit' | 'snap-back' | 'timeline' | 'report' | 'stop' | 'steer' | 'status' | 'permissions' | 'request-permission' | 'open-settings' | 'set-own-pids' | 'look' | 'read-field' | 'agent-act' | 'agent-read' | 'agent-screenshot' | 'agent-apps' | 'set-files' | 'set-model' | 'model-status' | 'probe-model' | 'check-model' | 'local-models' | 'pull-model' | 'cancel-pull' | 'talk-key' | 'quiet-sound' | 'resume' | SpeechMethod;
 
 export type SpeechMethod = 'speech-status' | 'speech-download' | 'speech-cancel-download' | 'speech-remove' | 'speech-prepare' | 'speech-transcribe';
 

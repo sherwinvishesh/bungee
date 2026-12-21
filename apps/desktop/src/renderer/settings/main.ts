@@ -17,6 +17,8 @@ interface Bridge {
   openPermission(pane: 'accessibility' | 'screenRecording'): void;
   resetPermissions(): Promise<{ ok: boolean; message: string }>;
   openPlayground(): void;
+  /** Opens the window that saves a write-up of the last task. */
+  report(): void;
   addFolder(): Promise<FolderAnswer>;
   removeFolder(path: string): Promise<SettingsView>;
   setStorage(s: { days: number; gb: number }): Promise<SettingsView>;
@@ -598,6 +600,7 @@ $('reset-perms').addEventListener('click', () => {
     .finally(() => (btn.disabled = false));
 });
 $('playground').addEventListener('click', () => bungee.openPlayground());
+$('report-run').addEventListener('click', () => bungee.report());
 
 // ---------------------------------------------------------------------------
 // Diagnostics: the same checks as `bungee doctor`, each with its fix.

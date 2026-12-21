@@ -17,6 +17,8 @@ import {
   readToken,
   tokenPath,
   Journal,
+  LastScreens,
+  badRun,
   userExclusions,
   validateAction,
   ProviderError,
@@ -31,7 +33,7 @@ import {
 import { openDoor } from './bench-door';
 import { DriverError, HelperDriver, type Snapshot, type Target } from '@bungee/driver';
 import { createProvider, OllamaProvider, type ProviderConfig } from '@bungee/providers';
-import type { EngineConfig, EngineModel, FilesConfig, FromEngine, SnapBackHow, SubmitOptions, SubmitOutcome, ToEngine } from '../shared/engine-protocol';
+import type { EngineConfig, EngineModel, FilesConfig, FromEngine, SnapBackHow, SubmitOptions, SubmitOutcome, TaskReport, ToEngine } from '../shared/engine-protocol';
 import type { KeyCheck, ModelStatus, ProbeView } from '../shared/models';
 import { checkKey } from './key-check';
 import { Requests } from './requests';
@@ -185,6 +187,9 @@ const networkGuard = process.env.BUNGEE_TEST_NETWORK_GUARD === '1' ? installNetw
 let config: EngineConfig | null = null;
 let driver: HelperDriver | null = null;
 let engine: Engine | null = null;
+let journal: Journal | null = null;
+/** What Bungee last saw, in memory only, so that a bad run can be reported. Gone when Bungee quits. */
+const lastScreens = new LastScreens();
 let vault: Vault | null = null;
 let fileFolders: string[] = [];
 let speech: SpeechService | null = null;
@@ -267,11 +272,11 @@ async function start(c: EngineConfig): Promise<void> {
   } catch (e) {
     console.error(`Could not trim the journal: ${e instanceof Error ? e.message : String(e)}`);
   }
-  const journal = new Journal(store);
+  journal = new Journal(store);
   vault = new Vault({ dir: join(c.dataDir, 'vault') });
   useFiles(c.files);
   const files = new FileTools({ bin: systemBin(d), vault, home: c.homeDir });
-  engine = new Engine({ driver: d, model, journal, approver, os: c.os, onEvent, files });
+  engine = new Engine({ driver: d, model, journal, approver, os: c.os, onEvent, files, onLook: (task, at, snap) => lastScreens.add(task, at, snap) });
   requests = new Requests({ engine, model, front: () => d.snapshot({ maxElements: 1, timeoutMs: 1500 }), os: c.os, taskOptions });
   try {
     const hello = await d.start();
@@ -468,6 +473,13 @@ async function speechCall(m: string, p: Record<string, unknown>): Promise<unknow
   }
 }
 
+/** The newest task, written up without private text, for "Report a bad run". Null before the first task. */
+function report(about: { bungee: string; system: string }): TaskReport | null {
+  const task = journal?.lastWorkTask();
+  if (!journal || !task) return null;
+  return { task: task.task, report: badRun({ task, records: journal.store.read(), about, ...lastScreens.of(task.task) }) };
+}
+
 async function call(m: string, p: Record<string, unknown>): Promise<unknown> {
   if (m.startsWith('speech-')) return speechCall(m, p);
   if (!engine || !driver) throw new Error('The engine has not started.');
@@ -478,6 +490,8 @@ async function call(m: string, p: Record<string, unknown>): Promise<unknown> {
       return snapBackNow(p.how === 'step' ? { how: 'step' } : p.how === 'to' && typeof p.step === 'number' && Number.isInteger(p.step) && p.step >= 0 ? { how: 'to', step: p.step } : { how: 'task' });
     case 'timeline':
       return engine.timeline();
+    case 'report':
+      return report({ bungee: String(p.bungee ?? ''), system: String(p.system ?? '') });
     case 'stop':
       await engine.stop((p.reason as 'person') ?? 'person');
       return true;

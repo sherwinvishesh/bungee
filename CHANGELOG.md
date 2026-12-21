@@ -17,6 +17,8 @@ The first version. What works, and how well it was checked, is in `STATUS.md`; t
 - Screenshots go to a model only when the window's controls cannot be read and the model can see. Password fields are painted black.
 - Safety rules in code: never, always ask (send, pay, publish, delete for good, grant, accept terms, create an account, and more, in 18 languages), risk rules, and three approval levels. An approval is checked again just before acting.
 - Snap back: the last task, the last step, or back to step N. It reverses text, checkboxes, switches, radios, list picks, the clipboard, apps and windows Bungee opened, minimised and full-screen windows, and file renames, moves, copies and moves to the bin. Anything that cannot be undone is said to be so before it happens.
+- When a task can't be finished, a card says what was done, what was tried and what is left, with three choices: Try another way, Snap back, or I'll take it from here.
+- "Report a bad run" saves a file you can read first, without the text you wrote, pictures or anything sent.
 - File tools, only inside folders you approve, with replaced files kept in a vault.
 - Push-to-talk with speech turned into text on this computer (Parakeet TDT 0.6B v2 through sherpa-onnx), downloaded from Settings.
 - Onboarding, Settings with "what leaves this computer", Diagnostics, and Bungee's own Playground for safe practice.
@@ -25,6 +27,8 @@ The first version. What works, and how well it was checked, is in `STATUS.md`; t
 ### Command line and other agents
 
 - `bungee`: open, run, stop, status, steps, snap back, doctor, models (list, pull, probe), key, install and uninstall. `bungee models pull` asks the Ollama on this computer to download a model, after asking you.
+- `bungee selftest`: ten practice tasks on Bungee's own pages with your model, and what to expect from it.
+- `bungee report`: the same report of a bad run from the command line.
 - `npx bungee-irci`: finds the installed app, or downloads, checks and installs it for you only, without admin rights.
 - A Mac build can be signed with an Apple Developer ID and notarised by setting environment variables (`RELEASING.md`, section 5). Updates signed by the same maker keep the person's permission switches. Not yet tried with a real certificate.
 - `bungee mcp`: Bungee's tools for another agent (for example Claude Code or Codex) over MCP. Nothing it sends can approve an action.

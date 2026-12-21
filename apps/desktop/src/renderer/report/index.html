@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+<title>Report a bad run</title>
+<link rel="stylesheet" href="../shared/theme.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="grid-ground">
+<header class="top">
+  <svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><defs><mask id="mk"><rect width="100" height="100" fill="#fff"/><path class="m-cut" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></mask></defs><circle class="m-ring" cx="50" cy="45" r="28" mask="url(#mk)"/><path class="m-arrow" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></svg>
+  <span class="brand">Bungee</span><span class="slash" aria-hidden="true">/</span><span class="tag">Report a bad run</span>
+</header>
+
+<main id="empty" class="main" hidden>
+  <h1 id="empty-title" class="title">Nothing to report yet</h1>
+  <p id="empty-text" class="lead">Bungee has not done a task yet. When one goes wrong, open this window again.</p>
+</main>
+
+<main id="report" class="main" hidden>
+  <h1 id="request" class="title"></h1>
+  <p id="facts" class="facts mono"></p>
+  <label for="note" class="tag">What went wrong? (optional)</label>
+  <textarea id="note" class="input" rows="2" maxlength="4000" autocomplete="off" placeholder="It picked the wrong row"></textarea>
+  <div class="text-head"><span id="text-title" class="tag">Everything the file will hold</span></div>
+  <pre id="text" class="text mono" tabindex="0" aria-labelledby="text-title"></pre>
+  <p class="lead">Your request is kept as you said it. Text written in your apps is replaced by its length, and there are no pictures. The file goes only where you save it.</p>
+  <div class="row-actions"><button id="save" class="btn primary" type="button">Save report…</button><span id="msg" class="msg" role="status" aria-live="polite"></span></div>
+</main>
+<script src="main.js"></script>
+</body>
+</html>

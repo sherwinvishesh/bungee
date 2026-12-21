@@ -16,6 +16,12 @@ export const text: Check<string> = (v) => {
   return s.length > 0 && s.length <= LIMITS.textMax ? s : null;
 };
 
+/** What the person says went wrong, for a report. Nothing at all is fine. */
+export const note: Check<string> = (v) => {
+  const t = (v as { note?: unknown } | null | undefined)?.note ?? '';
+  return typeof t === 'string' && t.length <= LIMITS.textMax ? t.trim() : null;
+};
+
 /** The bar's measured size and what it is showing. Main clamps the size; anything else malformed is dropped. */
 export const layout: Check<BarLayout> = (v) => {
   if (typeof v !== 'object' || v === null) return null;

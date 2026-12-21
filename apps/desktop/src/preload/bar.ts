@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('bungee', {
   setMode: (mode: string) => ipcRenderer.send(BAR.setMode, { mode: String(mode) }),
   openSettings: (pane: string) => ipcRenderer.send(BAR.openSettings, { pane: String(pane) }),
   showSettings: () => ipcRenderer.send(BAR.showSettings),
+  report: () => ipcRenderer.send(BAR.report),
   painted: () => ipcRenderer.send(BAR.painted),
   acceptOffer: () => ipcRenderer.send(BAR.acceptOffer),
   snapBack: (how: string, step?: number) => ipcRenderer.send(BAR.snapBack, { how: String(how), ...(typeof step === 'number' ? { step: Number(step) } : {}) }),

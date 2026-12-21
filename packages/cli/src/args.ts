@@ -11,6 +11,7 @@ export type Command =
   | { cmd: 'model-test' }
   | { cmd: 'snap-back'; how: 'task' | 'step' | 'to'; step: number | null }
   | { cmd: 'steps' }
+  | { cmd: 'report'; to: string | null; note: string; yes: boolean }
   | { cmd: 'key'; kind: string; remove: boolean; session: boolean }
   | { cmd: 'open'; release: string | null; yes: boolean }
   | { cmd: 'install'; release: string | null; yes: boolean; fromSource: boolean }
@@ -62,6 +63,10 @@ Usage:
   bungee snap-back             Put back everything the last task changed
   bungee snap-back step        Undo only its last step
   bungee snap-back to <n>      Put back the steps after step n
+  bungee report [--to <folder>] [--note "<what went wrong>"] [--yes]
+                               Write up the last task so someone can fix what went wrong.
+                               Shows you everything first, then saves it in the folder you
+                               name, or this one. Nothing is sent anywhere
   bungee status                Show what Bungee is doing
   bungee doctor                Check this computer, permissions and models, and say how
                                to fix what is missing. Works when Bungee is not running
@@ -120,6 +125,8 @@ export function parseArgs(argv: string[]): Parsed {
   let app: string | null = null;
   let release: string | null = null;
   let scene: string | null = null;
+  let to: string | null = null;
+  let note = '';
   let timeoutMs: number | null = null;
   const words: string[] = [];
   let help = false;
@@ -150,6 +157,8 @@ export function parseArgs(argv: string[]): Parsed {
     else if (a === '--release') release = value();
     else if (a === '--app') app = value();
     else if (a === '--scene') scene = value();
+    else if (a === '--to') to = value();
+    else if (a === '--note') note = value();
     else if (a === '--timeout') {
       const n = Number(value());
       if (!Number.isFinite(n) || n <= 0) throw new UsageError('--timeout takes a number of seconds.');
@@ -199,6 +208,9 @@ export function parseArgs(argv: string[]): Parsed {
     case 'steps':
       if (rest.length) throw new UsageError('bungee steps takes no words after it.');
       return { ...base, command: { cmd: 'steps' } };
+    case 'report':
+      if (rest.length) throw new UsageError('bungee report takes no words after it. Use --note "<what went wrong>".');
+      return { ...base, command: { cmd: 'report', to, note, yes: flags.yes } };
     case 'snap-back': {
       if (rest.length === 0) return { ...base, command: { cmd: 'snap-back', how: 'task', step: null } };
       if (rest.length === 1 && rest[0] === 'step') return { ...base, command: { cmd: 'snap-back', how: 'step', step: null } };
