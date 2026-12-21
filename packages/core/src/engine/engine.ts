@@ -17,7 +17,7 @@ import { WELL_KNOWN_FOLDERS, type InstantStep, type OsFamily } from '../instant/
 import { basic } from '../gate/normalise';
 import { ProviderError, type ChatMessage, type ContentPart, type ModelProvider, type TurnEvent, type TurnRequest, type Usage } from '../model/types';
 import { placeOf, samePlace, type Journal, type Reversibility, type Undo } from './journal';
-import { beforeBlock, contextBlock, DEFAULT_SCREEN, describeScreen, fileToolsBlock, inMenuBar, INSTRUCTIONS, pastBlock, retryBlock, screenBlock, spokenBlock, type ScreenOptions } from './prompt';
+import { beforeBlock, contextBlock, DEFAULT_SCREEN, describeScreen, fileToolsBlock, inMenuBar, instructionsFor, pastBlock, retryBlock, screenBlock, spokenBlock, type ScreenOptions } from './prompt';
 import { resolveFlags, tryOut, type Flags } from './flags';
 import { findPlanted } from './planted';
 import { screenSoundsLike, soundsLike } from './sounds';
@@ -1846,7 +1846,8 @@ export class Engine {
       if (prev && prev.role === t.role) prev.content.push(...parts);
       else messages.push({ role: t.role, content: parts });
     });
-    return { system: o.fileFolders.length ? `${INSTRUCTIONS}\n\n${fileToolsBlock(o.fileFolders)}` : INSTRUCTIONS, messages, schema: REPLY_SCHEMA, maxOutputTokens: o.maxOutputTokens, temperature: 0, thinking: o.thinking };
+    const told = instructionsFor(o.flags);
+    return { system: o.fileFolders.length ? `${told}\n\n${fileToolsBlock(o.fileFolders)}` : told, messages, schema: REPLY_SCHEMA, maxOutputTokens: o.maxOutputTokens, temperature: 0, thinking: o.thinking };
   }
 
   private async openStream(r: Running, req: TurnRequest, signal: AbortSignal) {

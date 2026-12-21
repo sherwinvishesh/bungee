@@ -4,7 +4,7 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { contextBlock, DEFAULT_SCREEN, describeScreen, INSTRUCTIONS, REPLY_SCHEMA, screenBlock, type ModelAction, type ScreenOptions } from '@bungee/core';
+import { contextBlock, DEFAULT_SCREEN, describeScreen, instructionsFor, REPLY_SCHEMA, screenBlock, type Flags, type ModelAction, type ScreenOptions } from '@bungee/core';
 import type { Snapshot, SnapshotElement } from '@bungee/driver';
 import { parseModel, resolveModel } from '../src/models';
 import { costFor } from '../src/prices';
@@ -33,7 +33,7 @@ export interface Item extends Taken {
 /** Where the proven solutions are kept: one folder for everyday driving, one per set of behaviours being measured. */
 export const bankName = (tryOut?: readonly string[]): string => ['steps', ...(tryOut ?? []).filter((f) => !SAME_SCREENS.has(f))].join('+');
 /** Behaviours that change what is made of a screen, not what is on it: they share the everyday folder. */
-const SAME_SCREENS: ReadonlySet<string> = new Set(['whole-text', 'count-said']);
+const SAME_SCREENS: ReadonlySet<string> = new Set(['whole-text', 'count-said', 'made-up-names']);
 
 export function readBank(dir = resolve('sandbox', 'steps')): BankEntry[] {
   if (!existsSync(dir)) throw new Error('The step bank is empty. Fill it first: node scripts/gauntlet.mjs prove');
@@ -143,6 +143,8 @@ export interface BankOptions {
   only?: string[];
   /** Screens from reported runs. */
   reported?: BankEntry[];
+  /** Which behaviours are on, for the words the model is given. */
+  flags?: Flags;
 }
 
 /** Shows the model each screen once, with the step in words, and sees whether it picks the right control. */
@@ -167,7 +169,7 @@ export async function accuracy(bank: BankEntry[], spec: string, o: BankOptions, 
         const text = [`Task: ${askFor(s)}`, contextBlock({ now: new Date(), os: 'macOS', running: app ? [{ name: app, front: true }] : [], installed: [], using: app ? { app } : null }), screenBlock(seen)].join('\n\n');
         let first: ModelAction | undefined;
         try {
-          const reply = provider.stream({ system: INSTRUCTIONS, messages: [{ role: 'user', content: [{ type: 'text', text }] }], schema: REPLY_SCHEMA, maxOutputTokens: 2000, temperature: 0, thinking: 'low' }, AbortSignal.timeout(60_000));
+          const reply = provider.stream({ system: instructionsFor(o.flags), messages: [{ role: 'user', content: [{ type: 'text', text }] }], schema: REPLY_SCHEMA, maxOutputTokens: 2000, temperature: 0, thinking: 'low' }, AbortSignal.timeout(60_000));
           for await (const e of reply) {
             if (e.type === 'action') first ??= e.action;
             else if (e.type === 'usage') costUsd += costFor(model.price, e.usage) ?? 0;

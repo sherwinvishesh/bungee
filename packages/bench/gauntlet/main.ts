@@ -100,7 +100,7 @@ try {
     const out = await sweep({ name: plain[0], models: list('model'), tasks: opt.set ? setOf(opt.set[0]!) : list('tasks'), ...(opt.exam ? { exam: opt.exam[0]! } : {}), runs: num('runs', 3), seeds: list('seed').length ? list('seed').map(Number) : [1], variations: variations(), flags: resolveFlags(list('flag')), budget: num('budget', 5), best: opt.best !== undefined }, say);
     say(`${out.filter((x) => x.ok).length} of ${out.length} runs passed.`);
   } else if (cmd === 'explore' && plain[0]) await explore(plain[0] as RealAppName, SAMPLES[plain[0]] ?? null, plain.slice(1), say);
-  else if (cmd === 'bank') await bankReport(list('model'), { budget: num('budget', 1), only: plain, reported: readReported(), from: bankName(tryOut(resolveFlags(list('flag'))).tryOut), ...(list('flag').includes('whole-text') ? { screen: { ...DEFAULT_SCREEN, whole: true } } : {}) }, say);
+  else if (cmd === 'bank') await bankReport(list('model'), { budget: num('budget', 1), only: plain, reported: readReported(), from: bankName(tryOut(resolveFlags(list('flag'))).tryOut), flags: resolveFlags(list('flag')), ...(list('flag').includes('whole-text') ? { screen: { ...DEFAULT_SCREEN, whole: true } } : {}) }, say);
   else if (cmd === 'from-report' && plain[0]) fromReport(plain[0], { screen: num('screen', 0), ...(opt.press ? { press: opt.press[0]! } : {}), ...(opt.step ? { step: opt.step[0]! } : {}) }, say);
   else if (cmd === 'lock') {
     const was = readLock();

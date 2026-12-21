@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { INSTRUCTIONS, instructionsFor } from '@bungee/core';
 import { findNames } from '../../../scripts/generality-check.mjs';
 import { ZOO } from '../gauntlet/zoo';
 
@@ -19,6 +20,23 @@ describe('the generality check', () => {
     expect(names("// Notes does this\nimport x from './Notes';")).toEqual([]);
     expect(names("const a = 'Notestand, notes';")).toEqual([]);
     expect(names("const a = 'https://shop.example.com and https://cinema.example/x';")).toEqual([]);
+  });
+});
+
+describe('what the model is told', () => {
+  const real = (JSON.parse(readFileSync(resolve('scripts/generality.json'), 'utf8')) as { names: string[] }).names;
+  const inText = (text: string): string[] => findNames(`const a = ${JSON.stringify(text)};`, real).map((f) => f.name);
+
+  it('teaches with made-up examples when asked to, and says all the rest the same way', () => {
+    const told = instructionsFor({ 'made-up-names': true });
+    expect(inText(told)).toEqual([]);
+    expect(inText(INSTRUCTIONS).length).toBeGreaterThan(0);
+    const verbs = (t: string) => [...t.matchAll(/^- \{"do":"([a-z]+)"/gm)].map((m) => m[1]);
+    expect(verbs(told)).toEqual(verbs(INSTRUCTIONS));
+    const [a, b] = [told.split('\n'), INSTRUCTIONS.split('\n')];
+    expect(a.length).toBe(b.length);
+    expect(a.filter((l, i) => l !== b[i])).toHaveLength(5);
+    expect(instructionsFor()).toBe(INSTRUCTIONS);
   });
 });
 

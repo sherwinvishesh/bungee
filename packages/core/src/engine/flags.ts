@@ -40,6 +40,10 @@ export const FLAGS = {
     says: 'Doubt a result only when something contradicts it.',
     on: false, since: 'Round 1',
   },
+  'made-up-names': {
+    says: 'Teach with made-up examples, so that no real app or site is the expected one.',
+    on: false, since: 'Round 1',
+  },
 } as const satisfies Record<string, FlagInfo>;
 
 export type Flags = Readonly<Record<string, boolean>>;
