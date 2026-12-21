@@ -6,7 +6,7 @@ import type { Snapshot, SnapshotElement, Target } from '@bungee/driver';
 import { FileJournalStore, Journal, MemoryJournalStore } from '../src/engine/journal';
 import { planUndo, type UndoContext } from '../src/engine/undo-plan';
 import { MAX_SNAP_DESTRUCTIVE, resolveTarget } from '../src/engine/targeting';
-import { describeScreen, screenBlock } from '../src/engine/prompt';
+import { DEFAULT_SCREEN, describeScreen, screenBlock, type ScreenOptions } from '../src/engine/prompt';
 import type { Verdict } from '../src/gate/gate';
 
 const dirs: string[] = [];
@@ -215,6 +215,37 @@ describe('what the model is shown', () => {
     expect(text).toContain('b1 button "Submit"');
     expect(text).toContain('More elements exist');
     expect(text.split('\n').filter((l) => /^\s*t\d+/.test(l))).toHaveLength(9);
+  });
+
+  it('shows text whole when asked to: its line breaks, its end, and how much is missing', () => {
+    const whole = { ...DEFAULT_SCREEN, whole: true };
+    const lineOf = (e: Partial<SnapshotElement> & { role: SnapshotElement['role'] }, o: ScreenOptions = whole) => describeScreen(snap([el({ ref: 'e1', ...e })]), o).split('\n').find((l) => l.includes('e1'))!;
+    // The everyday way loses both the lines and the end.
+    const note = 'Milk\n  Bread\n\nEggs\n';
+    expect(lineOf({ role: 'textarea', name: 'Note', value: note }, DEFAULT_SCREEN)).toContain('value="Milk Bread Eggs"');
+    expect(lineOf({ role: 'textarea', name: 'Note', value: note })).toContain(`value=${JSON.stringify(note)}`);
+    expect(lineOf({ role: 'textarea', name: 'Note', value: 'a\r\nb' })).toContain('value="a\\nb"');
+
+    const long = `${'start '.repeat(300)}${'x'.repeat(500)}${' end'.repeat(100)}`;
+    const shown = lineOf({ role: 'textarea', name: 'Letter', value: long });
+    expect(shown).toMatch(/value="start .*" \(\d+ characters left out here\) ".* end"/);
+    const missing = Number(/\((\d+) characters/.exec(shown)![1]);
+    const parts = /value=("(?:[^"\\]|\\.)*") \(\d+ characters left out here\) ("(?:[^"\\]|\\.)*")/.exec(shown)!;
+    expect((JSON.parse(parts[1]!) as string).length + missing + (JSON.parse(parts[2]!) as string).length).toBe(long.length);
+    // A name is one line to press or read, whatever the page put in it.
+    expect(lineOf({ role: 'button', name: 'Add\n  to   basket' })).toContain('button "Add to basket"');
+    expect(lineOf({ role: 'text', name: 'word '.repeat(80).trim() })).toContain(JSON.stringify('word '.repeat(80).trim()));
+  });
+
+  it('keeps a screen of long texts within bounds, and gives the box with the cursor its share first', () => {
+    const wall = Array.from({ length: 60 }, (_, i) => el({ ref: `t${i}`, role: 'text', name: `${i} ${'word '.repeat(110)}` }));
+    const box = el({ ref: 'box', role: 'textarea', name: 'Reply', value: 'dear all '.repeat(150), focused: true });
+    const s = snap([...wall, box]);
+    const before = describeScreen(s).length;
+    const text = describeScreen(s, { ...DEFAULT_SCREEN, whole: true });
+    expect(text.length).toBeLessThan(before + 6000 + 60 * 50);
+    expect(text).toContain(JSON.stringify('dear all '.repeat(150)));
+    expect(text).toContain('characters left out');
   });
 
   it('never shows a password field value and keeps screen text from closing the block', () => {

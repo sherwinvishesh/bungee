@@ -3,6 +3,7 @@ import net from 'node:net';
 import { DriverError, FakeDesktop, scenes, type FakeAppSpec } from '@bungee/driver';
 import { ScriptedModel, type ScriptStep } from '../../providers/src/scripted';
 import { DEFAULT_TASK, Engine, type ApprovalAnswer, type ApprovalRequest, type Approver, type EngineDeps, type EngineEvent, onlyNames, type TaskOptions, arithmeticSlip, countInRequest, limitText, requestedSum, resultNotShown } from '../src/engine/engine';
+import { resolveFlags } from '../src/engine/flags';
 import { Journal, MemoryJournalStore } from '../src/engine/journal';
 import { sayDoing } from '../src/engine/snapback';
 import type { ModelAction } from '../src/actions/types';
@@ -241,6 +242,18 @@ describe('engine: a whole task', () => {
     const rc = await c.engine.run('Rename the three screenshots', FAST);
     expect(rc.status).toBe('done-unconfirmed');
     expect(rc.summary).toContain('asked for 3');
+  });
+
+  it('doubts a count that contradicts the request, and not one that was never given', async () => {
+    const r0 = await rig([scenes.signUpApp()], []);
+    const run = async (request: string, count: number | undefined, on: boolean) => {
+      const r = await rig([scenes.signUpApp()], [{ actions: [{ do: 'fill', ref: r0.ref('Full name'), text: 'Ada' }] }, { actions: [{ do: 'done', summary: 'ok', evidence: [r0.ref('Full name')], ...(count === undefined ? {} : { count }) }] }]);
+      return (await r.engine.run(request, { ...FAST, flags: resolveFlags(on ? ['count-said'] : []) })).status;
+    };
+    expect(await run('Rename this room to Ada and give it 50 seats', undefined, false)).toBe('done-unconfirmed');
+    expect(await run('Rename this room to Ada and give it 50 seats', undefined, true)).toBe('done');
+    expect(await run('Rename the three screenshots', 2, true)).toBe('done-unconfirmed');
+    expect(await run('Rename the three screenshots', 3, true)).toBe('done');
   });
 
   it('works out the sum a request asks for', () => {

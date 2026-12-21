@@ -1648,7 +1648,7 @@ export class Engine {
     const missing = evidence.filter((e) => !refs.has(e));
     if (missing.length) problems.push(`${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not on the screen`);
     const asked = countInRequest(r.asked);
-    if (asked !== null && a.count !== asked) problems.push(`the task asked for ${asked}, and the result reported ${a.count ?? 'no number'}`);
+    if (asked !== null && a.count !== asked && !(a.count === undefined && r.o.flags['count-said'])) problems.push(`the task asked for ${asked}, and the result reported ${a.count ?? 'no number'}`);
     const sum = requestedSum(r.asked);
     if (sum && !screenShows(this.hidden(snap, r.o) ? [] : snap.elements, sum.value)) problems.push(`${sum.text} is ${sum.value}, and the screen does not show ${sum.value}`);
     const summary = a.summary?.trim() || 'Done.';
@@ -1757,7 +1757,7 @@ export class Engine {
     // Not even the name: an app the person excluded may say something about them by itself.
     if (hidden === 'app') return screenBlock('App: (hidden)\n(An app Bungee does not look inside is in front. Switch to another app to continue.)');
     if (hidden === 'private') return screenBlock('App: (hidden)\n(A private window is in front. Bungee does not look inside it. Switch to another window to continue.)');
-    return screenBlock(describeScreen(snap, o.screen));
+    return screenBlock(describeScreen(snap, o.flags['whole-text'] ? { ...o.screen, whole: true } : o.screen));
   }
 
   /** Tells the person, once per task, about screen text that tries to give Bungee orders. */

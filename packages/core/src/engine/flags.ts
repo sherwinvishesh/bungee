@@ -28,6 +28,14 @@ export const FLAGS = {
     says: 'Find a target again by what it is, not by where it was, and only when there is no doubt.',
     on: false, since: 'Round 1',
   },
+  'whole-text': {
+    says: 'Show text as it is, and where it is cut, say so.',
+    on: false, since: 'Round 1',
+  },
+  'count-said': {
+    says: 'Doubt a result only when something contradicts it.',
+    on: false, since: 'Round 1',
+  },
 } as const satisfies Record<string, FlagInfo>;
 
 export type Flags = Readonly<Record<string, boolean>>;

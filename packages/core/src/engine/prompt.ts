@@ -140,6 +140,8 @@ export function inMenuBar(e: Pick<SnapshotElement, 'role' | 'nativeRole' | 'boun
 export interface ScreenOptions {
   maxElements: number;
   maxValueChars: number;
+  /** Show text with its line breaks, and longer texts whole or with what is missing counted. */
+  whole?: boolean;
 }
 
 export const DEFAULT_SCREEN: ScreenOptions = { maxElements: 220, maxValueChars: 120 };
@@ -153,12 +155,43 @@ function quote(s: string): string {
   return JSON.stringify(s);
 }
 
-function describeElement(e: SnapshotElement, o: ScreenOptions): string {
+/** Boxes a person writes in. The end of what is in one matters as much as its beginning. */
+const WRITTEN_IN: ReadonlySet<string> = new Set(['textarea', 'textfield', 'searchfield', 'combobox', 'terminal']);
+/** How much of one text is shown whole, and how much longer than usual a whole screen may get. */
+const WHOLE = { box: 1500, text: 600, screen: 6000 };
+
+/** Hands out the longer texts on one screen, until the screen is long enough. */
+class Longer {
+  private left = WHOLE.screen;
+  private readonly granted = new Map<string, number>();
+  constructor(elements: readonly SnapshotElement[], private readonly o: ScreenOptions) {
+    // The box with the cursor is what the person is working on, so it gets its share first.
+    for (const e of [...elements.filter((x) => x.focused), ...elements.filter((x) => !x.focused)]) {
+      if (e.secure) continue;
+      const box = WRITTEN_IN.has(e.role) && e.value !== undefined;
+      const text = box ? e.value! : e.role === 'text' ? e.name : '';
+      const want = Math.min(text.length, box ? WHOLE.box : WHOLE.text) - o.maxValueChars;
+      if (want <= 0 || want > this.left) continue;
+      this.left -= want;
+      this.granted.set(e.ref, o.maxValueChars + want);
+    }
+  }
+
+  show(e: SnapshotElement, text: string): string {
+    const all = text.replace(/\r\n?/g, '\n');
+    const max = this.granted.get(e.ref) ?? this.o.maxValueChars;
+    if (all.length <= max) return quote(all);
+    const end = Math.floor(max / 3);
+    return `${quote(all.slice(0, max - end))} (${all.length - max} characters left out here) ${quote(all.slice(-end))}`;
+  }
+}
+
+function describeElement(e: SnapshotElement, o: ScreenOptions, longer: Longer | null): string {
   const parts = [e.ref, e.role];
-  if (e.name) parts.push(quote(clip(e.name, o.maxValueChars)));
+  if (e.name) parts.push(longer && e.role === 'text' ? longer.show(e, e.name) : quote(clip(e.name, o.maxValueChars)));
   else if (e.unnamed) parts.push('(no name)');
   if (e.secure) parts.push('(password field; Bungee will not type here)');
-  else if (e.value !== undefined && e.value !== '') parts.push(`value=${quote(clip(e.value, o.maxValueChars))}`);
+  else if (e.value !== undefined && e.value !== '') parts.push(`value=${longer && WRITTEN_IN.has(e.role) ? longer.show(e, e.value) : quote(clip(e.value, o.maxValueChars))}`);
   if (e.min !== undefined && e.max !== undefined) parts.push(`range=${e.min}..${e.max}`);
   if (e.valueText && e.valueText !== e.value && e.valueText !== e.name) parts.push(`shows=${quote(clip(e.valueText, 60))}`);
   if (e.checked !== undefined) parts.push(e.checked === 'mixed' ? 'mixed' : e.checked ? 'on' : 'off');
@@ -190,7 +223,8 @@ export function describeScreen(snap: Snapshot, o: ScreenOptions = DEFAULT_SCREEN
     elements = elements.filter((e) => keep.has(e.ref));
     cut = true;
   }
-  const lines = elements.map((e) => describeElement(e, o));
+  const longer = o.whole ? new Longer(elements, o) : null;
+  const lines = elements.map((e) => describeElement(e, o, longer));
   if (!lines.length) lines.push('(Bungee could not read any elements in this window.)');
   if (snap.offscreen) lines.push('(More of this window is scrolled out of view.)');
   if (cut) lines.push('(More elements exist but are not listed. Scroll or narrow the task to see them.)');
