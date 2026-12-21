@@ -8,7 +8,7 @@
 //
 //   node scripts/stage-speech.mjs
 
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -41,7 +41,8 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, 'node_modules'), { recursive: true });
 for (const p of packages) {
   // Only what runs: no read-mes or examples.
-  cpSync(join(root, 'node_modules', p), join(out, 'node_modules', p), { recursive: true, filter: (f) => !/\.(md|txt)$/i.test(f) || /licen[cs]e/i.test(f) });
+  // The real folder, not a link to it: a link out of the app breaks its signature.
+  cpSync(realpathSync(join(root, 'node_modules', p)), join(out, 'node_modules', p), { recursive: true, filter: (f) => !/\.(md|txt)$/i.test(f) || /licen[cs]e/i.test(f) });
 }
 // A package.json so require() resolves from this folder.
 writeFileSync(join(out, 'package.json'), JSON.stringify({ name: 'bungee-speech-runtime', private: true }, null, 2) + '\n');

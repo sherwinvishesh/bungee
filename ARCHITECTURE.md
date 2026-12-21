@@ -76,4 +76,6 @@ Everything lives in the app-data folder: `~/Library/Application Support/Bungee` 
 - `npm run test:live`: real model providers, skipped when there is no key or no local server.
 - `npm run test:ui`: the real Electron windows through Playwright.
 - `npm run test:e2e`: the packaged Bungee Dev app on the real desktop, driven through the control channel, acting only in the Playground.
+- `node scripts/gauntlet.mjs`: the Gauntlet, 129 tasks on the real screen, judged by code (`packages/bench/gauntlet/`, method in `docs/v2/METHOD.md`). It drives Bungee Dev's own driver through a socket that only development builds have.
+- `bungee selftest`: ten of the Gauntlet's web pages, shipped in the app, run with the person's own model.
 - `npm run test:soak`, `npm run bench`, `node scripts/check-release.mjs`, `npm run clean-room`: long checks, run before a release.

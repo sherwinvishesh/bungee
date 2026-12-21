@@ -46,6 +46,7 @@ A model can be wrong, confused, hijacked, or simply produce malformed replies.
 - If Bungee cannot tell which app is in front after you answer, it does not act.
 - A click at a point, or a key press, names the app it was decided for. The helper sends nothing if that app has quit or another app's window is on top at that point.
 - The prompt shows a small picture of the target, ringed, so you can see what you are approving. The picture is taken the same way as any other (password fields painted over, Bungee's windows left out) and is shown only to you; it is never sent to a model.
+- Enter asks first when Bungee can't see where the words before it went. That box may be a terminal inside another app, where Enter runs a command. This is a risk rule, so Free run skips it. A text box that calls itself a terminal is treated as one, and that always asks, in Free run too (`packages/core/src/gate/gate.ts`).
 - One yes covers one action. No answer in time means no. There is no auto-approve.
 - Limits on steps, time and cost stop a task that runs away. The same action three times on an unchanged screen stops and asks.
 - "Done" is accepted only after Bungee has looked at the result.
@@ -56,6 +57,11 @@ A model can be wrong, confused, hijacked, or simply produce malformed replies.
 - The control channel has no way to approve, and refuses an approval call even if one were added.
 - A yes counts only from Bungee's approval window: from a real (trusted) click or key press, after a 0.7 s arming delay, with the window focused. While the prompt is open Bungee sends no input of its own, and its own input never reaches its own windows.
 - Bungee leaves out its own windows when it reads or captures the screen.
+
+### Bungee's own practice and test tools
+
+- `bungee selftest` serves its practice pages from 127.0.0.1 on a random port, only while it runs. The server answers only requests addressed to that exact host and port. The pages open in a separate Playground process that can load nothing else, and no step in them is approved by code.
+- The project's test runner drives the desktop through a socket in Bungee Dev's private folder, with the same token as the control channel. That socket, the screen recorder and the code that answers test approvals are left out of release builds. `scripts/check-release.mjs` reads every file of the packaged app and fails if it finds any of them.
 
 ### A hostile MCP caller
 
