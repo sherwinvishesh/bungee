@@ -53,6 +53,7 @@ const state = $<HTMLElement>('state');
 const from = $<HTMLElement>('from');
 const step = $<HTMLElement>('step');
 const message = $<HTMLElement>('message');
+const beyond = $<HTMLElement>('beyond');
 const offer = $<HTMLButtonElement>('offer');
 const tried = $<HTMLElement>('tried');
 const triedRows = $<HTMLUListElement>('tried-rows');
@@ -159,6 +160,8 @@ function render(v: BarView): void {
   from.textContent = v.busy && v.from === 'command line' ? 'Asked from the command line' : v.busy && v.from === 'connected agent' ? 'Asked by a connected agent' : '';
   step.textContent = v.step;
   message.textContent = v.message;
+  beyond.textContent = v.hint;
+  beyond.hidden = !v.hint;
   // A task that was not finished comes back to the person with three choices.
   const back = v.busy ? null : v.offer;
   offer.hidden = handOver.hidden = report.hidden = !back;

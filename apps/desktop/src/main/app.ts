@@ -35,6 +35,7 @@ import {
 import type { PermissionState, PermissionStatus } from '@bungee/driver';
 import type { EngineConfig, EngineModel, FilesConfig, SnapBackHow, SpeechStatus, SubmitOptions, SubmitOutcome, TaskReport, Transcript } from '../shared/engine-protocol';
 import { APPROVE, BAR, ONBOARD, REPORT, SETTINGS, type ApprovalView, type BarView, type PermissionView, type ReportSaved, type ReportView, type TimelineRow, type TimelineView, type VoiceResult, type VoiceStart, type VoiceView } from '../shared/ipc';
+import { beyond } from '../shared/measured';
 import { KINDS, cleanUrl, kindInfo, pullable, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type KeyCheck, type LocalServerView, type KeyStatus, type ModelKind, type ModelStatus, type ProbeView, type SettingsView, type VoiceSettingsView } from '../shared/models';
 import { KeyStore, NoSecretStore } from './keys';
 import { EngineHost } from './engine-host';
@@ -242,6 +243,7 @@ async function ready(): Promise<void> {
     voice: { on: s.talk, ready: false, speakReplies: s.spokenReplies, globalKey: false },
     offer: null,
     asking: false,
+    hint: '',
   };
   bar = new Bar();
   bar.keepPill = s.showPill;
@@ -666,6 +668,12 @@ function keepDisplayAwake(on: boolean): void {
   }
 }
 
+/** Whether this task is past what the chosen model usually manages, in words, or empty. */
+function tooLong(times: number): string {
+  const { kind, model } = settings.get().model;
+  return beyond(kind, model, (view.timeline?.rows.length ?? 0) / times) ?? '';
+}
+
 function onEvent(e: EngineEvent): void {
   control?.broadcast({ ev: 'engine', e });
   switch (e.type) {
@@ -680,6 +688,7 @@ function onEvent(e: EngineEvent): void {
         busy: true,
         paused: false,
         asking: false,
+        hint: '',
         status: 'Starting',
         // What was heard or typed, until the first step: the person sees it was taken right.
         step: `“${e.request}”`,
@@ -720,6 +729,9 @@ function onEvent(e: EngineEvent): void {
       if (e.step !== null && e.status === 'done' && view.timeline?.task === e.task) {
         const row: TimelineRow = { step: e.step, label: e.label ?? sentence(e.described), mark: e.reversibility ?? 'may-not', why: null, back: null };
         setView({ timeline: { ...view.timeline, rows: [...view.timeline.rows.filter((r) => r.step !== e.step), row] } });
+        // Twice the length of a long practice task: by then it is a long one, or it is going badly.
+        const hint = view.hint ? '' : tooLong(2);
+        if (hint) setView({ hint });
       }
       return;
     case 'note':
@@ -740,7 +752,7 @@ function onEvent(e: EngineEvent): void {
         : null;
       // A question for the person: the bar opens for the answer, typed or spoken.
       const asking = e.result.status === 'needs-person' && Boolean(e.result.question);
-      setView({ busy: false, paused: false, step: '', status: w.status, tone: w.tone, message: e.result.summary, offer, asking });
+      setView({ busy: false, paused: false, step: '', status: w.status, tone: w.tone, message: e.result.summary, offer, asking, hint: e.result.status === 'failed' || e.result.status === 'limit' ? tooLong(1) : '' });
       keepDisplayAwake(false);
       pendingFrom = null;
       void refreshTimeline();
@@ -1464,7 +1476,7 @@ function collapseBar(): void {
   if (!view.busy) {
     // Esc or a click away: what was shown has been seen, and an offer or a question not taken is let go.
     offered = null;
-    setView({ message: '', step: '', status: 'Ready', tone: 'neutral', offer: null, asking: false });
+    setView({ message: '', step: '', status: 'Ready', tone: 'neutral', offer: null, asking: false, hint: '' });
   }
   bar.letGo();
 }

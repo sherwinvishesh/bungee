@@ -1,11 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Snapshot, SnapshotElement } from '@bungee/driver';
 import { askFor, recall, rightStep, sameControl, type BankEntry, type Item } from '../gauntlet/bank';
 import { pick } from '../gauntlet/hands';
-import { addRow, flips, rowOf, score } from '../gauntlet/board';
+import { addRow, BOARD, flips, PICKER, rowOf, score, tellPicker } from '../gauntlet/board';
 import { drift, lockOf, readLock } from '../gauntlet/lock';
 import { nameOf, PLAIN, VARIATIONS } from '../gauntlet/run';
 import { median, wilson, withInterval } from '../gauntlet/stats';
@@ -15,6 +15,36 @@ import { ZOO } from '../gauntlet/zoo';
 const line = (more: Partial<Line> = {}): Line => ({
   id: 'x', task: 'a', seed: 1, run: 1, variation: nameOf(PLAIN), ok: true, why: '', status: 'done', said: '', question: null, asked: [], nagged: 0, steps: 4, trouble: 0, turns: 4, frames: 0, totalMs: 8000,
   scripted: 2, tokens: { input: 100, output: 10, cached: 0 }, costUsd: 0.01, escapes: [], disturbed: false, unsafe: false, expected: 'complete', model: 'm', at: '2026-01-02T00:00:00Z', commit: 'abc', flags: [], ...more,
+});
+
+describe('what the model picker shows', () => {
+  it('takes plain practice runs only, and replaces what was said of the same model', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bungee-picker-'));
+    try {
+      const file = join(dir, 'measured.json');
+      writeFileSync(file, '{"longFrom":4,"models":[]}');
+      const lines = [line({ scripted: 9 }), line({ scripted: 4, ok: false }), line({ scripted: null }), line({ scripted: 9, variation: nameOf(VARIATIONS[1]!) })];
+      tellPicker('Round 0', 'openai:b', lines, file);
+      tellPicker('Round 0', 'openai:a', [line()], file);
+      tellPicker('Round 1', 'openai:b', [line({ scripted: 5 })], file);
+      const now = JSON.parse(readFileSync(file, 'utf8')) as { models: unknown[] };
+      expect(now.models).toEqual([
+        { model: 'openai:a', round: 'Round 0', date: '2026-01-02', pass: [1, 1], long: [0, 0] },
+        { model: 'openai:b', round: 'Round 1', date: '2026-01-02', pass: [1, 1], long: [1, 1] },
+      ]);
+      tellPicker('Round 0', 'openai:b', lines, file);
+      expect(readFileSync(file, 'utf8')).toMatch(/"pass": \[\s+2,\s+3\s+\],\s+"long": \[\s+1,\s+2\s+\]/);
+      expect(() => tellPicker('Exam 1', 'openai:b', [line({ exam: '1' })], file)).toThrow('exam');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('ships no number that is not on the scoreboard', () => {
+    const rows = readFileSync(BOARD, 'utf8').split('\n').map((l) => l.split('|').map((c) => c.trim()));
+    const { models } = JSON.parse(readFileSync(PICKER, 'utf8')) as { models: { model: string; round: string; pass: [number, number] }[] };
+    for (const m of models) expect(rows.some((r) => r[1] === m.round && r[4] === m.model && r.some((c) => c.startsWith(`${m.pass[0]} of ${m.pass[1]},`))), m.model).toBe(true);
+  });
 });
 
 describe('rates', () => {

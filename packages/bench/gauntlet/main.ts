@@ -1,6 +1,6 @@
 import { DEFAULT_SCREEN, resolveFlags, tryOut } from '@bungee/core';
 import { bankName, bankReport } from './bank';
-import { addRow, flips, rowOf, told } from './board';
+import { addRow, flips, rowOf, tellPicker, told } from './board';
 import { checkZoo, isPage, pagesOf } from './check-zoo';
 import { explore } from './explore';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -37,15 +37,16 @@ const HELP = `Usage: node scripts/gauntlet.mjs <command>
   from-report <file> [--screen 3] [--press "button:Its name"] [--step "what it should do there"]
                                         read a saved report of a bad run, and turn one of its screens into a regression test; needs no screen
   lock [write]                          check that no frozen task has changed; with write, freeze them
-  board <run name> [--against <run name>] [--round "Round 0"]
-                                        what a run scored and which tasks changed sides; with --round, add its row to the scoreboard
+  board <run name> [--against <run name>] [--round "Round 0" [--picker]]
+                                        what a run scored and which tasks changed sides; with --round, add its row to the scoreboard,
+                                        and with --picker, show its numbers in the app's model picker
   sight [--times 6] [--wait 0,4000]      how soon a fresh window's contents are seen, with no model`;
 
 const [cmd, ...rest] = process.argv.slice(2);
 const opt: Record<string, string[]> = {};
 const plain: string[] = [];
 for (let i = 0; i < rest.length; i++) {
-  if (rest[i] === '--best') opt.best = [];
+  if (rest[i] === '--best' || rest[i] === '--picker') opt[rest[i]!.slice(2)] = [];
   else if (rest[i]!.startsWith('--')) (opt[rest[i]!.slice(2)] ??= []).push(rest[++i] ?? '');
   else plain.push(rest[i]!);
 }
@@ -114,6 +115,7 @@ try {
       process.exitCode = changed.length === 0 ? 0 : 1;
     }
   } else if (cmd === 'board' && plain[0]) {
+    if (opt.picker && !opt.round) throw new Error('--picker shows only numbers that are on the scoreboard. Add --round "<name>".');
     const lines = readSweep(plain[0]);
     if (lines.length === 0) throw new Error(`There is no run called ${plain[0]}.`);
     for (const model of new Set(lines.map((l) => l.model))) {
@@ -126,6 +128,7 @@ try {
         say(`  now passing less: ${f.broken.join(', ') || 'none'}`);
       }
       if (opt.round) addRow(rowOf(opt.round[0]!, model, mine));
+      if (opt.picker) tellPicker(opt.round![0]!, model, mine);
     }
   } else if (cmd === 'sight') await sight(num('times', 6), list('wait').length ? list('wait').map(Number) : [0], say);
   else {

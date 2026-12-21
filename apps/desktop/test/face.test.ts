@@ -20,6 +20,7 @@ function view(over: Partial<BarView> = {}): BarView {
     voice: { on: true, ready: true, speakReplies: false, globalKey: true },
     offer: null,
     asking: false,
+    hint: '',
     ...over,
   };
 }

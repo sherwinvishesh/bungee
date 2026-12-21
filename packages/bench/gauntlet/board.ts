@@ -1,7 +1,7 @@
 // Turns the lines of a sweep into a row of docs/v2/SCOREBOARD.md, and says which tasks
 // changed sides between two sweeps. The row is only ever appended.
 
-import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { nameOf, PLAIN, VARIATIONS } from './run';
 import { median, withInterval } from './stats';
@@ -126,6 +126,19 @@ export function flips(before: readonly Line[], after: readonly Line[]): { fixed:
 export function addRow(row: string, file = BOARD): void {
   if (!existsSync(file)) writeFileSync(file, HEAD);
   appendFileSync(file, `${row}\n`);
+}
+
+/** What the app's model picker shows. Written here and nowhere else, next to a row of the scoreboard. */
+export const PICKER = resolve('apps', 'desktop', 'src', 'shared', 'measured.json');
+
+export function tellPicker(round: string, model: string, lines: readonly Line[], file = PICKER): void {
+  if (lines.some((l) => l.exam)) throw new Error('An exam is not a practice run. The picker shows practice runs only.');
+  const was = JSON.parse(readFileSync(file, 'utf8')) as { longFrom: number; models: { model: string }[] };
+  const straight = lines.filter((l) => l.variation === plain);
+  const long = straight.filter((l) => (l.scripted ?? 0) >= was.longFrom);
+  const now = { model, round, date: one(lines.map((l) => l.at.slice(0, 10))), pass: score(lines).pass, long: [long.filter((l) => l.ok).length, long.length] };
+  const models = [...was.models.filter((m) => m.model !== model), now].sort((a, b) => a.model.localeCompare(b.model));
+  writeFileSync(file, `${JSON.stringify({ longFrom: was.longFrom, models }, null, 2)}\n`);
 }
 
 /** A readable form for the terminal. */

@@ -38,6 +38,7 @@ function view(over: Partial<BarView> = {}): BarView {
     voice: { on: true, ready: true, speakReplies: false, globalKey: true },
     offer: null,
     asking: false,
+    hint: '',
     ...over,
   };
 }
@@ -301,6 +302,11 @@ describe.skipIf(!ENABLED)('the pill, in Bungee itself', () => {
     expect(await bar.textContent('#tried-rows')).toContain('Nothing changed.');
     const choices = () => bar.locator('#status .actions .btn:visible').allInnerTexts();
     expect(await choices()).toEqual(['Try another way', 'Snap back', 'I’ll take it from here']);
+    // Nothing is said of the model unless there is something to say.
+    expect(await bar.isVisible('#beyond')).toBe(false);
+    await b.barView({ ...failed, hint: 'Long tasks are hard for this model.' });
+    await waitFor('the word on the model', () => bar.isVisible('#beyond'));
+    await b.barView(failed);
     // One Snap back on show, not two.
     expect(await bar.isVisible('#tl-snap')).toBe(false);
     // Nothing to put back: two choices.

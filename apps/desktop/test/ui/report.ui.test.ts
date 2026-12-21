@@ -55,6 +55,7 @@ describe.skipIf(!ENABLED)('Report a bad run, in Bungee itself', () => {
     voice: { on: true, ready: true, speakReplies: false, globalKey: true },
     offer: { label: 'Try another way', request: 'write the message', tried: [] },
     asking: false,
+    hint: '',
   });
 
   async function fromTheCard(): Promise<Page> {

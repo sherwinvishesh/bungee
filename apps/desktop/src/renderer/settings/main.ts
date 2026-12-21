@@ -1,6 +1,7 @@
 // Settings: choose the model, keep its key, see what leaves this computer, and set how Bungee acts.
 // A key typed here goes to the main process once and is never shown again, only its state.
 
+import { achieved } from '../../shared/measured';
 import { prettyShortcut, shortcutFromKeys, shortcutProblem } from '../../shared/shortcut';
 import { kindInfo, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type KeyCheck, type KindInfo, type ModelChoice, type ModelKind, type ProbeView, type SettingsView } from '../../shared/models';
 
@@ -50,6 +51,7 @@ const kindsEl = $('kinds');
 const modelName = $<HTMLInputElement>('model-name');
 const modelList = $<HTMLDataListElement>('model-list');
 const modelHelp = $('model-help');
+const modelMeasured = $('model-measured');
 const urlField = $('url-field');
 const baseUrl = $<HTMLInputElement>('base-url');
 const urlHelp = $('url-help');
@@ -157,6 +159,14 @@ function pick(kind: ModelKind, user: boolean): void {
 // ---------------------------------------------------------------------------
 // The form for the chosen provider
 
+modelName.addEventListener('input', () => renderAchieved(kindInfo(draft)));
+
+/** What the model in the box did in Bungee's own tests, as it is typed or chosen. */
+function renderAchieved(info: KindInfo): void {
+  modelMeasured.textContent = achieved(info.kind, modelName.value.trim() || info.defaultModel);
+  modelMeasured.hidden = !modelMeasured.textContent;
+}
+
 function renderConfig(info: KindInfo): void {
   urlField.hidden = !info.takesUrl;
   baseUrl.placeholder = DEFAULT_URL[info.kind] ?? 'http://127.0.0.1:1234/v1';
@@ -176,6 +186,7 @@ function renderConfig(info: KindInfo): void {
       : info.suggestions.length
         ? `Suggested: ${info.suggestions.join(', ')}.`
         : '';
+  renderAchieved(info);
 
   const usesKey = info.needsKey || info.kind === 'openai-compatible';
   keyField.hidden = !usesKey;

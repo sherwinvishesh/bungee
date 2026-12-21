@@ -58,6 +58,8 @@ export interface BarView {
   offer: { label: string; request: string; tried: { what: string; why: string }[] } | null;
   /** The last task ended with a question for the person: the panel opens for the answer. */
   asking: boolean;
+  /** Said once when a task runs longer than the chosen model usually manages. Empty most of the time. */
+  hint: string;
 }
 
 /** Push-to-talk, as the bar needs it. */
