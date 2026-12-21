@@ -201,6 +201,11 @@ export interface Snapshot {
   truncated: boolean;
   /** Something in the window is scrolled out of view. Everything in view is still listed. */
   offscreen?: boolean;
+  /**
+   * A drop-down's list or a right-click menu is open in front of the window. Its rows come first in
+   * `elements`, found by their place on the screen or by the focus; or it is 'unlisted', when nothing leads to them.
+   */
+  openList?: 'place' | 'focus' | 'unlisted';
   /** A secure field has keyboard focus. Frames must be held back. */
   secureFocus: boolean;
   /** The session is locked, or another user has the console. Nothing may be done. */

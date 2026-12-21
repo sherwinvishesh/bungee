@@ -404,7 +404,7 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
 
     case "select":
         let option = (a.str("option") ?? "").trimmingCharacters(in: .whitespaces)
-        return withTarget(a) { el, _, role in selectOption(el, role: role, option: option) }
+        return withTarget(a) { el, pid, role in selectOption(el, pid: pid, role: role, option: option, drive: drive) }
 
     case "openApp":
         return openApp(a.str("name") ?? "", activate: true)
@@ -482,19 +482,36 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
     }
 }
 
-func selectOption(_ el: AXUIElement, role: String, option: String) -> Receipt {
+func selectOption(_ el: AXUIElement, pid: pid_t, role: String, option: String, drive: Bool) -> Receipt {
     func same(_ s: String?) -> Bool { (s ?? "").trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(option) == .orderedSame }
     switch role {
     case "popup":
         if same(axStr(el, "AXValue")) { return .good("accessibility") }
-        guard pressed(el) else { return .bad("not-supported", "The menu did not open.") }
+        if offersPress(el) {
+            guard pressed(el) else { return .bad("not-supported", "The menu did not open.") }
+        } else {
+            let r = pointerPress(el, pid: pid, drive: drive)
+            if !r.ok { return r }
+        }
+        let appEl = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appEl, 0.75)
         var menu: AXUIElement?
+        var unread = false
         for _ in 0..<25 {
-            menu = axEls(el, "AXChildren").first { axStr($0, "AXRole") == "AXMenu" }
+            menu = menuOf(el)
+            if menu == nil, trying.contains("open-list") {
+                switch openList(appEl, pid: pid) {
+                case .none: unread = false
+                case .listed(let l, _): menu = l
+                case .unlisted: unread = true
+                }
+            }
             if menu != nil { break }
             usleep(20_000)
         }
-        guard let menu else { return .bad("not-supported", "The menu did not open.") }
+        guard let menu else {
+            return .bad("not-supported", unread ? "The list is open, but what is in it can't be read." : "The menu did not open.")
+        }
         if let item = axEls(menu, "AXChildren").first(where: { same(axStr($0, "AXTitle")) }) {
             return pressed(item) ? .good("accessibility") : .bad("not-supported", "The option could not be chosen.")
         }

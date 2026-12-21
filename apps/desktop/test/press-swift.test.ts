@@ -45,6 +45,26 @@ describe('the Mac helper: pressing', () => {
     expect(pointer.indexOf('guard drive')).toBeLessThan(pointer.indexOf('clickAt('));
   });
 
+  it('looks for an open list only when asked to, and never takes the menu bar for one', () => {
+    const ax = read('AX.swift');
+    const uses = readdirSync(dir).flatMap((f) => read(f).split('\n').filter((l) => /\bopenList\(appEl/.test(l)));
+    expect(uses).toHaveLength(2);
+    expect(ax).toContain('trying.contains("open-list") ? openList(appEl, pid: pid) : .none');
+    expect(read('Act.swift')).toMatch(/trying\.contains\("open-list"\) \{\n\s+switch openList\(appEl/);
+    expect(read('OpenList.swift')).toContain('if role == "AXMenuBar" { return nil }');
+    // Read once: before the window, and passed over if the window has it too.
+    const window = ax.slice(ax.indexOf('func readWindow('));
+    expect(window.indexOf('walkOpenList(open)')).toBeLessThan(window.indexOf('"AXSheet"'));
+    expect(ax).toContain('if let l = openOne, CFEqual(l, el) { return }');
+  });
+
+  it('opens a drop-down with the pointer only when a press is not on offer', () => {
+    const act = read('Act.swift');
+    const body = act.slice(act.indexOf('func selectOption('));
+    expect(body.indexOf('if offersPress(el) {')).toBeGreaterThan(0);
+    expect(body.indexOf('if offersPress(el) {')).toBeLessThan(body.indexOf('pointerPress('));
+  });
+
   it('gives apps back their usual way of answering, both when told to stop and when Bungee is gone', () => {
     expect(read('main.swift').match(/woken\.letGo\(\)/g)).toHaveLength(2);
   });

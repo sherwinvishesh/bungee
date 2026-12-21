@@ -123,6 +123,7 @@ export class Recorder {
       count: elements.length,
       truncated: s.truncated,
       offscreen: s.offscreen === true,
+      ...(s.openList ? { openList: s.openList } : {}),
       ...(same === this.lastElements ? {} : { elements }),
     });
     this.lastElements = same;

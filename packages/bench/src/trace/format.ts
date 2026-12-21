@@ -6,7 +6,7 @@
 //
 // The recorder only writes down what it sees; all judgement is in read.ts and why.ts.
 
-import type { ActionReceipt, DriverAction, ElementState, Rect, SnapshotElement } from '@bungee/driver';
+import type { ActionReceipt, DriverAction, ElementState, Rect, Snapshot, SnapshotElement } from '@bungee/driver';
 
 export interface TraceRun {
   trace: 1;
@@ -58,6 +58,7 @@ export type LogLine = { t: number } & (
       count: number;
       truncated: boolean;
       offscreen: boolean;
+      openList?: Snapshot['openList'];
       /** Left out when the screen is exactly as in the snapshot before it. */
       elements?: TraceElement[];
     }

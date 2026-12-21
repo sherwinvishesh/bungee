@@ -32,6 +32,10 @@ export const FLAGS = {
     says: 'Show text as it is, and where it is cut, say so.',
     on: false, since: 'Round 1',
   },
+  'open-list': {
+    says: 'A list that is open is part of what is on the screen, whoever draws it.',
+    on: false, since: 'Round 1',
+  },
   'count-said': {
     says: 'Doubt a result only when something contradicts it.',
     on: false, since: 'Round 1',

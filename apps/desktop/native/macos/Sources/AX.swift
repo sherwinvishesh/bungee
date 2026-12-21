@@ -274,6 +274,8 @@ final class Walker {
     fileprivate var walkingPages = false
     /// The part of the page that shows, while a page is being walked.
     private var pageEdges: [CGRect] = []
+    /// The open list in front of the window. It has been read already and is not read twice.
+    fileprivate var openOne: AXUIElement?
     /// Controls on pages that a person would press, and how many of them say they can be.
     private var pageControls = 0
     private var pagePressable = 0
@@ -296,6 +298,7 @@ final class Walker {
             return
         }
         visited += 1
+        if let l = openOne, CFEqual(l, el) { return }
         guard let a = axMany(el, BASE_ATTRS) else { return }
         let axRole = a["AXRole"] as? String ?? "AXUnknown"
         let sub = a["AXSubrole"] as? String
@@ -441,6 +444,19 @@ extension Walker {
         }
     }
 
+    /// The rows of a list that is open in front of the window. They have a place on the screen,
+    /// unlike the commands of a menu that is read without being opened.
+    func walkOpenList(_ list: AXUIElement) {
+        openOne = list
+        let rows = axEls(list, "AXChildren")
+        if rows.count > MENU_ITEMS_MAX { offscreen = true }
+        for row in rows.prefix(MENU_ITEMS_MAX) {
+            guard let title = axStr(row, "AXTitle"), !title.isEmpty else { continue }
+            guard addMenu(row, title: title, depth: 1, parent: nil, expanded: menuOf(row) != nil ? false : nil) != nil else { return }
+            if let f = axFrame(row), f.width > 0, f.height > 0 { out[out.count - 1]["bounds"] = rectJSON(f) }
+        }
+    }
+
     private func walkMenu(_ owner: AXUIElement, shown: [String], depth: Int, parent: String) {
         guard let menu = menuOf(owner) else { return }
         for item in axEls(menu, "AXChildren").prefix(MENU_ITEMS_MAX) {
@@ -556,9 +572,10 @@ func windowJSON(_ win: AXUIElement, app: NSRunningApplication) -> [String: Any] 
 }
 
 /// Reads a window, the app's menus and the pages in the window, in that order.
-func readWindow(_ appEl: AXUIElement, pid: pid_t, win: AXUIElement?, menus: Bool, focused: AXUIElement?, deadline: Double, maxElements: Int) -> Walker {
+func readWindow(_ appEl: AXUIElement, pid: pid_t, win: AXUIElement?, menus: Bool, focused: AXUIElement?, deadline: Double, maxElements: Int, open: AXUIElement? = nil) -> Walker {
     let walker = Walker(deadline: deadline, maxElements: maxElements, clipRect: win.flatMap { axFrame($0) },
                         focused: focused, defaultButton: win.flatMap { axEl($0, "AXDefaultButton") })
+    if let open { walker.walkOpenList(open) }
     if let win {
         // Sheets and dialogs attached to the window come first: they are what the person sees on top.
         for sheet in axEls(win, "AXChildren") where axStr(sheet, "AXRole") == "AXSheet" {
@@ -632,7 +649,10 @@ func snapshot(_ p: Params) throws -> [String: Any] {
 
     let win = targetWindow(appEl, windowId: p.str("window"), pid: pid)
     let menus = win != nil || p.str("window") == nil
-    func read(_ deadline: Double) -> Walker { readWindow(appEl, pid: pid, win: win, menus: menus, focused: focusedEl, deadline: deadline, maxElements: maxEls) }
+    let list = trying.contains("open-list") ? openList(appEl, pid: pid) : .none
+    var open: AXUIElement?
+    if case .listed(let l, _) = list { open = l }
+    func read(_ deadline: Double) -> Walker { readWindow(appEl, pid: pid, win: win, menus: menus, focused: focusedEl, deadline: deadline, maxElements: maxEls, open: open) }
     var walker = read(started + timeout)
     if trying.contains("full-tree"), walker.pageHalfAwake, woken.wake(appEl, pid: pid) {
         let end = nowMs() + WAKE_MS
@@ -643,11 +663,17 @@ func snapshot(_ p: Params) throws -> [String: Any] {
     }
     let id = snapshots.put(StoredSnapshot(pid: pid, elements: walker.els, roles: walker.roles, names: walker.names,
                                           window: win.map { windowIdOf($0, pid: pid) }, known: walker.truncated ? [] : walker.known, maxElements: maxEls))
-    return [
+    var d: [String: Any] = [
         "id": id, "takenAt": Date().timeIntervalSince1970 * 1000, "app": appJSON(app),
         "window": win.map { windowJSON($0, app: app) } ?? NSNull(), "elements": walker.out, "truncated": walker.truncated, "offscreen": walker.offscreen,
         "secureFocus": secureFocus, "screenLocked": locked, "elapsedMs": nowMs() - started,
     ]
+    switch list {
+    case .none: break
+    case .listed(_, let by): d["openList"] = by
+    case .unlisted: d["openList"] = "unlisted"
+    }
+    return d
 }
 
 // MARK: - Finding an element again

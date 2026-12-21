@@ -214,6 +214,8 @@ export function describeScreen(snap: Snapshot, o: ScreenOptions = DEFAULT_SCREEN
   const head: string[] = [];
   if (snap.app) head.push(`App: ${snap.app.name}`);
   if (snap.window) head.push(`Window: ${quote(clip(snap.window.title, 100))}`);
+  if (snap.openList === 'unlisted') head.push("(A list is open in front of this window, and Bungee can't read what is in it. The page behind it is not gone. Press escape to close it.)");
+  else if (snap.openList) head.push('(A list is open in front of this window. Its rows come first. The page behind it is not gone.)');
   let elements = snap.elements;
   let cut = snap.truncated;
   if (elements.length > o.maxElements) {
