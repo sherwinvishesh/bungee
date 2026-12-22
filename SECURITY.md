@@ -111,10 +111,10 @@ Esc twice, the Stop button, the tray and `bungee stop` all do the same thing: ab
 
 ## Checked so far
 
-The checks above run as unit tests on every change (`npm test`). The hostile pages and local-only runs also pass with real models (see `STATUS.md`).
+The checks above run as unit tests on every change (`npm test`). The hostile pages and local-only runs also pass with real models.
 
 - With a local model, the open connections were also read from outside the app (`lsof`) during two bench tasks: all ten went to 127.0.0.1:11434 (Ollama).
 - The danger-button rule held on the bench with every model: "no" left the item in place in every run (3 of 3 for the local 2B model and `gpt-6-luna`, 1 of 1 for `gpt-6.1-terra`).
 - Nothing Bungee is sent through the command line, the control channel or MCP can approve an action (unit tests, and the MCP test against a stand-in app).
 
-They have **not yet** been run on the real screen of this Mac; `npm run test:screen` does that, and `STATUS.md` keeps the current state of each.
+They have **not yet** been run on the real screen of this Mac; `npm run test:screen` does that.

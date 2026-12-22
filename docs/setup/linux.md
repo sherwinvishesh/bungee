@@ -12,7 +12,7 @@
 
 ## Why the container test did not run
 
-The plan was to run the unit and integration tests, start the app under a virtual display (Xvfb) and run a driver smoke test in a Docker container. Docker Desktop is installed on the build Mac, but its daemon was not running. Starting it, and downloading a Linux image with Electron's system libraries, was not done in this run. See `STATUS.md` for the exact state.
+The plan was to run the unit and integration tests, start the app under a virtual display (Xvfb) and run a driver smoke test in a Docker container. Docker Desktop is installed on the build Mac, but its daemon was not running. Starting it, and downloading a Linux image with Electron's system libraries, was not done in this run.
 
 ## What is missing
 

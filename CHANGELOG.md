@@ -4,7 +4,7 @@ All notable changes are listed here, newest first. Versions follow semantic vers
 
 ## 0.1.0 (not yet released)
 
-The first version. What works, and how well it was checked, is in `STATUS.md`; the short form is below.
+The first version. What works, and how well it was checked, is in the README's status table; the short form is below.
 
 ### The app (macOS)
 
@@ -46,7 +46,7 @@ The first version. What works, and how well it was checked, is in `STATUS.md`; t
 
 ### Checks
 
-- `npm run bench` and `bungee bench`: seventeen tasks on the test desktop, five of them in a stand-in browser, with results in `docs/bench/RESULTS.md` and the places where Bungee fails. Requests take the bar's route, so a short command runs without the model only when its target is on screen.
+- `npm run bench` and `bungee bench`: seventeen tasks on the test desktop, five of them in a stand-in browser, with results written to `docs/bench/RESULTS.md` and the places where Bungee fails. Requests take the bar's route, so a short command runs without the model only when its target is on screen.
 - `npm run clean-room`: compares Bungee's code, names, comments, wording and file hashes with the reference projects studied during design.
 - `npm run test:screen`: every test that drives the real screen, after one hands-off notice, with a summary at the end. It includes a snap-back test with a whole model task when a cloud key is set.
 - The engine checks a sum the request asks for is on the screen before it says done, and says which buttons it pressed when the result is wrong.

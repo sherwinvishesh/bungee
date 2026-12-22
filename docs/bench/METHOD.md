@@ -1,6 +1,6 @@
 # How the bench works
 
-`npm run bench` runs a fixed set of 44 tasks, several times for each model, and writes [RESULTS.md](RESULTS.md) and one raw JSON file per model in `raw/`. This page says what the bench is, what it measures, how each task is judged, and how to run it.
+`npm run bench` runs a fixed set of 44 tasks, several times for each model, and writes `RESULTS.md` and one raw JSON file per model in `raw/`, both in this folder on your machine. Neither is kept in the repository. This page says what the bench is, what it measures, how each task is judged, and how to run it.
 
 ## What it is
 

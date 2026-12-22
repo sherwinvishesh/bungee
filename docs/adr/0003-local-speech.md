@@ -77,4 +77,4 @@ The wrong commands left over were mostly names Bungee could not know ("click Jun
 
 - Push-to-talk needs a 660 MB download and about 1 GB of memory while in use. A smaller model (Whisper base.en through the same library, 81% raw) can be offered later without changing the code around it.
 - whisper.cpp stays an option for macOS later, through the Swift helper and the prebuilt framework, if real speech shows the prompt matters more than these synthetic voices did.
-- The numbers above are from synthetic voices. The real microphone path needs a person to test it, and `STATUS.md` says so until then.
+- The numbers above are from synthetic voices. The real microphone path needs a person to test it.

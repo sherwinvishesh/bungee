@@ -2,9 +2,7 @@
 
 Bungee is a clean-room project. To design it, we studied 30 open-source projects by reading their code and docs. We did not build or run them. What we took from them is ideas, not code. Bungee implements every idea below in its own way, and no source file, prompt or piece of UI text was copied. Bungee is not affiliated with OpenAI, Anthropic or Google, and none of them endorses it.
 
-Our notes on each project are in `docs/research/`. The overview is in `docs/research/00-synthesis.md`.
-
-Each licence below is the one we read in the project's LICENSE file at the commit we studied. In a few cases that differs from the licence GitHub reports, and `docs/research/references-index.md` lists GitHub's value. Where the two differ, both are shown.
+Each licence below is the one we read in the project's LICENSE file at the commit we studied. In a few cases that differs from the licence GitHub reports. Where the two differ, both are shown.
 
 ## What each project inspired
 
