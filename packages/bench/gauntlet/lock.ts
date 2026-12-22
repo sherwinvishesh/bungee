@@ -1,6 +1,6 @@
 // The freeze. Each task's fingerprint covers what the agent is given and what it is allowed.
 // Judges are code, so the files they live in are fingerprinted too, and so are the exams,
-// unread. A task may only change when the task itself is wrong (docs/v2/TASK_CHANGES.md).
+// unread. A task may only change when the task itself is wrong.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';

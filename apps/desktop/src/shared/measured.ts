@@ -1,5 +1,5 @@
 // What each model achieved in Bungee's own tests. The numbers are written by the test runner
-// together with their row in docs/v2/SCOREBOARD.md, and are never typed in by hand.
+// together with their row on the scoreboard, and are never typed in by hand.
 
 import type { ModelKind } from './models';
 import file from './measured.json';

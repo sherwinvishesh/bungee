@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -40,7 +40,8 @@ describe('what the model picker shows', () => {
     }
   });
 
-  it('ships no number that is not on the scoreboard', () => {
+  // The scoreboard is a report and stays on the machine that ran the sweeps, so elsewhere this is skipped.
+  it.skipIf(!existsSync(BOARD))('ships no number that is not on the scoreboard', () => {
     const rows = readFileSync(BOARD, 'utf8').split('\n').map((l) => l.split('|').map((c) => c.trim()));
     const { models } = JSON.parse(readFileSync(PICKER, 'utf8')) as { models: { model: string; round: string; pass: [number, number] }[] };
     for (const m of models) expect(rows.some((r) => r[1] === m.round && r[4] === m.model && r.some((c) => c.startsWith(`${m.pass[0]} of ${m.pass[1]},`))), m.model).toBe(true);

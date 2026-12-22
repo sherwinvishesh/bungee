@@ -49,7 +49,7 @@ describe('the Zoo', () => {
     expect(ok({ seeks: [], now: at + 3, id: 'another' })).toBe(false);
   });
 
-  // Bungee's driver can't play these solutions yet (docs/v2/DRIVER_FINDINGS.md), so their judges
+  // Bungee's driver can't play these solutions yet, so their judges
   // are proved here on states made by hand.
   it('judges the native scenes that no script can play yet', () => {
     const verdict = (id: string, change: (s: Record<string, unknown>) => void): boolean => {

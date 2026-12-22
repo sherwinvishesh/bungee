@@ -31,7 +31,7 @@ export const KEY_NEEDED: Record<ProviderKind, boolean> = {
   gemini: true,
 };
 
-/** Defaults chosen for speed on screen tasks; see docs/adr/0006-providers.md. */
+/** Defaults chosen for speed on screen tasks; see docs/adr/0006-model-providers.md. */
 export const DEFAULT_MODEL: Record<ProviderKind, string> = {
   ollama: 'qwen3-vl:2b-instruct',
   openai: 'gpt-6-luna',

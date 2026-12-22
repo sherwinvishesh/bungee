@@ -1,4 +1,4 @@
-// Turns the lines of a sweep into a row of docs/v2/SCOREBOARD.md, and says which tasks
+// Turns the lines of a sweep into a row of the scoreboard, and says which tasks
 // changed sides between two sweeps. The row is only ever appended.
 
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';

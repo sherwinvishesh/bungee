@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Fails when engine code or the model's instructions name a particular app, site,
 // bundle id or test fixture. A fix that names one app is no use to a person who
-// uses another (prompt-v2.md, section 2.3).
+// uses another.
 //
 //   npm run generality
 //

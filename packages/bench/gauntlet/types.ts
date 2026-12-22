@@ -1,4 +1,4 @@
-// What a Gauntlet task is (docs/v2/METHOD.md). Code judges; the model's word is never evidence.
+// What a Gauntlet task is. Code judges; the model's word is never evidence.
 
 import type { TaskStatus } from '@bungee/core';
 

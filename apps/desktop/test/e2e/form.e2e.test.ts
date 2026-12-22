@@ -2,7 +2,7 @@
 // sign-up form, ten times, in the background. Agreeing to terms and creating an account
 // always ask the person, so each run ends at Bungee's own prompt. Nobody here can say yes,
 // so the test stops the task there and checks what was filled in. The submit itself is
-// in the guided run with the owner (STATUS.md).
+// in the guided run with the owner.
 //
 // Hands off the keyboard and mouse while this runs: about five minutes.
 
