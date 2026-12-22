@@ -174,6 +174,8 @@ export interface ScreenOptions {
   maxValueChars: number;
   /** Show text with its line breaks, and longer texts whole or with what is missing counted. */
   whole?: boolean;
+  /** With no window in front, say that, not that reading a window failed. */
+  sayNothing?: boolean;
 }
 
 export const DEFAULT_SCREEN: ScreenOptions = { maxElements: 220, maxValueChars: 120 };
@@ -259,8 +261,10 @@ export function describeScreen(snap: Snapshot, o: ScreenOptions = DEFAULT_SCREEN
   }
   const longer = o.whole ? new Longer(elements, o) : null;
   const lines = elements.map((e) => describeElement(e, o, longer));
-  if (!lines.length) lines.push('(Bungee could not read any elements in this window.)');
-  if (snap.offscreen) lines.push('(More of this window is scrolled out of view.)');
+  const nothing = o.sayNothing === true && snap.window === null && !lines.length;
+  if (nothing) lines.push('(No window is in front, so there is nothing to read, press or type into yet. The app you need may be hidden or minimized. Switch to it to bring its window back.)');
+  else if (!lines.length) lines.push('(Bungee could not read any elements in this window.)');
+  if (snap.offscreen && !nothing) lines.push('(More of this window is scrolled out of view.)');
   if (cut) lines.push('(More elements exist but are not listed. Scroll or narrow the task to see them.)');
   return `${head.join('\n')}\n${lines.join('\n')}`;
 }

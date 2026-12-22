@@ -40,6 +40,10 @@ export const FLAGS = {
     says: 'Doubt a result only when something contradicts it.',
     on: false, since: 'Round 1',
   },
+  'nothing-in-front': {
+    says: 'When there is nothing to see, say why, not that seeing failed.',
+    on: false, since: 'Round 1',
+  },
   'made-up-names': {
     says: 'Teach with made-up examples, so that no real app or site is the expected one.',
     on: false, since: 'Round 1',

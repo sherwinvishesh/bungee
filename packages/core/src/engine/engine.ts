@@ -1757,7 +1757,7 @@ export class Engine {
     // Not even the name: an app the person excluded may say something about them by itself.
     if (hidden === 'app') return screenBlock('App: (hidden)\n(An app Bungee does not look inside is in front. Switch to another app to continue.)');
     if (hidden === 'private') return screenBlock('App: (hidden)\n(A private window is in front. Bungee does not look inside it. Switch to another window to continue.)');
-    return screenBlock(describeScreen(snap, o.flags['whole-text'] ? { ...o.screen, whole: true } : o.screen));
+    return screenBlock(describeScreen(snap, { ...o.screen, ...(o.flags['whole-text'] ? { whole: true } : {}), ...(o.flags['nothing-in-front'] ? { sayNothing: true } : {}) }));
   }
 
   /** Tells the person, once per task, about screen text that tries to give Bungee orders. */

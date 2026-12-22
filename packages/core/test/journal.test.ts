@@ -217,6 +217,18 @@ describe('what the model is shown', () => {
     expect(text.split('\n').filter((l) => /^\s*t\d+/.test(l))).toHaveLength(9);
   });
 
+  it('says that no window is in front, not that reading one failed', () => {
+    const none: Snapshot = { ...snap([]), app: null, window: null, offscreen: true };
+    const text = describeScreen(none, { ...DEFAULT_SCREEN, sayNothing: true });
+    expect(text).toMatch(/No window is in front/);
+    expect(text).toMatch(/hidden or minimized/);
+    expect(text).not.toMatch(/could not read|scrolled out of view/);
+    // A window that can't be read is another matter, and keeps its own words.
+    const one = { ...snap([]), window: { id: 'w1', title: 'Plans' } as Snapshot['window'], offscreen: true };
+    expect(describeScreen(one, { ...DEFAULT_SCREEN, sayNothing: true })).toMatch(/could not read any elements[\s\S]*scrolled out of view/);
+    expect(describeScreen(none)).toMatch(/could not read any elements/);
+  });
+
   it('shows text whole when asked to: its line breaks, its end, and how much is missing', () => {
     const whole = { ...DEFAULT_SCREEN, whole: true };
     const lineOf = (e: Partial<SnapshotElement> & { role: SnapshotElement['role'] }, o: ScreenOptions = whole) => describeScreen(snap([el({ ref: 'e1', ...e })]), o).split('\n').find((l) => l.includes('e1'))!;
