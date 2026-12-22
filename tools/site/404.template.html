@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nothing here: Bungee</title>
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#07090c">
+<!-- This page can be served at any depth, so it carries its own styles and font, and its one link is an absolute path. -->
+<style>
+@font-face { font-family: "Anybody Wide"; src: url(data:font/woff2;base64,{{FONT}}) format("woff2"); font-weight: 760; font-display: swap; }
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { min-height: 100%; }
+body { margin: 0; display: grid; align-items: center; min-height: 100vh; min-height: 100dvh; overflow: hidden; background: #07090c; color: #e6ebf0; font: 400 1.0625rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background-image: linear-gradient(rgba(150,172,196,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(150,172,196,.05) 1px, transparent 1px); background-size: 24px 24px; }
+main { position: relative; width: min(100% - 40px, 1100px); margin-inline: auto; padding: 48px 0; }
+h1 { margin: 0 0 0.35em; font: 760 clamp(2.1rem, 8vw, 6rem)/0.98 "Anybody Wide", "Arial Black", Arial, sans-serif; letter-spacing: -0.024em; }
+p { max-width: 30em; margin: 0 0 1.5em; font-size: 1.15rem; color: #8b97a4; }
+a { display: inline-flex; align-items: center; min-height: 48px; padding: 0 22px; border-radius: 10px; background: #c8f53c; color: #0a0e02; font-weight: 600; text-decoration: none; }
+a:focus-visible { outline: 2px solid #c8f53c; outline-offset: 3px; }
+.spot { position: absolute; width: 132px; height: 44px; border: 1px dashed rgba(150,172,196,.26); border-radius: 10px; }
+.s1 { right: 4%; top: 6%; } .s2 { right: 30%; bottom: 4%; } .s3 { right: 8%; bottom: 30%; }
+/* The pointer's box is the whole stage, so its moves can be written in the same percentages as the spots. */
+.ptr { position: absolute; inset: 0; pointer-events: none; animation: look 5.2s cubic-bezier(.6, 0, .3, 1) .5s both; }
+.ptr .at { position: absolute; right: 4%; top: 6%; width: 0; height: 0; }
+.ptr svg { position: absolute; left: -84px; top: 14px; width: 24px; height: 35px; overflow: visible; fill: #c8f53c; stroke: #0a0e02; stroke-width: 1.5; stroke-linejoin: round; }
+.tag { position: absolute; left: -66px; top: 44px; padding: 2px 7px 3px; border-radius: 7px; background: #c8f53c; color: #0a0e02; font-size: 0.6875rem; font-weight: 600; line-height: 1.35; white-space: nowrap; }
+.tag b { font-weight: 600; }
+.tag .a { animation: gone 0.2s linear 4.9s both; }
+.tag .b { position: absolute; left: 7px; top: 2px; opacity: 0; animation: shown 0.2s linear 4.9s both; }
+@keyframes look { 0% { transform: translate(0, -90%); } 22%, 30% { transform: none; } 52%, 60% { transform: translate(-4%, calc(64% - 44px)); } 82%, 100% { transform: translate(-26%, calc(90% - 44px)); } }
+@keyframes gone { to { opacity: 0; } }
+@keyframes shown { to { opacity: 1; } }
+@media (max-width: 700px) { .spot, .ptr { display: none; } }
+@media (prefers-reduced-motion: reduce) { .ptr { animation: none; transform: translate(-26%, calc(90% - 44px)); } .tag .a { animation: none; opacity: 0; } .tag .b { animation: none; opacity: 1; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Nothing to click here.</h1>
+  <p>Bungee looked. This page doesn’t exist, and that is one thing snap back can’t fix.</p>
+  <a href="{{HOME}}">Snap back to the home page</a>
+  <i class="spot s1" aria-hidden="true"></i><i class="spot s2" aria-hidden="true"></i><i class="spot s3" aria-hidden="true"></i>
+  <div class="ptr" aria-hidden="true"><span class="at"><svg viewBox="-2 -2 24 35"><path d="M0 0V26l6.6-5.7 4.8 10.1 4.2-1.9-4.8-10.1h8.9z"/></svg><span class="tag"><b class="a">looking…</b><b class="b">nothing</b></span></span></div>
+</main>
+</body>
+</html>
