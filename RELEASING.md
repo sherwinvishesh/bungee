@@ -114,7 +114,9 @@ Windows builds should be signed with an Authenticode certificate before they are
 - [ ] `CREDITS.md` covers every adopted idea; `docs/clean-room-report.md` is from this commit.
 - [ ] Make the repository public. Announce only what is verified.
 
-## 7. Homebrew
+## 7. Homebrew (optional)
+
+Releases go out on npm. Skip this section unless you also want a Homebrew cask; nothing else depends on it, and the README doesn't mention that route until there is one.
 
 Homebrew installs the Mac app with `brew install --cask <owner>/bungee/bungee`. That needs two public repositories: `<owner>/bungee` with a release holding the zip, and a tap, `<owner>/homebrew-bungee`, holding `Casks/bungee.rb`. Homebrew downloads without logging in, so do this after section 6.
 

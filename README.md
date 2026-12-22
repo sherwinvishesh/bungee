@@ -40,15 +40,9 @@ Installed this way, Bungee goes into `~/Applications` and opens without the **Op
 
 The `bungee-irci` package is a 38 KB launcher with no dependencies. It runs nothing when installed and downloads nothing without asking. When you say yes, it checks the download's size and SHA-256 against the release list, refuses anything that doesn't match, and installs for your user only. `bungee install --from-source` explains the source route.
 
-**With Homebrew** (once a release exists; Apple silicon only):
-
-```sh
-brew install --cask <owner>/bungee/bungee
-```
-
-The app is not notarised, so macOS blocks it the first time you open it. Open **System Settings › Privacy & Security**, scroll down to the message about Bungee and press **Open Anyway**. After every `brew upgrade`, macOS treats the new build as a new app, so Bungee can say a permission is off although its switch is on. Press **Reset** under Permissions in Bungee's Settings and turn Bungee on again when macOS asks (or remove the old entry with the minus button in **Privacy & Security › Accessibility** and **Screen Recording**, and turn the new one on).
-
 macOS will ask you to allow **Accessibility** (to read and press controls) and **Screen Recording** (only for pictures of the window Bungee is working in). The first-run window opens the right settings pane; you flip the switch.
+
+If Bungee says a permission is off although its switch is on, macOS is holding the switch for an older build. Press **Reset** under Permissions in Bungee's Settings, and turn Bungee on again when macOS asks.
 
 ## Your first task
 
@@ -166,7 +160,7 @@ Status words: **Verified here** (tested on this Mac in this build), **Verified i
 |---|---|
 | macOS app from source (Bungee Dev) | Verified here |
 | macOS packaged app (`Bungee.app`, unsigned) | Builds only: packages (also from a fresh clone), starts and quits here; installs from a local release server and from a local Homebrew tap; no task watched in it yet |
-| Homebrew cask | Builds only: installs from a local tap; not published yet |
+| Homebrew cask | Builds only: installs from a local tap. Releases go out on npm, so it isn't offered |
 | Windows app | Not built (no desktop driver yet) |
 | Linux app | Not built (no desktop driver yet) |
 | CI workflow (macOS, Windows, Linux) | Not run (written; needs a repository) |
