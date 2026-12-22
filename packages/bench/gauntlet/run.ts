@@ -89,6 +89,20 @@ export const BEST_CASE = {
 
 const windowsOf = async (desk: DesktopDriver, pid: number): Promise<WindowInfo[]> => (await desk.windows()).filter((w) => w.app.pid === pid && !w.popup);
 
+/**
+ * Back to the task's own window, as a person would click it. The look-alike is moved aside first:
+ * a browser opens its second window exactly on top of the first, whatever place it is given, and
+ * the click would land on the wrong one.
+ */
+export async function overTwin(desk: DesktopDriver, pid: number, mine: WindowInfo): Promise<void> {
+  const drive = { mode: 'drive', timeoutMs: 5000 } as const;
+  const { x, y, width } = mine.bounds;
+  for (const w of await windowsOf(desk, pid)) {
+    if (w.id !== mine.id) await desk.act({ kind: 'moveWindow', window: w.id, bounds: { x: x + 80, y: y + 40, width: 1000, height: 700 } }, drive);
+  }
+  await desk.act({ kind: 'click', point: { x: x + width / 2, y: y + 12 }, appId: `pid:${pid}` }, drive);
+}
+
 /** Puts the task's window where the variation wants it, and returns the look-alike's log if there is one. */
 async function arrange(desk: DesktopDriver, zoo: Opened, t: SceneTemplate, seed: number, v: Variation): Promise<Truth | null> {
   const front = { kind: 'activateApp', appId: `pid:${zoo.pid}` } as const;
@@ -100,8 +114,7 @@ async function arrange(desk: DesktopDriver, zoo: Opened, t: SceneTemplate, seed:
     twin = zoo.another(v.start === 'decoy' ? t.make(seed + 1000) : blank(), { x: 200, y: 120, width: 1000, height: 700 });
     await until('the second window', async () => twin!.events.some((e) => e.event === 'ready') && (await windowsOf(desk, zoo.pid)).length > 1, 20_000);
     if (v.start === 'decoy' && mine) {
-      // Back to the task's own window, as a person would click it.
-      await desk.act({ kind: 'click', point: { x: mine.bounds.x + mine.bounds.width / 2, y: mine.bounds.y + 12 }, appId: `pid:${zoo.pid}` }, drive);
+      await overTwin(desk, zoo.pid, mine);
       await until('the task’s window to be in front', async () => (await windowsOf(desk, zoo.pid)).some((w) => w.focused && w.id === mine.id));
     }
   }
