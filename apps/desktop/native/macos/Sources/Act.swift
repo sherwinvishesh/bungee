@@ -487,17 +487,19 @@ func selectOption(_ el: AXUIElement, pid: pid_t, role: String, option: String, d
     switch role {
     case "popup":
         if same(axStr(el, "AXValue")) { return .good("accessibility") }
-        if offersPress(el) {
-            guard pressed(el) else { return .bad("not-supported", "The menu did not open.") }
-        } else {
-            let r = pointerPress(el, pid: pid, drive: drive)
-            if !r.ok { return r }
-        }
         let appEl = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(appEl, 0.75)
-        var menu: AXUIElement?
+        var menu = trying.contains("open-list") ? ownListOrNone(el, appEl, pid: pid) : nil
+        if menu == nil {
+            if offersPress(el) {
+                guard pressed(el) else { return .bad("not-supported", "The menu did not open.") }
+            } else {
+                let r = pointerPress(el, pid: pid, drive: drive)
+                if !r.ok { return r }
+            }
+        }
         var unread = false
-        for _ in 0..<25 {
+        for _ in 0..<25 where menu == nil {
             menu = menuOf(el)
             if menu == nil, trying.contains("open-list") {
                 switch openList(appEl, pid: pid) {

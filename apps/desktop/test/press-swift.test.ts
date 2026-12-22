@@ -47,8 +47,9 @@ describe('the Mac helper: pressing', () => {
 
   it('looks for an open list only when asked to, and never takes the menu bar for one', () => {
     const ax = read('AX.swift');
-    const uses = readdirSync(dir).flatMap((f) => read(f).split('\n').filter((l) => /\bopenList\(appEl/.test(l)));
-    expect(uses).toHaveLength(2);
+    const lines = (of: RegExp) => readdirSync(dir).filter((f) => f !== 'OpenList.swift').flatMap((f) => read(f).split('\n').filter((l) => of.test(l)));
+    expect(lines(/\bopenList\(appEl/)).toHaveLength(2);
+    expect(lines(/\bownListOrNone\(/).every((l) => l.includes('trying.contains("open-list") ?'))).toBe(true);
     expect(ax).toContain('trying.contains("open-list") ? openList(appEl, pid: pid) : .none');
     expect(read('Act.swift')).toMatch(/trying\.contains\("open-list"\) \{\n\s+switch openList\(appEl/);
     expect(read('OpenList.swift')).toContain('if role == "AXMenuBar" { return nil }');
@@ -56,6 +57,18 @@ describe('the Mac helper: pressing', () => {
     const window = ax.slice(ax.indexOf('func readWindow('));
     expect(window.indexOf('walkOpenList(open)')).toBeLessThan(window.indexOf('"AXSheet"'));
     expect(ax).toContain('if let l = openOne, CFEqual(l, el) { return }');
+  });
+
+  it('deals with a list that is already open before it opens another, and uses the control’s own as it is', () => {
+    const act = read('Act.swift');
+    const body = act.slice(act.indexOf('func selectOption('));
+    expect(body).toContain('var menu = trying.contains("open-list") ? ownListOrNone(el, appEl, pid: pid) : nil');
+    expect(body.indexOf('ownListOrNone(')).toBeLessThan(body.indexOf('pressed(el)'));
+    expect(body.indexOf('if menu == nil {')).toBeLessThan(body.indexOf('pressed(el)'));
+    // Whose list it is comes from the control itself, never from where the list happens to be drawn.
+    const own = read('OpenList.swift').split('func ownListOrNone(')[1] ?? '';
+    expect(own.indexOf('menuOf(el)')).toBeGreaterThan(0);
+    expect(own.indexOf('menuOf(el)')).toBeLessThan(own.indexOf('"AXCancel"'));
   });
 
   it('opens a drop-down with the pointer only when a press is not on offer', () => {

@@ -50,3 +50,20 @@ func openList(_ appEl: AXUIElement, pid: pid_t) -> OpenList {
     if let el = axEl(appEl, "AXFocusedUIElement"), let list = listAround(el) { return .listed(list, by: "focus") }
     return .unlisted
 }
+
+/// Before a list is opened: the control's own, if it is up already, because another press would shut
+/// it. An app gives the next press to the list it is showing or closing, so any other list is given
+/// a moment to go and then told to. Nil once nothing is in the way, or after a second.
+func ownListOrNone(_ el: AXUIElement, _ appEl: AXUIElement, pid: pid_t) -> AXUIElement? {
+    let start = nowMs()
+    var told = false
+    while !openListFrames(pid: pid).isEmpty, nowMs() - start < 1000 {
+        if let own = menuOf(el) { return own }
+        if !told, nowMs() - start > 400, case .listed(let other, _) = openList(appEl, pid: pid) {
+            _ = perform(other, "AXCancel")
+            told = true
+        }
+        usleep(20_000)
+    }
+    return nil
+}
