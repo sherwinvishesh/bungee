@@ -4,7 +4,7 @@ Bungee is an open-source desktop agent: you type or say what you want, and it re
 
 It runs with a model on your own computer (nothing leaves it) or with a cloud model you choose. It is an independent, MIT-licensed alternative to OpenAI's Skydive. Bungee is an independent project and is not affiliated with OpenAI, Anthropic or Google.
 
-> **Status: 0.1.0, not yet released.** The macOS app is built and tested on one Mac (Apple silicon, macOS 26.3). Windows and Linux are not built yet. See [the status table](#status) and `STATUS.md` before you rely on anything here.
+> **Status: 0.1.0, not yet released.** The macOS app is built and tested on one Mac (Apple silicon, macOS 26.3). Windows and Linux are not built yet. See [the status table](#status) before you rely on anything here.
 
 ![Bungee's bar asking before a step that sends something](docs/screenshots/bar-and-approval-dark.png)
 
@@ -101,7 +101,7 @@ More detail in [ARCHITECTURE.md](ARCHITECTURE.md).
 | **Anthropic** | API key | Same | Builds only (no key here, so the live test was skipped) |
 | **Google Gemini** | API key | Same | Builds only (skipped, no key) |
 | **Any OpenAI-compatible server** | Its address, and a key if it needs one | Whatever you send to that server | Builds only |
-| ChatGPT plan sign-in | | | Not built; off. Whether an open-source app may offer it is an open question (`docs/research/vendor-docs.md`) |
+| ChatGPT plan sign-in | | | Not built; off. Whether an open-source app may offer it is an open question |
 | Claude Agent (Anthropic's agent SDK, API key only) | | | Not built; off. Claude Code can already use Bungee through `bungee mcp` |
 | Managed local model download | | | Not built; off. Bungee uses the Ollama or LM Studio you already run |
 
@@ -109,7 +109,7 @@ Bungee never falls back to another provider. `bungee model test` checks the chos
 
 ### Local models, honestly
 
-- A **2B vision model** (`qwen3-vl:2b-instruct`, about 2 GB) runs on a 16 GB Mac and does simple tasks from the list of controls. It gives one action per reply, so it is slow on long forms, and it cannot click things it can only see in a picture. On the bench it finished **6 of 36** runs (typing into an editor, and saying no to Delete), against 42 of 42 for OpenAI's `gpt-6-luna` on today's engine (33 of 36 on the engine the 2B model ran on). It did not fill in the sign-up form. Numbers: [docs/bench/RESULTS.md](docs/bench/RESULTS.md), [ADR 0002](docs/adr/0002-default-local-model.md).
+- A **2B vision model** (`qwen3-vl:2b-instruct`, about 2 GB) runs on a 16 GB Mac and does simple tasks from the list of controls. It gives one action per reply, so it is slow on long forms, and it cannot click things it can only see in a picture. On the bench it finished **6 of 36** runs (typing into an editor, and saying no to Delete), against 42 of 42 for OpenAI's `gpt-6-luna` on today's engine (33 of 36 on the engine the 2B model ran on). It did not fill in the sign-up form. More: [ADR 0002](docs/adr/0002-default-local-model.md).
 - With more memory, try `qwen3-vl:4b-instruct` or `qwen3-vl:8b-instruct`. These were not tested here.
 - Instant commands need no model at all.
 - With a local model, a test-mode network guard checked a live task: every connection went to 127.0.0.1.
@@ -154,7 +154,7 @@ The journal is on disk, so if the engine crashes mid-task, snap back still works
 
 ## Status
 
-Status words: **Verified here** (tested on this Mac in this build), **Verified in CI**, **Builds only** (built and unit-tested, not run for real), **Not built**. `STATUS.md` has the evidence for each line.
+Status words: **Verified here** (tested on this Mac in this build), **Verified in CI**, **Builds only** (built and unit-tested, not run for real), **Not built**.
 
 | Platform or feature | Status |
 |---|---|
@@ -168,7 +168,7 @@ Status words: **Verified here** (tested on this Mac in this build), **Verified i
 | Click by name, type with read-back | Verified here |
 | Background mode leaves the front app and pointer alone | Verified here |
 | Model tasks with a local model | Verified here for single steps; on the bench, 6 of 36 runs (2B model). The ten-run sign-up form on the real screen has not run |
-| Model tasks with a cloud model | Verified on the test desktop: `gpt-6-luna` 132 of 132, `gpt-6.1-terra` 132 of 132. Not yet watched on the real screen |
+| Model tasks with a cloud model | Verified on the test desktop: `gpt-6-luna` 132 of 132, `gpt-6.1-terra` 132 of 132. On the real screen, in the first full run of a harder suite of practice and real apps: `gpt-6.1-terra` 218 of 362 (60%), `gpt-6-luna` 202 of 362 (56%) |
 | Safety gate, approvals, hostile pages | Verified in tests and with live models on in-memory pages; not yet on this Mac's screen |
 | Snap back | Verified on the test desktop (FakeDesktop); on this Mac only for files and the bin so far |
 | Stop with Esc twice; Drive mode pauses on your mouse | Builds only (unit tests; needs a person to test for real) |
@@ -178,11 +178,11 @@ Status words: **Verified here** (tested on this Mac in this build), **Verified i
 | `bungee` command line and `bungee doctor` | Verified here |
 | `bungee mcp` for other agents | Verified with the official MCP client against a stand-in app |
 | `bungee-irci` npm launcher | Verified here against a local release server, including a tampered download that was refused |
-| Benchmark | Verified here on the test desktop; see [docs/bench/RESULTS.md](docs/bench/RESULTS.md) |
+| Benchmark | Verified here on the test desktop; see [how it works](docs/bench/METHOD.md) |
 
 ## Benchmark
 
-`npm run bench` (or `bungee bench` in a source checkout) runs 44 tasks several times per model on Bungee's test desktop and writes [docs/bench/RESULTS.md](docs/bench/RESULTS.md), with success rate, steps, time to first action, total time, tokens and cost. That file has a section called [**Where Bungee fails**](docs/bench/RESULTS.md#where-bungee-fails); read it. The test desktop is not the real screen: [METHOD.md](docs/bench/METHOD.md) says what that does and does not tell you.
+`npm run bench` (or `bungee bench` in a source checkout) runs 44 tasks several times per model on Bungee's test desktop and writes `docs/bench/RESULTS.md` on your machine, with success rate, steps, time to first action, total time, tokens and cost. That file has a section called **Where Bungee fails**; read it. The test desktop is not the real screen: [METHOD.md](docs/bench/METHOD.md) says what that does and does not tell you.
 
 | Model | Success | Whole task (median) | Cost per run |
 |---|---|---|---|
@@ -241,7 +241,7 @@ More in [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## Documents
 
-[ARCHITECTURE.md](ARCHITECTURE.md) · [SECURITY.md](SECURITY.md) · [PRIVACY.md](PRIVACY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · [CHANGELOG.md](CHANGELOG.md) · [RELEASING.md](RELEASING.md) · [STATUS.md](STATUS.md) · [docs/adr/](docs/adr/) · [docs/research/](docs/research/) · [docs/bench/](docs/bench/) · setup for [macOS](docs/setup/macos.md), [Windows](docs/setup/windows.md), [Linux](docs/setup/linux.md)
+[ARCHITECTURE.md](ARCHITECTURE.md) · [SECURITY.md](SECURITY.md) · [PRIVACY.md](PRIVACY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · [CHANGELOG.md](CHANGELOG.md) · [RELEASING.md](RELEASING.md) · [docs/adr/](docs/adr/) · [docs/bench/](docs/bench/) · setup for [macOS](docs/setup/macos.md), [Windows](docs/setup/windows.md), [Linux](docs/setup/linux.md)
 
 ## Acknowledgements
 
