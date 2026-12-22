@@ -1,6 +1,6 @@
 # Releasing Bungee
 
-This is the owner's checklist for the first release and for those after it. Nothing here has been done yet: there is no repository, no release and no npm package. Each step that reaches outside this computer is the owner's to take.
+This is the owner's checklist for the first release and for those after it. The private repository exists. There is no release and no npm package yet. Each step that reaches outside this computer is the owner's to take.
 
 ## 1. Before anything leaves this computer
 
@@ -12,9 +12,9 @@ This is the owner's checklist for the first release and for those after it. Noth
 - [ ] `npm ci && npm run setup && npm run check` is green from a fresh clone. To make one: `git clone . /tmp/bungee-fresh` (or any empty folder).
 - [ ] `npm run clean-room` passes, and `docs/clean-room-report.md` is current.
 - [ ] `node scripts/notices.mjs` leaves `THIRD_PARTY_NOTICES.md` unchanged.
-- [ ] `STATUS.md` and the README's status table say the same thing.
+- [ ] The README's status table says what was really tested.
 
-## 2. The private repository (checkpoint D)
+## 2. The private repository
 
 1. Create a **private** repository on GitHub. Do not make it public until step 6.
 2. Turn on private vulnerability reporting (Settings › Security). `SECURITY.md` points people there.
@@ -24,7 +24,7 @@ This is the owner's checklist for the first release and for those after it. Noth
    git push -u origin main
    ```
 4. Watch the CI workflow (`.github/workflows/ci.yml`). It runs typecheck, lint, the fast suite and the build on Ubuntu 24.04, macOS 15 and Windows Server 2025, then packages the Mac app. Its actions are pinned to commits.
-5. When it is green, update `STATUS.md`: CI moves from "Not run" to "Verified in CI" for what it ran. **Windows stays at "Builds only"** until a Windows driver exists and has been tested on a Windows machine.
+5. When it is green, update the README's status table: CI moves from "Not run" to "Verified in CI" for what it ran. **Windows stays at "Builds only"** until a Windows driver exists and has been tested on a Windows machine.
 
 ## 3. The first app release
 
@@ -110,7 +110,7 @@ Windows builds should be signed with an Authenticode certificate before they are
 
 ## 6. Going public
 
-- [ ] The README's status table matches `STATUS.md` on the day.
+- [ ] The README's status table is right on the day.
 - [ ] `CREDITS.md` covers every adopted idea; `docs/clean-room-report.md` is from this commit.
 - [ ] Make the repository public. Announce only what is verified.
 
@@ -179,4 +179,4 @@ Done here with Homebrew 7.0.21 on macOS 26.3. `brew audit --cask --strict` and `
 
 - Move "Unreleased" in `CHANGELOG.md` under the new version.
 - Update the Homebrew tap (section 7). Until then, `brew install` would fetch the old version.
-- Run the benchmark (`npm run bench`) and commit `docs/bench/RESULTS.md` with the new numbers.
+- Run the benchmark (`npm run bench`) and put the new numbers in the README.
