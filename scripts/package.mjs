@@ -55,7 +55,7 @@ mkdirSync(stage, { recursive: true });
 cpSync(join(root, 'apps', 'desktop', 'dist'), join(stage, 'dist'), { recursive: true, filter: (p) => !p.endsWith('.map') });
 writeFileSync(
   join(stage, 'package.json'),
-  JSON.stringify({ name: 'bungee', productName: 'Bungee', version, description: 'An open-source desktop agent.', author: 'Bungee contributors', license: 'MIT', main: 'dist/main.cjs' }, null, 2) + '\n',
+  JSON.stringify({ name: 'bungee', productName: 'Bungee', version, description: 'An open-source desktop agent.', author: 'Bungee contributors', license: 'Apache-2.0', main: 'dist/main.cjs' }, null, 2) + '\n',
 );
 
 let icon;
@@ -81,7 +81,7 @@ const voice = 'Bungee listens only while you hold the talk shortcut, so you can 
 const config = {
   appId: 'app.bungee.desktop',
   productName: 'Bungee',
-  copyright: 'Copyright © 2026 Bungee contributors. MIT licence.',
+  copyright: 'Copyright © 2026 Sherwin Vishesh Jathanna. Apache-2.0 licence.',
   electronVersion,
   electronDist: join(root, 'node_modules', 'electron', 'dist'),
   directories: { output: out, buildResources: join(stage, 'res') },
@@ -92,6 +92,7 @@ const config = {
   extraResources: [
     { from: licences, to: 'THIRD_PARTY_LICENSES.txt' },
     { from: join(root, 'LICENSE'), to: 'LICENSE' },
+    { from: join(root, 'NOTICE'), to: 'NOTICE' },
     ...(existsSync(helper) ? [{ from: helper, to: join('helper', helperName) }] : []),
     // Push-to-talk's speech library, for this platform only. The model itself is downloaded in Settings.
     ...(existsSync(speech) ? [{ from: speech, to: 'speech', filter: ['**/*', '!staged.json'] }] : []),

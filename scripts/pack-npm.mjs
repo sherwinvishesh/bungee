@@ -76,6 +76,7 @@ if (pkg.scripts || pkg.dependencies || pkg.optionalDependencies) throw new Error
 writeFileSync(join(out, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
 copyFileSync(join(src, 'README.md'), join(out, 'README.md'));
 copyFileSync(join(root, 'LICENSE'), join(out, 'LICENSE'));
+copyFileSync(join(root, 'NOTICE'), join(out, 'NOTICE'));
 
 const size = statSync(join(out, 'bungee.cjs')).size;
 if (size > LIMIT) throw new Error(`bungee.cjs is ${size} bytes, over the 1 MB limit.`);

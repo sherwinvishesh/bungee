@@ -2,14 +2,14 @@
   "name": "bungee-irci",
   "version": "0.0.0",
   "description": "Open, install and talk to Bungee, an open-source desktop agent that can snap back what it did.",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "Bungee contributors",
   "keywords": ["desktop-agent", "accessibility", "automation", "mcp", "local-first"],
   "bin": {
     "bungee": "bungee.cjs",
     "bungee-irci": "bungee.cjs"
   },
-  "files": ["bungee.cjs", "README.md", "LICENSE"],
+  "files": ["bungee.cjs", "README.md", "LICENSE", "NOTICE"],
   "engines": {
     "node": ">=22"
   },

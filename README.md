@@ -2,7 +2,7 @@
 
 Bungee is an open-source desktop agent: you type or say what you want, and it reads the screen, then clicks and types in your apps while you watch. Every step is recorded first, so **snap back** can put everything back the way it was.
 
-It runs with a model on your own computer (nothing leaves it) or with a cloud model you choose. It is an independent, MIT-licensed alternative to OpenAI's Skydive. Bungee is an independent project and is not affiliated with OpenAI, Anthropic or Google.
+It runs with a model on your own computer (nothing leaves it) or with a cloud model you choose. It is an independent, Apache-2.0-licensed alternative to OpenAI's Skydive. Bungee is an independent project and is not affiliated with OpenAI, Anthropic or Google.
 
 > **Status: 0.1.0, not yet released.** The macOS app is built and tested on one Mac (Apple silicon, macOS 26.3). Windows and Linux are not built yet. See [the status table](#status) before you rely on anything here.
 
@@ -209,7 +209,7 @@ OpenAI's Skydive launched on 14 December 2026. According to launch coverage, it 
 
 | | Skydive (as reported at launch) | Bungee |
 |---|---|---|
-| Source | Closed | Open source, MIT |
+| Source | Closed | Open source, Apache-2.0 |
 | Systems | macOS | macOS now; Windows and Linux planned, not built |
 | Model | OpenAI's | Yours: local (Ollama, LM Studio) or OpenAI, Anthropic, Gemini, any compatible server |
 | What it sees | Live video of the whole desktop | The accessibility tree of one window, plus a picture of that window when needed |
@@ -251,6 +251,6 @@ Product names are used only to say what Bungee works with.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Copyright 2026 Sherwin Vishesh Jathanna.
 
 Bungee is an independent project and is not affiliated with OpenAI, Anthropic or Google.

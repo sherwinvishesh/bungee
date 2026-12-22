@@ -55,4 +55,4 @@ choose. Every step is written to a journal so "snap back" can put things back.
 Bungee is an independent project and is not affiliated with OpenAI, Anthropic
 or Google.
 
-MIT licence.
+Apache-2.0 licence.
