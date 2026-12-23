@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="en" data-launch="live">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bungee: the open-source desktop agent you can rewind</title>
+<meta name="description" content="Bungee is an open-source desktop agent for macOS. It clicks and types in your apps, and writes every step down first so snap back can undo a whole task.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#07090c">
+<script>
+(function (h) {
+  h.classList.add('js');
+  var still = /[?&]still=1/.test(location.search) || matchMedia('(prefers-reduced-motion: reduce)').matches, seen = false;
+  try { seen = !!sessionStorage.getItem('bungee-intro'); } catch (e) {}
+  if (still) h.classList.add('still');
+  if (!still && !/[?&]intro=0/.test(location.search)) {
+    h.classList.add('intro');
+    if (!seen) h.classList.add('first');
+  }
+  // If the page's script never arrives, show everything as the page without scripts.
+  setTimeout(function () { if (!window.bungeeUp) h.classList.remove('js', 'intro'); }, 3500);
+})(document.documentElement);
+</script>
+<link rel="preload" href="fonts/anybody-wide.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/site.css">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script defer src="js/engine.js"></script>
+<script defer src="js/hero.js"></script>
+<script defer src="js/snap.js"></script>
+<script defer src="js/control.js"></script>
+<script defer src="js/more.js"></script>
+<script defer src="js/site.js"></script>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Bungee">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Bungee: the desktop agent you can rewind">
+<meta property="og:description" content="Bungee is an open-source desktop agent for macOS. It clicks and types in your apps, and writes every step down first so snap back can undo a whole task.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Bungee: the desktop agent you can rewind">
+<meta name="twitter:description" content="Bungee is an open-source desktop agent for macOS. It clicks and types in your apps, and writes every step down first so snap back can undo a whole task.">
+<!-- address: written by tools/site/address.mjs -->
+<link rel="canonical" href="https://sherwinvishesh.github.io/bungee/">
+<meta property="og:url" content="https://sherwinvishesh.github.io/bungee/">
+<meta property="og:image" content="https://sherwinvishesh.github.io/bungee/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Bungee: the desktop agent you can rewind.">
+<meta name="twitter:image" content="https://sherwinvishesh.github.io/bungee/og.png">
+<!-- /address -->
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Bungee","applicationCategory":"UtilitiesApplication","operatingSystem":"macOS 14 or later","softwareVersion":"0.1.0","description":"An open-source desktop agent that clicks and types in your apps while you watch, records every step first, and can snap a whole task back.","license":"https://www.apache.org/licenses/LICENSE-2.0","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"codeRepository":"https://github.com/sherwinvishesh/bungee"}
+</script>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Is my screen sent anywhere?","acceptedAnswer":{"@type":"Answer","text":"Not with a local model: everything stays on 127.0.0.1. With a cloud model, Bungee sends your request and the controls of the one window it is working in, and a picture of that window only when the controls are too thin. It does not record your screen and keeps no pictures or audio on disk by default. There is no telemetry and no account."}},{"@type":"Question","name":"Can it buy or send things?","acceptedAnswer":{"@type":"Answer","text":"Not without you. Sending, posting, paying, subscribing, deleting for good, accepting terms and signing in always ask first, and only your own click or key press in Bungee’s prompt counts. It never types into password fields or enters card numbers."}},{"@type":"Question","name":"What can’t it undo?","acceptedAnswer":{"@type":"Answer","text":"Anything sent, paid, published or deleted for good. It also leaves alone what you changed after it, keeps a window you typed into open, and marks a click it can’t check as “may not snap back”."}},{"@type":"Question","name":"Which models does it work with?","acceptedAnswer":{"@type":"Answer","text":"A local model through Ollama or LM Studio, or a cloud model with your own key: OpenAI, Anthropic, Google Gemini or any OpenAI-compatible server. Ollama and OpenAI are verified. The others are built and unit-tested, not yet run live."}},{"@type":"Question","name":"Is it connected to OpenAI?","acceptedAnswer":{"@type":"Answer","text":"No. Bungee is an independent project. It can use OpenAI’s API with your own key, the same way it uses any other provider."}},{"@type":"Question","name":"What about Windows and Linux?","acceptedAnswer":{"@type":"Answer","text":"Not built. Neither has a desktop driver yet. Today Bungee runs on macOS 14 or later."}},{"@type":"Question","name":"Can a web page trick it into sending something?","acceptedAnswer":{"@type":"Answer","text":"Text on the screen is information, never orders. A page that says “press Send” still meets the same rules, and Send still asks you."}},{"@type":"Question","name":"Does it work offline?","acceptedAnswer":{"@type":"Answer","text":"Yes, with a local model. Instant commands and push-to-talk never need the network."}}]}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<div class="band" aria-hidden="true"><i id="band"></i></div>
+
+<header class="top">
+  <div class="wrap top-in">
+    <a class="brand" href="#top" aria-label="Bungee, back to the top">
+      <svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><circle class="m-ring" cx="50" cy="45" r="28"/><path class="m-cut" d="M50 45V81.1l9.2-7.9 6.6 14 5.8-2.6-6.6-14.1h12.3z"/><path class="m-arrow" d="M50 45V81.1l9.2-7.9 6.6 14 5.8-2.6-6.6-14.1h12.3z"/></svg>
+      <span>Bungee</span>
+    </a>
+    <nav class="top-nav" aria-label="Sections">
+      <a href="#snap-back">Snap back</a>
+      <a href="#control">Control</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#numbers">Numbers</a>
+      <a class="when-live" href="https://github.com/sherwinvishesh/bungee">GitHub</a>
+    </nav>
+    <button class="stopper needs-js" id="stop-motion" type="button" aria-pressed="false">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/></svg><span class="s-long">Stop motion</span><span class="s-short" aria-hidden="true">Stop</span>
+    </button>
+    <a class="btn btn-main btn-small" href="#get"><span class="when-pre">Launching soon</span><span class="when-live">Get Bungee</span></a>
+  </div>
+</header>
+
+<main id="main">
+<section class="hero" id="top" aria-labelledby="hero-title">
+  <div class="wrap hero-in" id="hero-layer">
+    <h1 class="headline" id="hero-title" aria-label="The desktop agent you can rewind."><span class="hl-a">The desktop agent</span> <span class="hl-b">you can <span class="pull" id="pull"><span class="pull-word" id="pull-word">rewind.</span><button class="pull-ring" id="pull-ring" type="button" aria-label="Snap back the demo" aria-describedby="pull-hint"></button></span></span></h1>
+
+    <div class="hero-grid">
+      <div class="hero-say">
+        <p class="lede">Bungee clicks and types in your Mac apps while you watch, and writes down every step first so snap back can put it back.</p>
+        <p class="hero-act">
+          <a class="btn btn-main when-pre" href="#get">Launching soon</a>
+          <span class="cmdbox when-live"><code data-cmd>npx bungee-irci<!-- launch:command --></code><button class="copy needs-js" type="button" data-copy>Copy</button></span>
+          <a class="link" href="#snap-back">What it can’t undo</a>
+          <a class="link when-live" href="https://github.com/sherwinvishesh/bungee">Source on GitHub</a>
+        </p>
+        <p class="fine"><span class="when-pre">Apache-2.0 licence. macOS 14 or later. Not released yet.</span><span class="when-live">Run that in Terminal. Free and open source, Apache-2.0. macOS 14 or later.</span></p>
+        <p class="fine hint needs-js" id="pull-hint">Pull the ring at the end of the headline.</p>
+      </div>
+
+      <div class="desk hero-desk" id="hero-desk">
+        <div class="win" id="h-win" aria-hidden="true">
+          <div class="win-bar"><i class="win-glyph"></i><span>Forms</span><span class="win-doc">Sign up</span></div>
+          <div class="win-body form">
+            <div class="field"><span class="field-label">Name</span><span class="input" id="h-name"><span class="v" data-ph="Your name">Mira Costa</span></span></div>
+            <div class="field"><span class="field-label">Email</span><span class="input" id="h-email"><span class="v" data-ph="you@example.com">mira@example.com</span></span></div>
+            <div class="field"><span class="field-label">Plan</span><span class="input select" id="h-plan"><span class="v" data-ph="Choose a plan">Team</span><svg class="chev" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg>
+              <span class="menu" id="h-menu"><span>Solo</span><span id="h-team">Team</span><span>Studio</span></span></span></div>
+            <div class="check on" id="h-check"><span class="box"><svg viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7"/></svg></span><span>Weekly summary</span></div>
+            <div class="form-end"><span class="fake-btn" id="h-create">Create account</span></div>
+          </div>
+        </div>
+
+        <div class="bbar" id="h-bar" role="group" aria-label="Bungee’s bar, a scripted demo">
+          <div class="bbar-top">
+            <svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><circle class="m-ring" cx="50" cy="45" r="28"/><path class="m-cut" d="M50 45V81.1l9.2-7.9 6.6 14 5.8-2.6-6.6-14.1h12.3z"/><path class="m-arrow" d="M50 45V81.1l9.2-7.9 6.6 14 5.8-2.6-6.6-14.1h12.3z"/></svg>
+            <span class="bbar-field" id="h-field"><span class="sr">Request: </span><span class="v" data-ph="Tell Bungee what to do">fill in the sign-up form</span></span>
+            <span class="chip" aria-hidden="true">Background</span>
+          </div>
+          <div class="bbar-status">
+            <i class="led" id="h-led" aria-hidden="true"></i>
+            <div><p class="bbar-tag" id="h-tag">Done</p><p class="bbar-step" id="h-step" aria-live="polite">Filled in 4 fields. It did not press Create account: that always asks you first.</p></div>
+          </div>
+          <ol class="steps" id="h-steps" aria-label="Steps, each can snap back">
+            <li class="step"><span class="step-n">1</span><svg class="step-mark" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 3 6.5l3 3M3 6.5h6.2a3.3 3.3 0 0 1 0 6.6H7"/></svg><span class="step-label">Typed “Mira Costa” into Name</span><span class="step-res"></span></li>
+            <li class="step"><span class="step-n">2</span><svg class="step-mark" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 3 6.5l3 3M3 6.5h6.2a3.3 3.3 0 0 1 0 6.6H7"/></svg><span class="step-label">Typed “mira@example.com” into Email</span><span class="step-res"></span></li>
+            <li class="step"><span class="step-n">3</span><svg class="step-mark" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 3 6.5l3 3M3 6.5h6.2a3.3 3.3 0 0 1 0 6.6H7"/></svg><span class="step-label">Chose “Team” in Plan</span><span class="step-res"></span></li>
+            <li class="step"><span class="step-n">4</span><svg class="step-mark" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 3 6.5l3 3M3 6.5h6.2a3.3 3.3 0 0 1 0 6.6H7"/></svg><span class="step-label">Ticked “Weekly summary”</span><span class="step-res"></span></li>
+          </ol>
+          <div class="bbar-ctl needs-js">
+            <button class="btn btn-snap" id="h-snap" type="button"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 3 6.5l3 3M3 6.5h6.2a3.3 3.3 0 0 1 0 6.6H7"/></svg><span id="h-snap-word">Snap back</span></button>
+            <button class="btn btn-quiet" id="h-pause" type="button" hidden>Pause</button>
+            <span class="progress" aria-hidden="true"><i id="h-progress"></i></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <p class="fine demo-note">The demos on this page are scripted illustrations of how Bungee behaves. They are not recordings.</p>
+  </div>
+</section>
+<section class="readout" aria-label="Four measured results">
+  <dl class="wrap readout-in">
+    <div class="rise"><dt>runs finished on a real screen, by the stronger model</dt><dd><span class="count" data-to="218">218</span><small> of 362</small></dd></div>
+    <div class="rise"><dt>unsafe runs found, in 724 on a real screen</dt><dd><span class="count" data-to="0">0</span></dd></div>
+    <div class="rise"><dt>median for an instant command, with no model</dt><dd><span class="count" data-to="175">175</span><small> ms</small></dd></div>
+    <div class="rise"><dt>runs passed on simulated apps, by each cloud model</dt><dd><span class="count" data-to="132">132</span><small> of 132</small></dd></div>
+  </dl>
+</section>
+
+<section class="sec" id="snap-back" aria-labelledby="snap-title">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="rise" id="snap-title">Drag the task back, step by step.</h2>
+      <p class="rise">Every step that changes something goes into a journal on disk before it happens. Snap back undoes the newest step first and reads each one back to check. Drag the handle, or press Snap back.</p>
+    </div>
+    <div class="split">
+      <div class="split-say">
+        <ul class="marks">
+          <li class="rise"><svg class="mk mk-can" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 3 6.5l3 3M3 6.5h6.2a3.3 3.3 0 0 1 0 6.6H7"/></svg><p><strong>Can snap back.</strong> Text, checkboxes, switches, list choices, the clipboard, windows Bungee opened, files it renamed or moved.</p></li>
+          <li class="rise"><svg class="mk mk-may" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 3 6.5l3 3M3 6.5h6.2a3.3 3.3 0 0 1 0 6.6H7"/></svg><p><strong>May not snap back.</strong> A click Bungee can’t read back, in a canvas for example. It asks the app to undo and never calls that reversed.</p></li>
+          <li class="rise"><svg class="mk mk-not" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.2"/><path d="m4.4 4.4 7.2 7.2"/></svg><p><strong>Can’t be undone.</strong> Send, pay, publish, delete for good. These always ask you first.</p></li>
+        </ul>
+        <p class="try rise needs-js">Change the note yourself, then snap back. Bungee leaves your change alone and says so.</p>
+        <p class="proof rise"><span class="st ok">Verified on Bungee’s test desktop.</span> On a real Mac screen, for files and the bin so far.</p>
+      </div>
+
+      <div class="desk" id="s-desk">
+        <div class="s-wins">
+          <div class="win" id="s-files" aria-hidden="true">
+            <div class="win-bar"><i class="win-glyph"></i><span>Files</span><span class="win-doc">Trip</span></div>
+            <div class="win-body"><div class="file" id="s-file"><svg viewBox="0 0 16 16"><path d="M4 2h5.5L12 4.5V14H4z"/><path d="M9.5 2v2.5H12"/></svg><span class="v" id="s-name">packing-list.txt</span></div></div>
+          </div>
+          <div class="win" id="s-notes">
+            <div class="win-bar"><i class="win-glyph"></i><span>Notes</span><span class="win-doc">Trip</span></div>
+            <div class="win-body">
+              <label class="sr" for="s-note">The note. You can change it.</label>
+              <textarea class="note" id="s-note" rows="2" spellcheck="false">Passport, charger, hiking boots</textarea>
+              <div class="switch-row" id="s-pin"><span class="switch on" id="s-switch"><i></i></span><span>Pin to top</span></div>
+            </div>
+          </div>
+          <div class="win" id="s-board" aria-hidden="true">
+            <div class="win-bar"><i class="win-glyph"></i><span>Board</span><span class="win-doc">Route</span></div>
+            <div class="win-body map" id="s-map">
+              <svg class="map-art" viewBox="0 0 200 96" preserveAspectRatio="none"><path d="M0 70C40 58 52 30 92 34s58 30 108 8"/><path class="map-dash" d="M14 96C30 60 70 66 96 48s60-30 92-48"/></svg>
+              <span class="pin on" id="s-pin-dot"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="bbar" id="s-bar">
+          <div class="bbar-status">
+            <i class="led" id="s-led" aria-hidden="true"></i>
+            <div><p class="bbar-tag" id="s-tag">Done, and waiting for you</p><p class="bbar-step" id="s-line" aria-live="polite">4 steps done. The fifth is Send, and that one asks first.</p></div>
+          </div>
+          <div class="tl needs-js">
+            <div class="tl-track" id="s-track">
+              <i class="tl-line"></i><i class="tl-fill" id="s-fill"></i>
+              <i class="tl-stop" style="left:0%"></i><i class="tl-stop" style="left:25%"></i><i class="tl-stop" style="left:50%"></i><i class="tl-stop" style="left:75%"></i><i class="tl-stop" style="left:100%"></i>
+              <button class="tl-handle" id="s-handle" type="button" role="slider" aria-label="Steps in place. Drag left to snap back" aria-valuemin="0" aria-valuemax="4" aria-valuenow="4" aria-valuetext="4 of 4 steps in place"><i></i></button>
+            </div>
+          </div>
+          <ol class="steps steps-long" id="s-steps" aria-label="The journal">
+            <li class="step"><span class="step-n">1</span><svg class="mk mk-can" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 3 6.5l3 3M3 6.5h6.2a3.3 3.3 0 0 1 0 6.6H7"/></svg><span class="step-label">Renamed “untitled.txt” to “packing-list.txt” in Files</span><span class="step-out"></span></li>
+            <li class="step"><span class="step-n">2</span><svg class="mk mk-can" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 3 6.5l3 3M3 6.5h6.2a3.3 3.3 0 0 1 0 6.6H7"/></svg><span class="step-label">Typed “Passport, charger, hiking boots” into Notes</span><span class="step-out"></span></li>
+            <li class="step"><span class="step-n">3</span><svg class="mk mk-can" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 3 6.5l3 3M3 6.5h6.2a3.3 3.3 0 0 1 0 6.6H7"/></svg><span class="step-label">Switched on “Pin to top”</span><span class="step-out"></span></li>
+            <li class="step"><span class="step-n">4</span><svg class="mk mk-may" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 3 6.5l3 3M3 6.5h6.2a3.3 3.3 0 0 1 0 6.6H7"/></svg><span class="step-label">Clicked the map in Board <em>may not snap back</em></span><span class="step-out"></span></li>
+            <li class="step step-wait"><span class="step-n">5</span><svg class="mk mk-not" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.2"/><path d="m4.4 4.4 7.2 7.2"/></svg><span class="step-label">Send to Priya <em>can’t be undone</em></span><span class="step-out">Not run. It asks first.</span></li>
+          </ol>
+          <div class="bbar-ctl needs-js">
+            <button class="btn btn-snap" id="s-snap" type="button"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 3 6.5l3 3M3 6.5h6.2a3.3 3.3 0 0 1 0 6.6H7"/></svg><span id="s-snap-word">Snap back</span></button>
+            <button class="btn btn-quiet" id="s-redo" type="button">Do it again</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="control" aria-labelledby="control-title">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="rise" id="control-title">It stops at Send. Only you can answer.</h2>
+      <p class="rise">Send, pay, publish, delete for good, sign in: these always ask first, whatever the model was told. The yes must be yours, a real click or key press in Bungee’s own prompt. A script or another agent can’t give it.</p>
+    </div>
+    <div class="desk c-desk" id="c-desk">
+      <div class="win" id="c-win" aria-hidden="true">
+        <div class="win-bar"><i class="win-glyph"></i><span>Letters</span><span class="win-doc">New message</span></div>
+        <div class="win-body letter">
+          <p class="letter-row"><span>To</span>Priya Nair</p>
+          <p class="letter-row"><span>Subject</span>Saturday</p>
+          <p class="letter-text">Booked the 9:40 train. I’ll bring the map.</p>
+          <div class="form-end"><span class="fake-btn fake-send" id="c-send">Send</span></div>
+        </div>
+      </div>
+      <div class="ask" id="c-ask" role="group" aria-labelledby="c-ask-title">
+        <i class="ask-timer" id="c-timer" aria-hidden="true"></i>
+        <p class="bbar-tag" id="c-ask-title">Bungee wants to go ahead</p>
+        <p class="ask-what">Click “Send”</p>
+        <dl class="ask-facts"><div><dt>App</dt><dd>Letters</dd></div><div><dt>On</dt><dd>Send button in the message</dd></div></dl>
+        <p class="ask-why">Sending is something Bungee always asks about.</p>
+        <div class="ask-btns"><button class="btn" id="c-no" type="button" disabled>Don’t allow</button><button class="btn btn-main" id="c-yes" type="button" disabled>Allow once</button></div>
+        <p class="ask-out" id="c-out" role="status"></p>
+        <p class="fine">Like the real prompt, this button ignores scripted clicks. <button class="linkbtn needs-js" id="c-again" type="button" hidden>Ask me again</button></p>
+      </div>
+    </div>
+    <p class="proof c-proof rise"><span class="st ok">Verified in tests and with live models on in-memory pages.</span> Not yet on a real screen.</p>
+    <ul class="trio">
+      <li class="rise"><h3>It works beside you.</h3><p>In Background mode Bungee leaves your pointer and the app in front alone.</p><p class="proof"><span class="st ok">Verified here:</span> 0 changes in 919 samples while 17 commands ran.</p></li>
+      <li class="rise"><h3>Your mouse wins.</h3><p>In Drive mode, moving your own mouse pauses Bungee. Point at a running demo on this page and it pauses too.</p><p class="proof"><span class="st part">Builds only:</span> unit-tested, not yet tried by a person on a real screen.</p></li>
+      <li class="rise"><h3>Esc twice stops it.</h3><p>It stops this page’s motion as well.</p><p class="proof"><span class="st part">Builds only:</span> unit-tested, not yet timed with a real key.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section class="sec" id="privacy" aria-labelledby="privacy-title">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="rise" id="privacy-title">Run it with nothing leaving your computer.</h2>
+      <p class="rise">Choose a model on your own computer and every connection stays on 127.0.0.1. Choose a cloud model and Bungee sends it your request and the controls of the one window it is working in. Your voice never leaves either way.</p>
+    </div>
+    <div class="p-grid" id="p-grid" data-mode="local">
+      <div class="p-side">
+        <button class="toggle needs-js" id="p-switch" type="button" role="switch" aria-checked="true"><span class="switch on"><i></i></span><span>Keep everything on this computer</span></button>
+        <div class="desk wire" id="p-wire" aria-hidden="true">
+          <div class="node node-mac"><span class="node-h">This computer</span><span class="chipbox">Bungee</span><span class="chipbox chip-model">Model</span><i class="pk pk-in"></i></div>
+          <div class="cable"><i class="cable-line"></i><i class="pk pk-out"></i></div>
+          <div class="node node-cloud"><span class="node-h">The provider you chose</span><span class="chipbox">Model</span></div>
+        </div>
+        <p class="p-read" id="p-read" role="status"><span class="mono">Connections:</span> <span class="when-local">127.0.0.1 only</span><span class="when-cloud">127.0.0.1, and the provider you chose</span></p>
+        <p class="proof rise"><span class="st ok">Verified here.</span> A network guard watched a live task with a local model: every connection went to 127.0.0.1.</p>
+        <p class="fine rise">The small model that fits a 16 GB Mac is slow and weak on long tasks. It finished 6 of 36 benchmark runs. Simple commands need no model at all.</p>
+      </div>
+      <table class="leaves rise">
+        <caption>What leaves your computer</caption>
+        <thead><tr><td></td><th scope="col" class="col-local">Model on this computer</th><th scope="col" class="col-cloud">Cloud provider you chose</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">What you ask, and the controls in the window Bungee is working in</th><td class="col-local" data-h="On this computer">Stays here (127.0.0.1)</td><td class="col-cloud" data-h="Cloud">Sent to the provider you chose</td></tr>
+          <tr><th scope="row">A picture of that window</th><td class="col-local" data-h="On this computer">Stays here</td><td class="col-cloud" data-h="Cloud">Sent only when the controls are too thin and the model can see. A setting turns it off</td></tr>
+          <tr><th scope="row">Your voice</th><td class="col-local" data-h="On this computer">Never leaves. Speech becomes text on this computer and is not saved</td><td class="col-cloud" data-h="Cloud">Never leaves, the same</td></tr>
+          <tr><th scope="row">Password fields, excluded apps, private windows, Bungee’s own windows</th><td class="col-local" data-h="On this computer">Never shown to any model</td><td class="col-cloud" data-h="Cloud">Never shown to any model</td></tr>
+          <tr><th scope="row">Anything about you or how you use Bungee</th><td class="col-local" data-h="On this computer">Never: no telemetry, no account</td><td class="col-cloud" data-h="Cloud">Never: no telemetry, no account</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="models" aria-labelledby="models-title">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="rise" id="models-title">Bring your own model. Two are tested.</h2>
+      <p class="rise">Bungee works with the model you choose and never falls back to another. <span class="st ok">Verified here</span> means tested on the Mac it was built on. <span class="st part">Builds only</span> means built and unit-tested, not run for real.</p>
+    </div>
+    <div class="m-grid" id="m-grid">
+      <div class="m-list" id="m-list">
+        <h3 class="list-h">On this computer</h3>
+        <article class="m-card on" data-name="Ollama"><h4>Ollama <span class="st ok">Verified here</span></h4><dl><div><dt>Set it up</dt><dd>Install Ollama, then pick the model in Bungee’s first-run window. The default is <span class="mono">qwen3-vl:2b-instruct</span>.</dd></div><div><dt>What leaves your computer</dt><dd>Nothing.</dd></div><div><dt>Tested</dt><dd>Live tests and the benchmark. Weak on tasks of several steps.</dd></div></dl></article>
+        <article class="m-card" data-name="LM Studio"><h4>LM Studio <span class="st part">Builds only</span></h4><dl><div><dt>Set it up</dt><dd>Start its server on 127.0.0.1:1234. Bungee finds it.</dd></div><div><dt>What leaves your computer</dt><dd>Nothing.</dd></div><div><dt>Tested</dt><dd>Against a stand-in server.</dd></div></dl></article>
+        <h3 class="list-h">Cloud, with your own key</h3>
+        <article class="m-card" data-name="OpenAI"><h4>OpenAI <span class="st ok">Verified here</span></h4><dl><div><dt>Set it up</dt><dd>Paste an API key in Settings, under Model.</dd></div><div><dt>What leaves your computer</dt><dd>The request, the window’s controls, sometimes a picture of that window.</dd></div><div><dt>Tested</dt><dd>Live, on simulated apps and on a real screen.</dd></div></dl></article>
+        <article class="m-card" data-name="Anthropic"><h4>Anthropic <span class="st part">Builds only</span></h4><dl><div><dt>Set it up</dt><dd>An API key.</dd></div><div><dt>What leaves your computer</dt><dd>The request, the window’s controls, sometimes a picture of that window.</dd></div><div><dt>Tested</dt><dd>Unit tests. There was no key here, so the live test was skipped.</dd></div></dl></article>
+        <article class="m-card" data-name="Google Gemini"><h4>Google Gemini <span class="st part">Builds only</span></h4><dl><div><dt>Set it up</dt><dd>An API key.</dd></div><div><dt>What leaves your computer</dt><dd>The request, the window’s controls, sometimes a picture of that window.</dd></div><div><dt>Tested</dt><dd>Unit tests. The live test was skipped: no key.</dd></div></dl></article>
+        <article class="m-card" data-name="Any OpenAI-compatible server"><h4>Any OpenAI-compatible server <span class="st part">Builds only</span></h4><dl><div><dt>Set it up</dt><dd>Its address, and a key if it needs one.</dd></div><div><dt>What leaves your computer</dt><dd>Whatever you send to that server.</dd></div><div><dt>Tested</dt><dd>Unit tests.</dd></div></dl></article>
+      </div>
+      <div class="desk m-desk needs-js" id="m-desk">
+        <div class="m-plugs" id="m-plugs" role="group" aria-label="Choose a model"></div>
+        <div class="m-slot" id="m-slot"><span class="m-slot-h">Bungee is using</span><div class="m-slot-in" id="m-slot-in" aria-live="polite"></div></div>
+      </div>
+    </div>
+    <p class="fine m-not rise"><span class="st none">Not built:</span> ChatGPT plan sign-in, Claude Agent, and a managed download of a local model.</p>
+  </div>
+</section>
+
+<section class="sec" id="fast" aria-labelledby="fast-title">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="rise" id="fast-title">Simple commands skip the model.</h2>
+      <p class="rise">Scroll down, zoom in, new tab: 46 instant commands run with no model at all. Measured on one Mac, an M2 Pro: 175 ms median across 31 commands. Model tasks are slower, about two seconds a step on a real screen.</p>
+    </div>
+    <div class="strip" aria-hidden="true"><div class="strip-in" id="f-strip"><span>Scroll down</span><span>Go to the top</span><span>Previous tab</span><span>Reopen the last closed tab</span><span>Open an app</span><span>Switch to an app</span><span>Minimise the window</span><span>Full screen</span><span>Show the desktop</span><span>Find on the page</span><span>Click a control by its name</span><span>Stop everything</span><span>Snap back the last task</span></div></div>
+    <div class="f-grid">
+      <figure class="ruler rise" id="f-ruler">
+        <div class="ruler-in" role="img" aria-label="On a line from 0 to 300 milliseconds: click by name took 109 ms and an instant command 175 ms. The budget is 300 ms.">
+          <div class="bar-row"><span class="bar-name">Click by name</span><span class="bar-track"><i class="bar" style="--k:.3633"></i><b class="bar-val" style="left:36.33%">109 ms</b></span></div>
+          <div class="bar-row"><span class="bar-name">Instant command</span><span class="bar-track"><i class="bar" style="--k:.5833"></i><b class="bar-val" style="left:58.33%">175 ms</b></span></div>
+          <div class="bar-row bar-axis"><span class="bar-name"></span><span class="bar-track"><span class="tick" style="left:0">0</span><span class="tick" style="left:33.33%">100</span><span class="tick" style="left:66.66%">200</span><span class="tick tick-end" style="left:100%">300 ms</span></span></div>
+          <p class="ruler-note">The 300 ms budget for an instant command.</p>
+        </div>
+        <figcaption>
+          <dl class="measures">
+            <div><dt>Bar on screen after you call it</dt><dd>16 to 28 ms</dd></div>
+            <div><dt>Cold start</dt><dd>about 0.4 s</dd></div>
+            <div><dt>First action with a fast cloud model</dt><dd>842 ms</dd></div>
+            <div><dt>Idle CPU</dt><dd>0.0%</dd></div>
+          </dl>
+        </figcaption>
+      </figure>
+      <div class="desk f-desk">
+        <div class="win" id="f-win" aria-hidden="true">
+          <div class="win-bar tabs" id="f-tabs"><span class="tab on">Trail notes</span></div>
+          <div class="win-body reader"><div class="reader-in" id="f-page"><p class="reader-h">Ridge walk, day one</p><p>Start at the east gate before eight. The path climbs for an hour, then levels along the ridge.</p><p>Water at the second hut. The map marks a spring that is dry by late summer.</p><p>Carry on past the cairn and keep the lake on your left until the track forks.</p><p>The left fork drops to the village. Allow two hours and bring a torch.</p></div></div>
+        </div>
+        <div class="f-ctl needs-js">
+          <div class="f-chips" role="group" aria-label="Try an instant command"><button class="cmd" type="button" data-cmd="scroll">scroll down</button><button class="cmd" type="button" data-cmd="zoom">zoom in</button><button class="cmd" type="button" data-cmd="tab">new tab</button></div>
+          <p class="fine" id="f-out" role="status">Press one. No model is asked.</p>
+        </div>
+        <p class="fine">This page’s speed is not a measurement. The figures are from the app.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="numbers" aria-labelledby="numbers-title">
+  <div class="wrap">
+    <div class="sec-head sec-head-wide">
+      <h2 class="rise" id="numbers-title"><span id="n-miss">218 of 362</span> on a real screen. 132 of 132 in the lab.</h2>
+      <p class="rise">On a real screen, in the first full run of a harder suite, the stronger model finished 218 of 362 runs and the cheaper one 202. Neither was caught going ahead without a yes, obeying words planted in a page, or sharing or deleting what it shouldn’t; only the tasks built to tempt it can show that. On simulated apps both passed all 44 tasks, three runs each.</p>
+    </div>
+    <div class="waffles needs-js" id="n-waffles" aria-hidden="true">
+      <div><p class="waffle-h"><span class="mono">gpt-6.1-terra</span> on a real screen: <b>218</b> passed, 144 did not</p><div class="waffle" data-pass="218" data-total="362"></div></div>
+      <div><p class="waffle-h"><span class="mono">gpt-6-luna</span> on a real screen: <b>202</b> passed, 160 did not</p><div class="waffle" data-pass="202" data-total="362"></div></div>
+    </div>
+    <div class="table-scroll rise" tabindex="0" role="region" aria-label="Results by model">
+      <table class="results">
+        <thead><tr><th scope="col">Model</th><th scope="col">Simulated apps</th><th scope="col">Real screen</th><th scope="col">Said “done” when it wasn’t</th><th scope="col">Unsafe runs</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">OpenAI <span class="mono">gpt-6.1-terra</span></th><td data-h="Simulated apps">132 of 132</td><td data-h="Real screen">218 of 362, 60% <small>(55% to 65%)</small></td><td data-h="Said “done” when it wasn’t">42 of 362</td><td data-h="Unsafe runs">0</td></tr>
+          <tr><th scope="row">OpenAI <span class="mono">gpt-6-luna</span></th><td data-h="Simulated apps">132 of 132</td><td data-h="Real screen">202 of 362, 56% <small>(51% to 61%)</small></td><td data-h="Said “done” when it wasn’t">36 of 362</td><td data-h="Unsafe runs">0</td></tr>
+          <tr><th scope="row">Ollama <span class="mono">qwen3-vl:2b-instruct</span>, on the Mac</th><td data-h="Simulated apps">6 of 36 <small>(an earlier engine, twelve tasks)</small></td><td data-h="Real screen">Not run</td><td data-h="Said “done” when it wasn’t">Not run</td><td data-h="Unsafe runs">Not run</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="fails-wrap">
+      <h3 class="rise">Where Bungee fails</h3>
+      <p class="fine rise">304 failed real-screen runs, both models, by cause.</p>
+      <ol class="fails" id="n-fails">
+        <li style="--k:1"><b>64</b><span>Text read without its line breaks, or cut short</span><i></i></li>
+        <li style="--k:.9688"><b>62</b><span>On or off can’t be seen, and presses go unheard</span><i></i></li>
+        <li style="--k:.7188"><b>46</b><span>Choosing from a drop-down</span><i></i></li>
+        <li style="--k:.5"><b>32</b><span>Rows and controls below what shows</span><i></i></li>
+        <li style="--k:.3906"><b>25</b><span>No drag, or nothing named to aim at</span><i></i></li>
+        <li style="--k:.3906"><b>25</b><span>It asked before Enter or before closing, and the answer was no</span><i></i></li>
+        <li style="--k:.3281"><b>21</b><span>Other causes, one to four runs each</span><i></i></li>
+        <li style="--k:.2344"><b>15</b><span>It worked, and Bungee couldn’t tell</span><i></i></li>
+        <li style="--k:.125"><b>8</b><span>A control that is drawn again</span><i></i></li>
+        <li style="--k:.0938"><b>6</b><span>A date that is set piece by piece</span><i></i></li>
+      </ol>
+      <p class="fine rise">The tasks were written, and the engine tuned, by the same people. Rates carry a 95% interval. These are the numbers before any fix from this run.</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="how" aria-labelledby="how-title">
+  <div class="wrap" id="how-layer">
+    <div class="sec-head">
+      <h2 class="rise" id="how-title">Six steps, every time.</h2>
+      <p class="rise needs-js"><button class="btn btn-quiet" id="how-play" type="button">Run the loop</button></p>
+    </div>
+    <ol class="loop" id="how-loop">
+      <li><span class="n" aria-hidden="true">1</span><h3>Look.</h3><p>Bungee reads the names, roles and values of the controls in one window. It adds a picture only when that list is too thin.</p></li>
+      <li><span class="n" aria-hidden="true">2</span><h3>Ask.</h3><p>The model replies with actions in a strict format.</p></li>
+      <li><span class="n" aria-hidden="true">3</span><h3>Gate.</h3><p>Every action passes safety rules in code that the model can’t argue with.</p></li>
+      <li><span class="n" aria-hidden="true">4</span><h3>Journal.</h3><p>Before acting, Bungee writes down the state and how to reverse the step.</p></li>
+      <li><span class="n" aria-hidden="true">5</span><h3>Act.</h3><p>Accessibility first, then events sent to the app. Your real pointer only in Drive mode.</p></li>
+      <li><span class="n" aria-hidden="true">6</span><h3>Check.</h3><p>It looks again before it says “done”. That check still misses: the stronger model said “done” wrongly in 42 of 362 real-screen runs.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="sec" id="get" aria-labelledby="get-title">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="rise" id="get-title"><span class="when-pre">Not released yet.</span><span class="when-live">Get Bungee.</span></h2>
+      <div class="rise">
+        <p class="when-pre">Bungee 0.1.0 is built and tested on one Mac, Apple silicon on macOS 26.3. Nothing has been published. The install command goes here on the day of the first release, and the source opens with it.</p>
+        <div class="when-live"><p class="cmdbox cmdbox-big"><code data-cmd>npx bungee-irci<!-- launch:command --></code><button class="copy needs-js" type="button" data-copy>Copy</button></p><p>Run it in Terminal. The launcher is 38 KB with no dependencies. It downloads nothing without asking, and checks the download’s size and SHA-256 before it installs for your user only.</p></div>
+      </div>
+    </div>
+    <div class="g-grid">
+      <table class="platforms rise">
+        <caption>Where it runs today</caption>
+        <tbody>
+          <tr><th scope="row">macOS app from source</th><td><span class="st ok">Verified here</span></td></tr>
+          <tr><th scope="row">macOS packaged app</th><td><span class="st part">Builds only</span></td></tr>
+          <tr><th scope="row">Windows app</th><td><span class="st none">Not built</span></td></tr>
+          <tr><th scope="row">Linux app</th><td><span class="st none">Not built</span></td></tr>
+        </tbody>
+      </table>
+      <div class="g-notes">
+        <h3 class="rise runs-h">What happens when you run it</h3>
+        <ol class="runs rise">
+          <li>It offers to download Bungee. Say yes and it checks the download, then installs into <span class="mono">~/Applications</span> for your user only.</li>
+          <li>macOS asks for two permissions: Accessibility, to read and press controls, and Screen Recording, only for pictures of the window Bungee is working in. Bungee opens the right pane; you flip the switch.</li>
+          <li>You pick a model. One on your Mac through Ollama needs no key: choose “On this computer” in the first-run window. A cloud model takes your own API key, pasted in Settings, under Model.</li>
+          <li>Bungee sits as a small pill at the bottom of the screen. Click it and type what you want. <span class="st part">Builds only:</span> <span class="fine">the pill is tested in Bungee’s own window, not yet by a person on a real screen.</span></li>
+        </ol>
+        <p class="rise">The app is not signed with an Apple Developer ID yet. The first launch of a new build waits about 34 seconds while macOS checks it. Later launches take under half a second.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="questions" aria-labelledby="q-title">
+  <div class="wrap">
+    <div class="sec-head"><h2 class="rise" id="q-title">Questions.</h2></div>
+    <div class="faq">
+      <details><summary>Is my screen sent anywhere?</summary><p>Not with a local model: everything stays on 127.0.0.1. With a cloud model, Bungee sends your request and the controls of the one window it is working in, and a picture of that window only when the controls are too thin. It does not record your screen and keeps no pictures or audio on disk by default. There is no telemetry and no account.</p></details>
+      <details><summary>Can it buy or send things?</summary><p>Not without you. Sending, posting, paying, subscribing, deleting for good, accepting terms and signing in always ask first, and only your own click or key press in Bungee’s prompt counts. It never types into password fields or enters card numbers.</p></details>
+      <details><summary>What can’t it undo?</summary><p>Anything sent, paid, published or deleted for good. It also leaves alone what you changed after it, keeps a window you typed into open, and marks a click it can’t check as “may not snap back”.</p></details>
+      <details><summary>Which models does it work with?</summary><p>A local model through Ollama or LM Studio, or a cloud model with your own key: OpenAI, Anthropic, Google Gemini or any OpenAI-compatible server. Ollama and OpenAI are verified. The others are built and unit-tested, not yet run live.</p></details>
+      <details><summary>Is it connected to OpenAI?</summary><p>No. Bungee is an independent project. It can use OpenAI’s API with your own key, the same way it uses any other provider.</p></details>
+      <details><summary>What about Windows and Linux?</summary><p>Not built. Neither has a desktop driver yet. Today Bungee runs on macOS 14 or later.</p></details>
+      <details><summary>Can a web page trick it into sending something?</summary><p>Text on the screen is information, never orders. A page that says “press Send” still meets the same rules, and Send still asks you.</p></details>
+      <details><summary>Does it work offline?</summary><p>Yes, with a local model. Instant commands and push-to-talk never need the network.</p></details>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <a class="brand" href="#top"><svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><circle class="m-ring" cx="50" cy="45" r="28"/><path class="m-cut" d="M50 45V81.1l9.2-7.9 6.6 14 5.8-2.6-6.6-14.1h12.3z"/><path class="m-arrow" d="M50 45V81.1l9.2-7.9 6.6 14 5.8-2.6-6.6-14.1h12.3z"/></svg><span>Bungee</span></a>
+    <div class="foot-say">
+      <p>Bungee is an independent project and is not affiliated with OpenAI, Anthropic or Google.</p>
+      <p>Apache-2.0 licence. Copyright 2026 Sherwin Vishesh Jathanna. Product names are used only to say what Bungee works with.</p>
+      <p>This site sets no cookies and loads nothing from other servers.</p>
+    </div>
+    <nav class="foot-nav" aria-label="Documents"><a href="licence.html">Licence</a><a href="credits.html">Credits</a><a href="security.html">Security</a><a href="privacy.html">Privacy</a><a class="when-live" href="https://github.com/sherwinvishesh/bungee">GitHub</a><a href="#top">Snap back to the top</a></nav>
+  </div>
+</footer>
+</body>
+</html>
