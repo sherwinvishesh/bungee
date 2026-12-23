@@ -226,6 +226,24 @@ for (const [engine, type] of Object.entries(ENGINES)) {
     await context.close();
   });
 
+  await check(`${engine}: the request is said, not typed: the key goes down, the pill listens, then shows what it heard`, async () => {
+    const { page, context } = await open('', {});
+    await page.waitForFunction(() => document.getElementById('h-key').classList.contains('down'), null, { timeout: 8000 });
+    must(await page.evaluate(() => document.getElementById('h-bar').classList.contains('listen') && getComputedStyle(document.querySelector('#h-bar .eq')).display !== 'none'), 'no bars in the pill while the key is down');
+    must((await page.textContent('#h-name .v')) === '', 'the form was touched before the request was heard');
+    must((await page.textContent('#h-tag')) === 'Listening', `the bar says ${await page.textContent('#h-tag')}`);
+    await page.waitForFunction(() => document.querySelector('#h-field .v').textContent === '“fill in the sign-up form”', null, { timeout: 8000 });
+    must(await page.evaluate(() => !document.getElementById('h-key').classList.contains('down') && !document.getElementById('h-bar').classList.contains('listen')), 'the key is still down after the words were heard');
+    must(await page.evaluate(() => [...document.getElementById('h-said').children].every((w) => getComputedStyle(w).opacity === '1')), 'a spoken word is still hidden');
+    await context.close();
+    // With no motion the same thing is there to read, and the bars never show.
+    const still = await open('still=1');
+    must((await still.page.textContent('#h-you')).replace(/\s+/g, ' ').includes('You hold it and say “fill in the sign-up form”'), 'the spoken request is not on the still page');
+    must((await still.page.textContent('#h-field .v')) === '“fill in the sign-up form”', 'the pill does not show what it heard on the still page');
+    must(await still.page.evaluate(() => [...document.querySelectorAll('.eq')].every((e) => getComputedStyle(e).display === 'none')), 'bars showing on the still page');
+    await still.context.close();
+  });
+
   await check(`${engine}: the desk builds itself on each load, ends on any key, and gives way to the visitor's pointer`, async () => {
     const { page, context } = await open('', {});
     must(await page.evaluate(() => document.documentElement.classList.contains('intro-on')), 'no intro on a first visit');
@@ -235,9 +253,10 @@ for (const [engine, type] of Object.entries(ENGINES)) {
       await page.mouse.move(box.x + 30, box.y + 30, { steps: 4 });
       await page.waitForTimeout(120);
       must((await page.textContent('#h-tag')) === 'Paused', `did not pause: ${await page.textContent('#h-tag')}`);
-      const before = await page.textContent('#h-field .v');
+      const shown = () => page.evaluate(() => ['h-field', 'h-name', 'h-email'].map((id) => document.querySelector(`#${id} .v`).textContent).join('|') + '|' + document.getElementById('h-key').className);
+      const before = await shown();
       await page.waitForTimeout(700);
-      must((await page.textContent('#h-field .v')) === before, 'kept typing while paused');
+      must((await shown()) === before, 'kept going while paused');
       await page.mouse.move(5, 5, { steps: 3 });
       await page.waitForTimeout(120);
       must((await page.textContent('#h-tag')) !== 'Paused', 'did not carry on');
@@ -279,6 +298,7 @@ for (const [engine, type] of Object.entries(ENGINES)) {
     must(/Anthropic/.test(await page.textContent('#m-slot-in')) && /no key here/.test(await page.textContent('#m-slot-in')), 'the slot did not take the model');
     await page.click('.cmd[data-cmd="tab"]');
     must((await page.locator('#f-tabs .tab').count()) === 2 && /No model was asked/.test(await page.textContent('#f-out')), 'new tab did nothing');
+    must((await page.textContent('#f-heard')) === '“new tab”', 'the pill did not show what it heard');
     await page.click('.cmd[data-cmd="scroll"]');
     must(/translate3d\(0px, -62px/.test(await page.evaluate(() => document.getElementById('f-page').style.transform)), 'scroll down did nothing');
     await context.close();

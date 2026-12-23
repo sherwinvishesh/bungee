@@ -2,11 +2,12 @@
 // the end of the headline, and the work snaps back. The visitor can pull the ring too.
 (() => {
 'use strict';
-const { Scene, Pointer, Journal, type, play, fade, snapEasing, STILL, SNAP_MS, easeOut } = window.Bungee;
+const { Scene, Pointer, Journal, type, hear, heardAll, play, fade, snapEasing, STILL, SNAP_MS, easeOut } = window.Bungee;
 
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
 
+const REQUEST = 'fill in the sign-up form';
 const DONE = 'Filled in 4 fields. It did not press Create account: that always asks you first.';
 
 function hero() {
@@ -29,6 +30,8 @@ function hero() {
   const value = (id) => $(id).querySelector('.v');
   const fields = { request: value('h-field'), name: value('h-name'), email: value('h-email'), plan: value('h-plan') };
   const check = $('h-check');
+  // The person's side of it: the talk key they hold, what they say, and the pill that hears it.
+  const voice = { key: $('h-key'), said: $('h-said'), pill: bar, heard: fields.request };
 
   const scene = new Scene(7);
   const ptr = new Pointer(scene, layer);
@@ -67,7 +70,7 @@ function hero() {
   function showDone() {
     journal.steps.length = 0;
     journal.done = 0;
-    fields.request.textContent = 'fill in the sign-up form';
+    heardAll(voice, REQUEST);
     TASK.forEach((_, i) => {
       write(i, true);
       rows[i].className = 'step';
@@ -82,6 +85,8 @@ function hero() {
       el.style.transform = '';
     }
     $('h-menu').classList.remove('open');
+    heardAll(voice, REQUEST);
+    bar.classList.remove('paused');
     setPull(0);
     pull.classList.remove('taken');
     ptr.show(false);
@@ -166,15 +171,15 @@ function hero() {
     }
     journal.steps.length = 0;
     journal.done = 0;
-    fields.request.textContent = '';
     meter(0);
-    status('wait', 'Ready', 'Waiting for a request.');
     controls();
 
+    // The person holds the key and says it. Bungee's pointer does nothing until it has heard.
+    status('work', 'Listening', 'Let go of the key when you’re done.');
+    await hear(scene, voice, REQUEST);
+    status('work', 'Heard you', 'Reading the controls in the Forms window.');
+    await scene.wait(420);
     ptr.show();
-    await ptr.click($('h-field'), 0.3, 0.5);
-    await type(scene, fields.request, 'fill in the sign-up form');
-    await scene.wait(260);
 
     for (const [i, step] of TASK.entries()) {
       status('work', `Working, step ${i + 1} of 4`, step.doing);
@@ -216,8 +221,9 @@ function hero() {
       row.className = 'step off';
       write(i, false);
     }
-    fields.request.textContent = '';
-    status('wait', 'Ready', 'Waiting for a request.');
+    heardAll(voice, '');
+    for (const w of voice.said.children) w.style.opacity = '0';
+    status('wait', 'Ready', 'Hold ⌥ and say what you want.');
     meter(0);
     root.classList.remove('intro');
 
@@ -276,6 +282,7 @@ function hero() {
   pauseBtn.addEventListener('click', () => {
     const on = !scene.holds.has('button');
     scene.hold('button', on);
+    bar.classList.toggle('paused', scene.paused);
     pauseBtn.textContent = on ? 'Continue' : 'Pause';
   });
 
@@ -284,6 +291,7 @@ function hero() {
   const yours = (on) => {
     if (on === scene.holds.has('yours')) return;
     scene.hold('yours', on);
+    bar.classList.toggle('paused', scene.paused); // the three bars wait too
     if (!scene.running) return;
     if (on) {
       before = [led.className, tag.textContent, line.textContent];

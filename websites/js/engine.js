@@ -354,6 +354,42 @@ async function type(scene, field, text) {
 }
 
 /**
+ * Someone holds the talk key and speaks, as in the app: the key goes down, the pill shows its
+ * three bars, the words are said one at a time, the key comes up and the pill shows what it heard.
+ *   key    the key cap                  said   one element per spoken word (may be absent)
+ *   pill   gets `listen` while held     heard  where the heard words land, in quotes
+ */
+async function hear(scene, voice, text) {
+  const words = voice.said ? [...voice.said.children] : [];
+  if (STILL) return heardAll(voice, text);
+  voice.heard.textContent = '';
+  for (const w of words) w.style.opacity = '0';
+  voice.key.classList.add('down');
+  voice.pill.classList.add('listen');
+  try {
+    await scene.wait(words.length ? 240 : 420);
+    for (const w of words) {
+      w.style.opacity = '';
+      play(w, [{ opacity: 0, transform: 'translate3d(0,5px,0)' }, { opacity: 1, transform: 'none' }], { duration: 170, easing: 'ease-out' });
+      await scene.wait(140 + w.textContent.length * 24 + scene.random() * 50);
+    }
+    await scene.wait(words.length ? 200 : 0);
+  } finally {
+    voice.key.classList.remove('down');
+    voice.pill.classList.remove('listen');
+  }
+  heardAll(voice, text);
+  play(voice.heard, [{ opacity: 0, transform: 'translate3d(-9px,0,0)' }, { opacity: 1, transform: 'none' }], { duration: SNAP_MS * 0.6, easing: snapEasing() });
+}
+/** What hear() leaves behind: the key up, every word said, and the words in the pill. Empty text clears it. */
+function heardAll(voice, text) {
+  voice.key.classList.remove('down');
+  voice.pill.classList.remove('listen');
+  for (const w of voice.said ? voice.said.children : []) w.style.opacity = '';
+  voice.heard.textContent = text ? `“${text}”` : '';
+}
+
+/**
  * The journal. Each step says how to do itself again and how to reverse itself, and the
  * reversal reports what happened: 'back' (put back and read back), 'kept' (the person
  * changed it since, so it was left), 'soft' (asked for, can't be checked) or 'none'.
@@ -407,5 +443,5 @@ function giveWay(scene, el, say = () => {}) {
   return () => set(false);
 }
 
-window.Bungee = { SPEED, STILL, chance, spring, SNAP_MS, inOut, easeOut, snapEasing, play, fade, Stopped, scenes, Scene, Pointer, type, Journal, giveWay };
+window.Bungee = { SPEED, STILL, chance, spring, SNAP_MS, inOut, easeOut, snapEasing, play, fade, Stopped, scenes, Scene, Pointer, type, hear, heardAll, Journal, giveWay };
 })();

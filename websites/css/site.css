@@ -423,7 +423,9 @@ svg { display: block; }
 .win-bar.tabs { gap: 4px; padding: 0 8px; align-items: flex-end; }
 .tab { display: inline-flex; align-items: center; height: 27px; max-width: 9em; padding: 0 11px; overflow: hidden; border-radius: 6px 6px 0 0; font-size: 0.75rem; white-space: nowrap; }
 .tab.on { background: var(--panel-3); color: var(--ink); }
-.reader { height: 196px; padding: 0; overflow: hidden; }
+.reader { position: relative; height: 238px; padding: 0; overflow: hidden; }
+/* The page's text fades out under Bungee's pill, at any width and any zoom. */
+.reader::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 68px; background: linear-gradient(to bottom, rgb(from var(--panel-2) r g b / 0), var(--panel-2) 56%); pointer-events: none; }
 .reader-in { padding: 14px 16px; font-size: 0.875rem; color: var(--muted); transform-origin: 0 0; transition: transform 420ms var(--ease); }
 .reader-h { margin-bottom: 8px; font: 760 1.05rem/1.2 var(--display); color: var(--ink); }
 .reader-in p + p { margin-top: 8px; }
@@ -432,6 +434,7 @@ svg { display: block; }
 .cmd { min-height: 44px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--panel-2); font: 500 0.9375rem/1 var(--mono); transition: transform 120ms var(--ease); }
 .cmd:hover { border-color: var(--signal); }
 .cmd:active, .cmd.is-pressed { transform: translateY(1px) scale(0.985); }
+.cmd.is-pressed { border-color: var(--signal); color: var(--signal); }
 .f-desk > .fine { margin-top: 10px; }
 
 /* Numbers */
@@ -568,3 +571,35 @@ svg { display: block; }
 .runs { margin: 0 0 22px; padding: 0; list-style: none; counter-reset: run; display: grid; gap: 12px; }
 .runs li { position: relative; padding-left: 38px; counter-increment: run; }
 .runs li::before { content: counter(run); position: absolute; left: 0; top: 1px; display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--line-strong); border-radius: 50%; font: 500 0.75rem/1 var(--mono); color: var(--muted); }
+
+/* What the person does: the talk key, held, and what they say. */
+.you { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 11px; margin: 0; font-size: 0.9375rem; color: var(--muted); }
+.hero-desk .you { grid-column: 1 / -1; }
+.key { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-bottom-width: 3px; border-radius: 7px; background: var(--panel-2); color: var(--ink); font: 500 0.75rem/1 var(--mono); transition: transform 110ms var(--ease); }
+.key span { font-size: 1rem; }
+.key::after { content: ""; position: absolute; inset: -4px -4px -6px; border: 2px solid var(--signal); border-radius: 10px; opacity: 0; transition: opacity 110ms; }
+.key.down { transform: translateY(2px); background: var(--signal); border-color: var(--signal); color: var(--on-signal); }
+.key.down::after { opacity: 0.5; }
+.you-said { color: var(--ink); font-weight: 600; }
+.you-said span { display: inline-block; }
+.js.intro #h-said { visibility: hidden; }
+/* The pill's three bars: there only while it listens, as in the app. */
+.eq { display: none; align-items: center; gap: 3px; height: 18px; vertical-align: -4px; }
+.eq i { --d: 460ms; --w: 0ms; width: 3px; height: 16px; border-radius: 2px; background: var(--signal); transform: scaleY(0.35); }
+.eq i:nth-child(2) { --d: 340ms; --w: -110ms; }
+.eq i:nth-child(3) { --d: 400ms; --w: -230ms; }
+.listen .eq { display: inline-flex; }
+.listen .eq ~ .v { display: none; }
+@keyframes eq { 50% { transform: scaleY(1); } }
+.js:not(.still):not(.stopped) .listen:not(.paused) .eq i { animation: eq var(--d) ease-in-out var(--w) infinite; }
+/* Bungee's pill at the bottom of the screen: the mark at rest, the bars while it listens, then what it heard. */
+.pill { position: absolute; left: 50%; bottom: 10px; z-index: 2; display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 11px; border: 1px solid var(--line-strong); border-radius: 16px; background: var(--panel); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5); transform: translateX(-50%); font-size: 0.8125rem; white-space: nowrap; }
+.pill .mark { width: 18px; height: 18px; }
+.pill .m-cut { stroke: var(--panel); }
+.pill .v:empty { display: none; }
+.f-ctl .you { margin-bottom: 10px; }
+.cmd::before { content: "\201C"; }
+.cmd::after { content: "\201D"; }
+.desk-foot { display: grid; gap: 6px 32px; margin-top: 16px; }
+.desk-foot .demo-note { margin-top: 0; }
+@media (min-width: 980px) { .desk-foot { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }

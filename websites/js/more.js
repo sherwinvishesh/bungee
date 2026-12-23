@@ -1,7 +1,7 @@
 // The smaller demos: the privacy switch, the model slot, instant commands, the numbers and the loop.
 (() => {
 'use strict';
-const { Scene, Pointer, play, snapEasing, STILL, SNAP_MS, SPEED, easeOut } = window.Bungee;
+const { Scene, Pointer, hear, heardAll, play, snapEasing, STILL, SNAP_MS, SPEED, easeOut } = window.Bungee;
 
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
@@ -104,7 +104,7 @@ function models() {
   };
 }
 
-/** Fast: three instant commands the visitor can press, and a strip of the real command list. */
+/** Fast: three instant commands. In the app you hold the key and say one; here the visitor presses it. */
 function fast() {
   const page = $('f-page');
   const tabs = $('f-tabs');
@@ -112,7 +112,9 @@ function fast() {
   const strip = $('f-strip');
   const desk = page.closest('.desk');
   const scene = new Scene(41);
-  const ptr = new Pointer(scene, desk);
+  // The person's key, and Bungee's pill at the bottom of the window. No pointer: nothing here is clicked.
+  const voice = { key: $('f-key'), pill: $('f-pill'), heard: $('f-heard') };
+  let rest = 0;
   let down = 0;
   let zoom = 0;
   const draw = () => { page.style.transform = `translate3d(0,${-down * 62}px,0) scale(${1 + zoom * 0.16})`; };
@@ -131,7 +133,25 @@ function fast() {
       return 'Opened a tab.';
     },
   };
-  for (const b of desk.querySelectorAll('.cmd')) b.addEventListener('click', () => { out.textContent = `${DO[b.dataset.cmd]()} No model was asked.`; });
+  /** The pill shows what it heard, the command runs at once, and a moment later the pill is at rest again. */
+  function run(name, words, shown = false) {
+    clearTimeout(rest);
+    heardAll(voice, words);
+    out.textContent = `${DO[name]()} No model was asked.`;
+    if (quiet()) return;
+    if (!shown) play(voice.heard, [{ opacity: 0, transform: 'translate3d(-9px,0,0)' }, { opacity: 1, transform: 'none' }], { duration: SNAP_MS * 0.6, easing: snapEasing() });
+    rest = setTimeout(() => heardAll(voice, ''), 1700);
+  }
+  for (const b of desk.querySelectorAll('.cmd')) {
+    b.addEventListener('click', () => {
+      scene.stop();
+      run(b.dataset.cmd, b.textContent);
+      if (quiet()) return;
+      // The visitor's press stands in for holding the key: it dips for a moment.
+      voice.key.classList.add('down');
+      setTimeout(() => voice.key.classList.remove('down'), 170);
+    });
+  }
 
   // The strip drifts three times across, then rests. It is a list of real command names.
   let drift = null;
@@ -140,7 +160,7 @@ function fast() {
     drift = play(strip, [{ transform: 'translate3d(0,0,0)' }, { transform: 'translate3d(-50%,0,0)' }], { duration: 38000, iterations: 3, easing: 'linear' });
     drift?.pause();
   }
-  scene.finish = () => { scene.stop(); ptr.show(false); drift?.cancel(); };
+  scene.finish = () => { scene.stop(); clearTimeout(rest); heardAll(voice, ''); for (const b of desk.querySelectorAll('.cmd')) b.classList.remove('is-pressed'); drift?.cancel(); };
   const pause = scene.pause.bind(scene);
   scene.pause = (on) => { pause(on); if (drift && drift.playState !== 'finished' && drift.playState !== 'idle') on ? drift.pause() : drift.play(); };
   let seen = false;
@@ -149,15 +169,20 @@ function fast() {
     enter() {
       if (seen || quiet()) return;
       seen = true;
-      const b = desk.querySelector('.cmd');
+      // Two commands, said one after the other: the key goes down, the bars move, and it is done.
       scene.run(async () => {
-        ptr.stand(desk, 0.6, 1, 0, -10);
-        ptr.show();
         await scene.wait(500);
-        await ptr.click(b);
-        out.textContent = `${DO.scroll()} No model was asked.`;
-        await scene.wait(900);
-        ptr.show(false);
+        for (const name of ['scroll', 'tab']) {
+          const b = desk.querySelector(`.cmd[data-cmd="${name}"]`);
+          b.classList.add('is-pressed');
+          try {
+            await hear(scene, voice, b.textContent);
+          } finally {
+            b.classList.remove('is-pressed');
+          }
+          run(name, b.textContent, true);
+          await scene.wait(1300);
+        }
       });
     },
   };

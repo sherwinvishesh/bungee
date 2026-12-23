@@ -100,6 +100,7 @@
       </div>
 
       <div class="desk hero-desk" id="hero-desk">
+        <p class="you" id="h-you"><kbd class="key" id="h-key"><span aria-hidden="true">⌥</span> option</kbd><span class="you-lead">You hold it and say</span> <span class="you-said" id="h-said"><span>“fill</span> <span>in</span> <span>the</span> <span>sign-up</span> <span>form”</span></span></p>
         <div class="win" id="h-win" aria-hidden="true">
           <div class="win-bar"><i class="win-glyph"></i><span>Forms</span><span class="win-doc">Sign up</span></div>
           <div class="win-body form">
@@ -115,7 +116,7 @@
         <div class="bbar" id="h-bar" role="group" aria-label="Bungee’s bar, a scripted demo">
           <div class="bbar-top">
             <svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><circle class="m-ring" cx="50" cy="45" r="28"/><path class="m-cut" d="M50 45V81.1l9.2-7.9 6.6 14 5.8-2.6-6.6-14.1h12.3z"/><path class="m-arrow" d="M50 45V81.1l9.2-7.9 6.6 14 5.8-2.6-6.6-14.1h12.3z"/></svg>
-            <span class="bbar-field" id="h-field"><span class="sr">Request: </span><span class="v" data-ph="Tell Bungee what to do">fill in the sign-up form</span></span>
+            <span class="bbar-field" id="h-field"><span class="sr">Bungee heard: </span><span class="eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="v" data-ph="Hold ⌥ and say what you want">“fill in the sign-up form”</span></span>
             <span class="chip" aria-hidden="true">Background</span>
           </div>
           <div class="bbar-status">
@@ -137,7 +138,10 @@
       </div>
     </div>
 
-    <p class="fine demo-note">The demos on this page are scripted illustrations of how Bungee behaves. They are not recordings.</p>
+    <div class="desk-foot">
+      <p class="fine"><span class="st part">Talking to Bungee:</span> speech becomes text on your Mac, verified here with a synthetic voice. Holding ⌥ from any app is built and unit-tested, not yet tried by a person on a real screen.</p>
+      <p class="fine demo-note">The demos on this page are scripted illustrations of how Bungee behaves. They are not recordings.</p>
+    </div>
   </div>
 </section>
 <section class="readout" aria-label="Four measured results">
@@ -341,8 +345,10 @@
         <div class="win" id="f-win" aria-hidden="true">
           <div class="win-bar tabs" id="f-tabs"><span class="tab on">Trail notes</span></div>
           <div class="win-body reader"><div class="reader-in" id="f-page"><p class="reader-h">Ridge walk, day one</p><p>Start at the east gate before eight. The path climbs for an hour, then levels along the ridge.</p><p>Water at the second hut. The map marks a spring that is dry by late summer.</p><p>Carry on past the cairn and keep the lake on your left until the track forks.</p><p>The left fork drops to the village. Allow two hours and bring a torch.</p></div></div>
+          <div class="pill" id="f-pill"><svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><circle class="m-ring" cx="50" cy="45" r="28"/><path class="m-cut" d="M50 45V81.1l9.2-7.9 6.6 14 5.8-2.6-6.6-14.1h12.3z"/><path class="m-arrow" d="M50 45V81.1l9.2-7.9 6.6 14 5.8-2.6-6.6-14.1h12.3z"/></svg><span class="eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="v" id="f-heard"></span></div>
         </div>
         <div class="f-ctl needs-js">
+          <p class="you" id="f-you"><kbd class="key" id="f-key"><span aria-hidden="true">⌥</span> option</kbd><span class="you-lead">You hold it and say one. This page can’t hear you, so press it:</span></p>
           <div class="f-chips" role="group" aria-label="Try an instant command"><button class="cmd" type="button" data-cmd="scroll">scroll down</button><button class="cmd" type="button" data-cmd="zoom">zoom in</button><button class="cmd" type="button" data-cmd="tab">new tab</button></div>
           <p class="fine" id="f-out" role="status">Press one. No model is asked.</p>
         </div>
@@ -434,7 +440,7 @@
           <li>It offers to download Bungee. Say yes and it checks the download, then installs into <span class="mono">~/Applications</span> for your user only.</li>
           <li>macOS asks for two permissions: Accessibility, to read and press controls, and Screen Recording, only for pictures of the window Bungee is working in. Bungee opens the right pane; you flip the switch.</li>
           <li>You pick a model. One on your Mac through Ollama needs no key: choose “On this computer” in the first-run window. A cloud model takes your own API key, pasted in Settings, under Model.</li>
-          <li>Bungee sits as a small pill at the bottom of the screen. Click it and type what you want. <span class="st part">Builds only:</span> <span class="fine">the pill is tested in Bungee’s own window, not yet by a person on a real screen.</span></li>
+          <li>Bungee sits as a small pill at the bottom of the screen. Hold ⌥ and say what you want, or click the pill and type. <span class="st part">Builds only:</span> <span class="fine">the pill and the key are tested in Bungee’s own window, not yet by a person on a real screen.</span></li>
         </ol>
         <p class="rise">The app is not signed with an Apple Developer ID yet. The first launch of a new build waits about 34 seconds while macOS checks it. Later launches take under half a second.</p>
       </div>
