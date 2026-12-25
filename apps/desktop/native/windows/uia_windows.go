@@ -372,7 +372,8 @@ func (e *element) ReplaceSelection(s string) error {
 	var done uintptr
 	text := wide(strings.ReplaceAll(s, "\n", "\r\n"))
 	if !yes(pSendMessageTimeout.Call(h, replaceSelection, 1, uintptr(unsafe.Pointer(text)), abortIfHung, 1500, uintptr(unsafe.Pointer(&done)))) {
-		return errNo
+		// It may still take the text once it wakes up. Typing it as well would put it there twice.
+		return errSlow
 	}
 	return nil
 }

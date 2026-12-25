@@ -1,5 +1,5 @@
-// A thread with a message queue: for what Windows tells about other apps, and for the clipboard, which
-// has to belong to a window.
+// A thread with a message queue: for what Windows tells about other apps, for the clipboard, which has to
+// belong to a window, and for the shell, which has to be on a thread that answers messages.
 
 package main
 
@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -16,11 +17,12 @@ type pump struct {
 	work   chan func()
 }
 
-func (p *pump) start() {
+func (p *pump) start(apartment uintptr) {
 	p.work = make(chan func(), 64)
 	ready := make(chan struct{})
 	go func() {
 		runtime.LockOSThread()
+		enterCOM(apartment)
 		var msg wMsg
 		// A first look makes the queue, so that nothing posted to it is lost.
 		pPeekMessage.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0, 0)
@@ -34,7 +36,11 @@ func (p *pump) start() {
 				return
 			}
 			if msg.Message == msgWork && msg.Window == 0 {
-				(<-p.work)()
+				select {
+				case f := <-p.work:
+					f()
+				default:
+				}
 				continue
 			}
 			pDispatchMessage.Call(uintptr(unsafe.Pointer(&msg)))
@@ -43,12 +49,19 @@ func (p *pump) start() {
 	<-ready
 }
 
-// do runs f on the pump's thread and waits for it.
+// do runs f on the pump's thread and waits for it. Never call it from that thread itself.
 func (p *pump) do(f func()) {
 	done := make(chan struct{})
 	p.work <- func() { defer close(done); f() }
-	pPostThreadMessage.Call(uintptr(p.thread), msgWork, 0, 0)
-	<-done
+	for {
+		pPostThreadMessage.Call(uintptr(p.thread), msgWork, 0, 0)
+		select {
+		case <-done:
+			return
+		case <-time.After(250 * time.Millisecond):
+			// A message that comes while Windows itself runs a loop on that thread gets lost. Knock again.
+		}
+	}
 }
 
 const (

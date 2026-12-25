@@ -72,7 +72,8 @@ func (r *rig) target(name string) Obj {
 
 func (r *rig) do(mode string, a Obj) Obj {
 	r.t.Helper()
-	v, err := r.act(Params{"mode": mode, "timeoutMs": 2000.0, "action": a})
+	r.asked = r.halts.Load()
+	v, err := r.act(Params{"mode": mode, "timeoutMs": 8000.0, "action": a})
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -116,6 +117,7 @@ func (r *rig) did(want string) {
 // Passwords
 
 func TestPasswordIsNeverAskedForOrSent(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	look := r.look(nil)
 	e := r.element("Password")
@@ -135,6 +137,7 @@ func TestPasswordIsNeverAskedForOrSent(t *testing.T) {
 }
 
 func TestPasswordFieldIsKnownWhateverItsType(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []int{ctEdit, ctDocument, ctCustom, ctComboBox, ctText, ctGroup} {
 		if got := roleOf(Info{Type: kind, Password: true, Can: CanValue, Aria: "textbox"}); got != "securefield" {
 			t.Errorf("%s with a password in it is a %s", typeNames[kind], got)
@@ -143,6 +146,7 @@ func TestPasswordFieldIsKnownWhateverItsType(t *testing.T) {
 }
 
 func TestNothingIsTypedIntoAPasswordField(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"background", "drive"} {
 		r := setup(t)
 		r.look(nil)
@@ -164,6 +168,7 @@ func TestNothingIsTypedIntoAPasswordField(t *testing.T) {
 }
 
 func TestTypingNeverRunsOnIntoAPasswordField(t *testing.T) {
+	t.Parallel()
 	// A Tab or a Return in the text moves on to the password, and so does a form that moves on by itself.
 	for _, c := range []struct {
 		text  string
@@ -189,6 +194,7 @@ func TestTypingNeverRunsOnIntoAPasswordField(t *testing.T) {
 }
 
 func TestNothingIsTypedWhenTheFocusCannotBeRead(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.look(nil)
 	r.d.focus = nil
@@ -198,6 +204,7 @@ func TestNothingIsTypedWhenTheFocusCannotBeRead(t *testing.T) {
 }
 
 func TestAFieldThatHandsTheFocusToAPasswordGetsNoKeys(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.at["name"].deaf = true
 	r.look(nil)
@@ -232,6 +239,7 @@ type thief struct {
 func (x *thief) Focus() error { x.desk.focus = x.to; return nil }
 
 func TestSecureFocusIsTold(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	if r.look(nil)["secureFocus"] != false {
 		t.Fatal("no password field has the focus")
@@ -246,6 +254,7 @@ func TestSecureFocusIsTold(t *testing.T) {
 // Bungee itself, other apps, system prompts, administrators, the lock screen
 
 func TestBungeeItselfIsLeftAlone(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.d.front = 7
 	r.hear.Front(1)
@@ -273,6 +282,7 @@ func TestBungeeItselfIsLeftAlone(t *testing.T) {
 }
 
 func TestSystemPromptsAreForThePersonOnly(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	look := r.look(Params{"appId": "consent.exe"})
 	if len(r.elements()) != 0 || look["window"].(Obj)["isSystemPrompt"] != true {
@@ -291,6 +301,7 @@ func TestSystemPromptsAreForThePersonOnly(t *testing.T) {
 }
 
 func TestAClickIsOnlyEverForItsOwnApp(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.look(nil)
 	// The password manager's window lies there, or the other way round, the app named is not on top.
@@ -304,6 +315,7 @@ func TestAClickIsOnlyEverForItsOwnApp(t *testing.T) {
 }
 
 func TestAnAppThatIsGoneGetsNothing(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.look(nil)
 	r.refused(r.do("drive", Obj{"kind": "key", "combo": "enter", "appId": "elsewhere.exe"}), "target-gone")
@@ -315,6 +327,7 @@ func TestAnAppThatIsGoneGetsNothing(t *testing.T) {
 }
 
 func TestKeysNeedTheAppInFront(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.look(nil)
 	r.d.front = 2
@@ -327,6 +340,7 @@ func TestKeysNeedTheAppInFront(t *testing.T) {
 }
 
 func TestTypingStopsWhenAnotherAppComesToTheFront(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.at["name"].info.Can = 0
 	r.look(nil)
@@ -339,6 +353,7 @@ func TestTypingStopsWhenAnotherAppComesToTheFront(t *testing.T) {
 }
 
 func TestAStopEndsTypingOnItsWay(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.look(nil)
 	r.d.onKeys = func() { r.releaseAll(); r.d.onKeys = nil }
@@ -349,6 +364,7 @@ func TestAStopEndsTypingOnItsWay(t *testing.T) {
 }
 
 func TestAStopLetsGoOfTheButton(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.look(nil)
 	let := make(chan bool)
@@ -370,6 +386,7 @@ func TestAStopLetsGoOfTheButton(t *testing.T) {
 }
 
 func TestAdministratorsAreToldAboutAndNotPretended(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.look(nil)
 	r.d.elevated[10] = true
@@ -379,6 +396,7 @@ func TestAdministratorsAreToldAboutAndNotPretended(t *testing.T) {
 }
 
 func TestNothingIsDoneWhileTheScreenIsLocked(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.look(nil)
 	send := r.target("Send")
@@ -396,6 +414,7 @@ func TestNothingIsDoneWhileTheScreenIsLocked(t *testing.T) {
 }
 
 func TestForbiddenKeys(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.look(nil)
 	for _, k := range []string{"win+l", "ctrl+alt+delete", "alt+control+del", "shift+ctrl+esc", "Super+L", "ctrl+a+b", "nonsense", ""} {
@@ -408,6 +427,7 @@ func TestForbiddenKeys(t *testing.T) {
 // Reading
 
 func TestWhatAWindowSays(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	s := r.look(nil)
 	if s["truncated"] != false || s["offscreen"] != true {
@@ -445,6 +465,7 @@ func TestWhatAWindowSays(t *testing.T) {
 }
 
 func TestWhatIsKeptIsLetGoOfAgain(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	for range 12 {
 		r.look(nil)
@@ -457,6 +478,7 @@ func TestWhatIsKeptIsLetGoOfAgain(t *testing.T) {
 }
 
 func TestAnOpenListComesFirst(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	_ = r.at["color"].Expand()
 	s := r.look(nil)
@@ -466,6 +488,7 @@ func TestAnOpenListComesFirst(t *testing.T) {
 }
 
 func TestADialogTheWindowWaitsForComesFirst(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.d.find(1).Enabled = false
 	r.d.put(Window{ID: 11, PID: 10, Owner: 1, Exe: "form.exe", App: "Form", Title: "Sure?", Rect: Rect{200, 200, 300, 200}, Enabled: true, Dialog: true},
@@ -480,6 +503,7 @@ func TestADialogTheWindowWaitsForComesFirst(t *testing.T) {
 }
 
 func TestPagesComeAfterWhatIsAroundThem(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	w := Rect{0, 0, 1000, 800}
 	doc := r.d.node(ctDocument, "News", Rect{0, 100, 1000, 700}, CanScroll)
@@ -496,6 +520,7 @@ func TestPagesComeAfterWhatIsAroundThem(t *testing.T) {
 }
 
 func TestNothingInFrontIsSaid(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.d.front = 777 // the desktop itself: a window that is not listed
 	if s := r.look(nil); s["app"] != nil || s["window"] != nil {
@@ -504,6 +529,7 @@ func TestNothingInFrontIsSaid(t *testing.T) {
 }
 
 func TestWindowsAndAppsAreNamedAsTheGateKnowsThem(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.d.find(1).Title = "Start - [InPrivate] - Browser"
 	seen := map[string]Obj{}
@@ -520,6 +546,7 @@ func TestWindowsAndAppsAreNamedAsTheGateKnowsThem(t *testing.T) {
 }
 
 func TestTheBrowserUsedLastComesFirst(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	names := func() (out []any) {
 		for _, b := range r.browsers() {
@@ -540,6 +567,7 @@ func TestTheBrowserUsedLastComesFirst(t *testing.T) {
 // Acting
 
 func TestPressingGoesThroughTheControlItself(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.look(nil)
 	r.d.front = 2
@@ -558,6 +586,7 @@ func TestPressingGoesThroughTheControlItself(t *testing.T) {
 }
 
 func TestAnAppThatDoesNotAnswerIsNotPressedTwice(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.look(nil)
 	r.at["send"].answer = errSlow
@@ -568,6 +597,7 @@ func TestAnAppThatDoesNotAnswerIsNotPressedTwice(t *testing.T) {
 }
 
 func TestThePointerIsUsedInDriveModeOnly(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.look(nil)
 	r.worked(r.do("drive", Obj{"kind": "press", "target": r.target("Draw")}), viaScreen)
@@ -579,6 +609,7 @@ func TestThePointerIsUsedInDriveModeOnly(t *testing.T) {
 }
 
 func TestATargetThatChangedIsNotPressed(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.look(nil)
 	send := r.target("Send")
@@ -593,6 +624,7 @@ func TestATargetThatChangedIsNotPressed(t *testing.T) {
 }
 
 func TestAControlDrawnAnewIsFoundAgain(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.look(Params{"tryOut": []any{"find-again"}})
 	send := r.target("Send")
@@ -617,6 +649,7 @@ func TestAControlDrawnAnewIsFoundAgain(t *testing.T) {
 }
 
 func TestTextGoesIntoAField(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.look(nil)
 	r.d.front = 2
@@ -637,6 +670,7 @@ func TestTextGoesIntoAField(t *testing.T) {
 }
 
 func TestAFieldThatOnlyListensToKeys(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.at["name"].deaf = true
 	r.look(nil)
@@ -651,6 +685,7 @@ func TestAFieldThatOnlyListensToKeys(t *testing.T) {
 }
 
 func TestSwitchesAndSliders(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.look(nil)
 	r.worked(r.do("background", Obj{"kind": "setChecked", "target": r.target("I agree"), "checked": false}), viaControl)
@@ -669,6 +704,7 @@ func TestSwitchesAndSliders(t *testing.T) {
 }
 
 func TestChoosingFromAList(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.look(nil)
 	r.worked(r.do("background", Obj{"kind": "select", "target": r.target("Colour"), "option": "green"}), viaControl)
@@ -684,6 +720,7 @@ func TestChoosingFromAList(t *testing.T) {
 }
 
 func TestScrolling(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.look(nil)
 	r.d.front = 2
@@ -702,6 +739,7 @@ func TestScrolling(t *testing.T) {
 }
 
 func TestDragging(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.look(nil)
 	drag := Obj{"kind": "drag", "target": r.target("One"), "onto": r.target("Two"), "edge": "bottom"}
@@ -713,6 +751,7 @@ func TestDragging(t *testing.T) {
 }
 
 func TestOpening(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	o := r.do("background", Obj{"kind": "openApp", "name": "paint box"})
 	r.worked(o, viaSystem)
@@ -735,6 +774,7 @@ func TestOpening(t *testing.T) {
 }
 
 func TestWholeWindows(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.look(nil)
 	r.worked(r.do("background", Obj{"kind": "moveWindow", "window": "hw:1", "bounds": rectJSON(Rect{10, 20, 300, 200})}), viaSystem)
@@ -752,6 +792,7 @@ func TestWholeWindows(t *testing.T) {
 }
 
 func TestWaitingForQuiet(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	r.look(nil)
 	r.do("background", Obj{"kind": "press", "target": r.target("Send")})
@@ -765,6 +806,7 @@ func TestWaitingForQuiet(t *testing.T) {
 // Pictures
 
 func TestPicturesShowOneWindowAndNeverBungee(t *testing.T) {
+	t.Parallel()
 	r := setup(t)
 	take := func(p Params) (Obj, func(x, y int) [3]uint8) {
 		t.Helper()

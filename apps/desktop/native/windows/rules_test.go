@@ -60,6 +60,8 @@ type ear struct {
 	clock float64
 	own   bool
 	at    bool
+	// lost are keys whose key-up was never heard.
+	lost map[uint16]bool
 }
 
 func earOn(input, talk bool) *ear {
@@ -72,6 +74,7 @@ func earOn(input, talk bool) *ear {
 		now: func() float64 { return e.clock }, ownFront: func() bool { return e.own }, ownAt: func(Pt) bool { return e.at },
 		ownWin: func(h Handle) bool { return h == 7 }, points: func(p Pt) Pt { return Pt{p.X / 2, p.Y / 2} },
 	}
+	e.held = func(vk uint16) bool { return !e.lost[vk] }
 	e.want(&input, &talk)
 	return e
 }

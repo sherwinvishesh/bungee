@@ -55,12 +55,22 @@ func answer(hr uint32) error {
 		return errSlow
 	case 0x80040201, // UIA_E_ELEMENTNOTAVAILABLE
 		0x80010108, // RPC_E_DISCONNECTED
-		0x800706BA: // the app has gone
+		0x800706BA, // the app has gone
+		0x800706BE, // it went during the call
+		0x800706BF: // or just before it
 		return errGone
 	case 0x80040200: // UIA_E_ELEMENTNOTENABLED
 		return errGreyed
+	case 0x80040204, // UIA_E_NOTSUPPORTED
+		0x80131509, // UIA_E_INVALIDOPERATION
+		0x80004001, // E_NOTIMPL
+		0x80004002, // E_NOINTERFACE
+		0x80070005, // E_ACCESSDENIED
+		0x80070057: // E_INVALIDARG
+		return errNo
 	}
-	return errNo
+	// Any other error may have come after the app did it.
+	return errUnsure
 }
 
 func release(o object) {

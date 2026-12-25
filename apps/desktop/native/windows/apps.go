@@ -26,6 +26,17 @@ func (h *Helper) appID(pid int, exe string) string {
 	return exe
 }
 
+// frameHost holds the windows of Store apps. While such an app sleeps in the taskbar nothing else says whose
+// window it is, and all of them would seem to be one app: closing one would close the others.
+const frameHost = "applicationframehost.exe"
+
+func (h *Helper) idOf(w Window) string {
+	if w.Exe == frameHost && !h.playground.has(w.PID) {
+		return windowID(w.ID)
+	}
+	return h.appID(w.PID, w.Exe)
+}
+
 func (h *Helper) appJSON(pid int, exe, name string) Obj {
 	if h.playground.has(pid) {
 		name = playgroundName
@@ -36,16 +47,22 @@ func (h *Helper) appJSON(pid int, exe, name string) Obj {
 	}
 }
 
+func (h *Helper) appOf(w Window) Obj {
+	o := h.appJSON(w.PID, w.Exe, w.App)
+	o["appId"] = h.idOf(w)
+	return o
+}
+
 // apps are the programs with a window a person can use.
 func (h *Helper) apps() []Obj {
 	out := []Obj{}
 	seen := map[int]bool{}
 	for _, w := range h.desk.Windows() {
-		if seen[w.PID] || w.Popup {
+		if w.Popup || (seen[w.PID] && w.Exe != frameHost) {
 			continue
 		}
 		seen[w.PID] = true
-		out = append(out, h.appJSON(w.PID, w.Exe, w.App))
+		out = append(out, h.appOf(w))
 	}
 	return out
 }
@@ -70,7 +87,7 @@ func (h *Helper) windowsOf(appID string) []Window {
 		return pick(func(w Window) bool { return h.playground.has(w.PID) })
 	}
 	other := func(w Window) bool { return !h.playground.has(w.PID) }
-	if out := pick(func(w Window) bool { return other(w) && strings.ToLower(h.appID(w.PID, w.Exe)) == id }); len(out) > 0 {
+	if out := pick(func(w Window) bool { return other(w) && strings.ToLower(h.idOf(w)) == id }); len(out) > 0 {
 		return out
 	}
 	return pick(func(w Window) bool { return other(w) && same(w.App, id) })
@@ -126,7 +143,7 @@ func (h *Helper) findWindow(id string) (Window, bool) {
 
 func (h *Helper) windowJSON(w Window, s Space, focused bool) Obj {
 	o := Obj{
-		"id": windowID(w.ID), "app": h.appJSON(w.PID, w.Exe, w.App), "title": w.Title, "bounds": rectJSON(s.Points(w.Rect)),
+		"id": windowID(w.ID), "app": h.appOf(w), "title": w.Title, "bounds": rectJSON(s.Points(w.Rect)),
 		"focused": focused, "minimized": w.Minimized, "fullScreen": w.FullScreen,
 	}
 	if w.Popup {

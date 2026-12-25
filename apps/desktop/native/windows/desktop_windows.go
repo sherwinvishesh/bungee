@@ -5,6 +5,8 @@ package main
 import (
 	"errors"
 	"image"
+	"image/draw"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,9 +20,9 @@ import (
 )
 
 type desktop struct {
-	uia   *automation
-	pump  pump
-	shell chan func()
+	uia *automation
+	// pump is for what other apps do and for the clipboard, shell for opening things.
+	pump, shell pump
 
 	names struct {
 		sync.Mutex
@@ -64,28 +66,16 @@ func (d *desktop) Start(events Events) error {
 		return err
 	}
 
-	// The shell wants a thread with a kind of its own.
-	d.shell = make(chan func())
-	go func() {
-		runtime.LockOSThread()
-		enterCOM(apartmentOne)
-		for f := range d.shell {
-			f()
-		}
-	}()
-	d.pump.start()
+	// The shell wants a thread with a kind of its own, and one that answers messages: other programs wait
+	// for any window on such a thread.
+	d.shell.start(apartmentOne)
+	d.pump.start(apartmentMany)
 	d.pump.do(func() { watchFront(events) })
+	go d.watchHooks()
 	return nil
 }
 
 func (d *desktop) Enter() { enterCOM(apartmentMany) }
-
-// onShell runs f on the shell's thread and waits for it.
-func (d *desktop) onShell(f func()) {
-	done := make(chan struct{})
-	d.shell <- func() { defer close(done); f() }
-	<-done
-}
 
 type osVersion struct {
 	size, major, minor, build, platform uint32
@@ -231,6 +221,11 @@ func (d *desktop) describe(h uintptr) (Window, bool) {
 		p := placement{size: uint32(unsafe.Sizeof(placement{}))}
 		pGetWindowPlacement.Call(h, uintptr(unsafe.Pointer(&p)))
 		w.Rect = p.normal.rect()
+		// Windows counts this one from the corner of the screen that the taskbar leaves free.
+		if i, ok := screenOf(h); ok {
+			w.Rect.X += float64(i.work.Left - i.monitor.Left)
+			w.Rect.Y += float64(i.work.Top - i.monitor.Top)
+		}
 	} else {
 		w.Rect, _ = frameOf(h)
 	}
@@ -241,19 +236,25 @@ func (d *desktop) describe(h uintptr) (Window, bool) {
 	w.Popup = class == menuClass || (!framed && (owner != 0 || ex&(exTool|exNoAct|exTopmost) != 0) && (s&wsPopup != 0 || ex&exTool != 0))
 	w.Dialog = class == "#32770" || (owner != 0 && !w.Popup && !yes(pIsWindowEnabled.Call(owner)))
 	if s&wsCaption != wsCaption && !w.Popup && !w.Minimized {
-		const nearest = 2
-		m, _, _ := pMonitorFromWindow.Call(h, nearest)
-		i := monitorInfo{size: uint32(unsafe.Sizeof(monitorInfo{}))}
-		w.FullScreen = yes(pGetMonitorInfo.Call(m, uintptr(unsafe.Pointer(&i)))) && w.Rect.Covers(i.monitor.rect())
+		i, ok := screenOf(h)
+		w.FullScreen = ok && w.Rect.Covers(i.monitor.rect())
 	}
 	w.PID = appIn(h)
 	a, _ := d.AppOf(w.PID)
 	w.Exe, w.App = a.Exe, a.Name
 	// A sleeping or plain Store app says nothing of itself but its window's title.
-	if a.Exe == "applicationframehost.exe" {
+	if a.Exe == frameHost {
 		w.App = w.Title
 	}
 	return w, true
+}
+
+func screenOf(h uintptr) (monitorInfo, bool) {
+	const nearest = 2
+	m, _, _ := pMonitorFromWindow.Call(h, nearest)
+	i := monitorInfo{size: uint32(unsafe.Sizeof(monitorInfo{}))}
+	ok := yes(pGetMonitorInfo.Call(m, uintptr(unsafe.Pointer(&i))))
+	return i, ok
 }
 
 func (d *desktop) Foreground() Handle {
@@ -312,8 +313,7 @@ func (d *desktop) nameFor(path string) string {
 }
 
 func described(path string) string {
-	file := uintptr(unsafe.Pointer(wide(path)))
-	size, _, _ := pFileVersionSize.Call(file, 0)
+	size, _, _ := pFileVersionSize.Call(uintptr(unsafe.Pointer(wide(path))), 0)
 	if size == 0 || size > 1<<20 {
 		return ""
 	}
@@ -424,11 +424,27 @@ func (d *desktop) Close(h Handle) bool {
 
 func (d *desktop) Move(h Handle, to Rect) bool {
 	w := uintptr(h)
-	if yes(pIsZoomed.Call(w)) {
+	if yes(pIsHungAppWindow.Call(w)) {
+		return false
+	}
+	// A window in the taskbar or over the whole screen has no place of its own to change.
+	if yes(pIsZoomed.Call(w)) || yes(pIsIconic.Call(w)) {
 		const showNormal = 4
 		pShowWindowAsync.Call(w, showNormal)
 		sleepMs(250)
 	}
+	if !place(w, to) {
+		return false
+	}
+	// An app that comes to a screen with another scale may change its own size on the way. Once more, then.
+	sleepMs(120)
+	if now, ok := frameOf(w); ok && (math.Abs(now.X-to.X) > 2 || math.Abs(now.Y-to.Y) > 2 || math.Abs(now.W-to.W) > 2 || math.Abs(now.H-to.H) > 2) {
+		place(w, to)
+	}
+	return true
+}
+
+func place(w uintptr, to Rect) bool {
 	seen, ok := frameOf(w)
 	outer, ok2 := outerOf(w)
 	if !ok || !ok2 {
@@ -437,7 +453,9 @@ func (d *desktop) Move(h Handle, to Rect) bool {
 	// Windows counts an invisible border as part of the window.
 	x, y := to.X-(seen.X-outer.X), to.Y-(seen.Y-outer.Y)
 	wide, high := to.W+(outer.W-seen.W), to.H+(outer.H-seen.H)
-	const quietly = 0x4 | 0x10 // keep its place in the pile, and do not bring it to the front
+	// Keep its place in the pile, do not bring it to the front, and do not wait for the app: one that hangs
+	// would hold up everything else.
+	const quietly = 0x4 | 0x10 | 0x4000
 	i := func(v float64) uintptr { return uintptr(uint32(int32(v))) }
 	return yes(pSetWindowPos.Call(w, 0, i(x), i(y), i(wide), i(high), quietly))
 }
@@ -465,6 +483,11 @@ func (d *desktop) Picture(h Handle) (*image.RGBA, Rect, error) {
 	if !ok || !ok2 || width <= 0 || height <= 0 || width*height > 100_000_000 {
 		return nil, Rect{}, errNoPicture
 	}
+	cw, ch := canvasOf(w)
+	dw, dh, ok := drawnSize(width, height, cw, ch, sameScale(w))
+	if !ok || dw*dh > 100_000_000 {
+		return nil, Rect{}, errNoPicture
+	}
 	screen, _, _ := pGetDC.Call(0)
 	defer pReleaseDC.Call(0, screen)
 	dc, _, _ := pCreateCompatibleDC.Call(screen)
@@ -472,7 +495,7 @@ func (d *desktop) Picture(h Handle) (*image.RGBA, Rect, error) {
 		return nil, Rect{}, errNoPicture
 	}
 	defer pDeleteDC.Call(dc)
-	info := bitmapInfo{size: 40, width: int32(width), height: -int32(height), planes: 1, bits: 32}
+	info := bitmapInfo{size: 40, width: int32(dw), height: -int32(dh), planes: 1, bits: 32}
 	var bits uintptr
 	bmp, _, _ := pCreateDIBSection.Call(dc, uintptr(unsafe.Pointer(&info)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
 	if bmp == 0 || bits == 0 {
@@ -486,24 +509,58 @@ func (d *desktop) Picture(h Handle) (*image.RGBA, Rect, error) {
 		return nil, Rect{}, errNoPicture
 	}
 	pGdiFlush.Call()
-	from := unsafe.Slice(at[byte](bits), width*height*4)
-	in := seen.Cut(outer)
-	out := image.NewRGBA(image.Rect(0, 0, int(in.W), int(in.H)))
-	dx, dy, any := int(in.X-outer.X), int(in.Y-outer.Y), false
-	for y := range out.Rect.Dy() {
-		src := from[((y+dy)*width+dx)*4:]
-		dst := out.Pix[y*out.Stride:]
-		for x := range out.Rect.Dx() {
-			b, g, r := src[x*4], src[x*4+1], src[x*4+2]
-			any = any || b|g|r != 0
-			dst[x*4], dst[x*4+1], dst[x*4+2], dst[x*4+3] = r, g, b, 255
-		}
+	drawn := image.NewRGBA(image.Rect(0, 0, dw, dh))
+	any := false
+	for i, px := 0, unsafe.Slice(at[byte](bits), dw*dh*4); i < len(px); i += 4 {
+		b, g, r := px[i], px[i+1], px[i+2]
+		any = any || b|g|r != 0
+		drawn.Pix[i], drawn.Pix[i+1], drawn.Pix[i+2], drawn.Pix[i+3] = r, g, b, 255
 	}
 	// All black is what a window gives that does not let itself be pictured.
 	if !any {
 		return nil, Rect{}, errNoPicture
 	}
+	whole := stretch(drawn, width, height)
+	in := seen.Cut(outer)
+	out := image.NewRGBA(image.Rect(0, 0, int(in.W), int(in.H)))
+	draw.Draw(out, out.Rect, whole, image.Pt(int(in.X-outer.X), int(in.Y-outer.Y)), draw.Src)
 	return out, in, nil
+}
+
+type bitmap struct {
+	kind, width, height, stride int32
+	planes, bits                uint16
+	data                        uintptr
+}
+
+// canvasOf is the size of what a window's app draws on. For an app that Windows scales it is not the size
+// of the window. WebRTC finds it out in the same way (window_capturer_win_gdi.cc).
+func canvasOf(h uintptr) (w, height int) {
+	const ofBitmap = 7
+	dc, _, _ := pGetWindowDC.Call(h)
+	if dc == 0 {
+		return 0, 0
+	}
+	defer pReleaseDC.Call(h, dc)
+	o, _, _ := pGetCurrentObject.Call(dc, ofBitmap)
+	if o == 0 {
+		return 0, 0
+	}
+	var b bitmap
+	if n, _, _ := pGetObject.Call(o, unsafe.Sizeof(b), uintptr(unsafe.Pointer(&b))); n == 0 {
+		return 0, 0
+	}
+	return int(b.width), int(b.height)
+}
+
+// sameScale is whether an app draws for the scale of the screen it is on.
+func sameScale(h uintptr) bool {
+	mine, _, _ := pGetDpiForWindow.Call(h)
+	const nearest = 2
+	m, _, _ := pMonitorFromWindow.Call(h, nearest)
+	x, y := uint32(0), uint32(0)
+	pGetDpiForMonitor.Call(m, 0, uintptr(unsafe.Pointer(&x)), uintptr(unsafe.Pointer(&y)))
+	return mine != 0 && uint32(mine) == x
 }
 
 // ---------------------------------------------------------------------------
@@ -517,6 +574,10 @@ const (
 func (d *desktop) withClipboard(do func() error) error {
 	err := errors.New("busy")
 	d.pump.do(func() {
+		// The app that copied may hand its text over only now. One that hangs never would.
+		if o, _, _ := pGetClipboardOwner.Call(); o != 0 && yes(pIsHungAppWindow.Call(o)) {
+			return
+		}
 		for range 20 {
 			if yes(pOpenClipboard.Call(d.pump.window)) {
 				defer pCloseClipboard.Call()
@@ -602,7 +663,7 @@ func (d *desktop) Installed() []App {
 		return d.started.apps
 	}
 	var out []App
-	d.onShell(func() { out = appsFolder() })
+	d.shell.do(func() { out = appsFolder() })
 	d.started.at, d.started.apps = time.Now(), out
 	return out
 }
@@ -681,7 +742,7 @@ func (d *desktop) start(verb, file string) error {
 	ok := false
 	// What is started may come to the front, although Bungee itself is not there.
 	const anyone = ^uintptr(0)
-	d.onShell(func() {
+	d.shell.do(func() {
 		pAllowFront.Call(anyone)
 		ok = yes(pShellExecute.Call(uintptr(unsafe.Pointer(&x))))
 	})

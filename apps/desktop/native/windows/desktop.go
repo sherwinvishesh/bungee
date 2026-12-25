@@ -136,8 +136,10 @@ var (
 	errSlow = errors.New("slow")
 	// errGreyed: the control is switched off.
 	errGreyed = errors.New("greyed out")
-	// errNo: anything else.
+	// errNo: the control does not do that. Nothing happened.
 	errNo = errors.New("not done")
+	// errUnsure: an error that does not say whether it happened.
+	errUnsure = errors.New("unsure")
 )
 
 type Scroll struct {
@@ -277,7 +279,10 @@ type Desktop interface {
 
 	// Watch counts what changes in an app until it is stopped.
 	Watch(pid int) Watch
-	// Listen switches the hooks for the person's keyboard and pointer on or off.
+	// Held is whether a key is down right now, whoever pressed it.
+	Held(vk uint16) bool
+	// Listen switches the hooks for the person's keyboard and pointer on or off. Asked again while they are
+	// on, it renews them.
 	Listen(on bool) bool
 }
 

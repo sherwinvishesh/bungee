@@ -26,8 +26,8 @@ type Listener struct {
 	mu    sync.Mutex
 	input bool
 	talk  TalkKey
-	// down is every key that is held, to tell a press from a key that repeats.
-	down    map[uint16]bool
+	// down is every key that is held, and when it last said so, to tell a press from a key that repeats.
+	down    map[uint16]float64
 	buttons int
 	anchor  *Pt
 	seen    float64
@@ -43,6 +43,21 @@ type Listener struct {
 	ownAt    func(Pt) bool
 	ownWin   func(Handle) bool
 	points   func(Pt) Pt
+	// held asks the system whether a key is down now.
+	held func(vk uint16) bool
+}
+
+// repeatMs is longer than the longest wait before a held key repeats.
+const repeatMs = 1200
+
+// forget drops keys that came up unheard. Their key-up went to the lock screen, or to an app above Bungee's
+// reach. Left in the list, one of them would keep push-to-talk silent.
+func (l *Listener) forget(but uint16) {
+	for k := range l.down {
+		if k != but && !l.held(k) {
+			delete(l.down, k)
+		}
+	}
 }
 
 func (l *Listener) talking(state string, at float64) {
@@ -59,6 +74,8 @@ func (l *Listener) say(kind, key string, at float64) {
 	l.emit(o)
 }
 
+func (l *Listener) isDown(vk uint16) bool { _, ok := l.down[vk]; return ok }
+
 func isModifier(vk uint16) bool {
 	return vk == vkShift || vk == vkControl || vk == vkMenu || vk == vkLWin || vk == vkRWin || (vk >= vkLShift && vk <= vkRAlt)
 }
@@ -72,12 +89,16 @@ func (l *Listener) Key(vk uint16, down, ours bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	at := l.now()
-	repeat := down && l.down[vk]
+	l.forget(vk)
+	// A key that has not said anything for longer than a repeat takes was let go of unheard: this is a new press.
+	// Taken for a repeat, it could be the Esc that should stop Bungee.
+	last, was := l.down[vk]
+	repeat := down && was && at-last < repeatMs
 	if l.down == nil {
-		l.down = map[uint16]bool{}
+		l.down = map[uint16]float64{}
 	}
 	if down {
-		l.down[vk] = true
+		l.down[vk] = at
 	} else {
 		delete(l.down, vk)
 	}
@@ -85,7 +106,7 @@ func (l *Listener) Key(vk uint16, down, ours bool) {
 		if repeat {
 			return
 		}
-		if !down && (l.down[vkLAlt] || l.down[vkRAlt] || l.down[vkMenu]) {
+		if !down && (l.isDown(vkLAlt) || l.isDown(vkRAlt) || l.isDown(vkMenu)) {
 			return
 		}
 		// AltGr is Ctrl and Alt to Windows, and types a character: never talk.

@@ -38,7 +38,7 @@ export const SYSTEM_PROMPT_APPS: AppEntry[] = [
   { name: 'UserNotificationCenter', ids: ['com.apple.usernotificationcenter'], why: 'Shows system alerts that ask for a decision.' },
   { name: 'Privacy prompt', ids: ['com.apple.tccd', 'com.apple.universalaccessauthwarn'], why: 'Asks whether an app may use the screen, files, camera or microphone.' },
   { name: 'User Account Control', ids: ['consent.exe'], why: 'Asks to run something as administrator.' },
-  { name: 'Windows Security', ids: ['securityhealthhost.exe', 'securityhealthui.exe', 'windowsdefender'], why: 'Turns virus protection on and off.' },
+  { name: 'Windows Security', ids: ['securityhealthhost.exe', 'securityhealthui.exe', 'sechealthui.exe', 'windowsdefender'], why: 'Turns virus protection on and off.' },
   { name: 'polkit', ids: ['polkit-gnome-authentication-agent-1', 'org.kde.polkit-kde-authentication-agent-1', 'polkit-kde-authentication-agent-1', 'lxpolkit', 'mate-polkit'], why: 'Asks for the administrator password on Linux.' },
 ];
 

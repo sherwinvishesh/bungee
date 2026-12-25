@@ -27,6 +27,7 @@ It asks first, checks the zip against the list, and installs into `%LOCALAPPDATA
 - **Permissions:** none to switch on. Windows lets any program you run read and use the others.
 - **Administrator apps:** Bungee can't use an app that runs as administrator, and says so. Esc twice is not heard while one is in front; use Bungee's tray icon or `bungee stop`.
 - **Background mode:** Bungee can press buttons, fill fields and scroll in an app behind others. Shortcuts and plain typing work only when the app is in front.
+- **Shortcuts with the Windows key**, and Alt+Tab, are not sent. Ask Bungee for the app by name instead. The ones that place a window (Windows key and an arrow) work.
 - **Push-to-talk** is Alt, held on its own. Some apps also open their menu when you let go of Alt.
 - **The Recycle Bin:** Bungee can't move files to it yet, so that file tool is off. Renaming, moving and copying are not affected.
 - **Your settings** are in `%APPDATA%\Bungee`. An API key is saved there in `keys.env`, a plain file. Who else on the computer can read that folder has not been checked. The lock in Settings uses Windows' own protection (DPAPI) through Electron.

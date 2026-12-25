@@ -66,7 +66,13 @@ func (h *Helper) act(p Params) (any, error) {
 	if a == nil || a.str("kind") == "" {
 		return nil, fail("protocol", "act needs an action")
 	}
-	d := &doing{Helper: h, a: a, drive: p.str("mode") == "drive", space: h.space(), halt: h.halts.Load()}
+	d := &doing{Helper: h, a: a, drive: p.str("mode") == "drive", space: h.space(), halt: h.asked}
+	if ms := p.num("timeoutMs", 0); ms > 0 {
+		d.deadline = begun + ms
+	}
+	if d.halted() {
+		return d.ended().json(begun), nil
+	}
 	r := d.run()
 	if !r.ok {
 		h.arm(0)
@@ -81,9 +87,30 @@ type doing struct {
 	drive bool
 	space Space
 	halt  int64
+	// deadline is when the engine stops waiting. What is done after that is done behind its back, and then
+	// done again when it tries once more.
+	deadline float64
 }
 
-func (d *doing) halted() bool { return d.halts.Load() != d.halt }
+// halted is looked at straight before anything is done to the screen.
+func (d *doing) halted() bool {
+	return d.halts.Load() != d.halt || (d.deadline > 0 && nowMs() > d.deadline)
+}
+
+func (d *doing) ended() Receipt {
+	if d.halts.Load() != d.halt {
+		return stopped
+	}
+	return bad("timeout", "Time ran out on the way. A part of it may be done: look before trying again.")
+}
+
+// left is how long there is to wait for something, at most `most`.
+func (d *doing) left(most float64) float64 {
+	if d.deadline == 0 {
+		return most
+	}
+	return min(most, max(0, d.deadline-nowMs()-300))
+}
 
 // allowed is the last word on an app before anything is done to it, whatever the engine decided.
 func (d *doing) allowed(pid int) *Receipt {
@@ -107,6 +134,10 @@ func (d *doing) allowed(pid int) *Receipt {
 
 // begin is called once it is known which app an action is for.
 func (d *doing) begin(pid int) *Receipt {
+	if d.halted() {
+		no := d.ended()
+		return &no
+	}
 	if no := d.allowed(pid); no != nil {
 		return no
 	}
@@ -115,27 +146,21 @@ func (d *doing) begin(pid int) *Receipt {
 	return nil
 }
 
-// Actions that do one thing. If the control went away before it happened, trying again can't do it twice.
-var oneThing = []string{"press", "click", "setChecked", "focus"}
-
+// withTarget looks the target up and does something with it, once. While a window is being drawn anew the
+// looking up is tried again, but never the doing: a control may go away because it was pressed.
 func (d *doing) withTarget(do func(found) Receipt) Receipt {
-	once := func() Receipt {
-		f, no := d.resolve(d.a.obj("target"))
-		if no != nil {
-			return *no
-		}
-		if no := d.begin(f.pid); no != nil {
-			return *no
-		}
-		return do(f)
+	f, no := d.resolve(d.a.obj("target"))
+	for i := 0; i < 2 && no != nil && no.reason == "target-gone" && d.trying["find-again"] && !d.halted(); i++ {
+		sleepMs(60)
+		f, no = d.resolve(d.a.obj("target"))
 	}
-	r := once()
-	if d.trying["find-again"] && slices.Contains(oneThing, d.a.str("kind")) {
-		for i := 0; i < 2 && r.reason == "target-gone"; i++ {
-			r = once()
-		}
+	if no != nil {
+		return *no
 	}
-	return r
+	if no := d.begin(f.pid); no != nil {
+		return *no
+	}
+	return do(f)
 }
 
 // app is the window an action without a target is for: the app it names, or the one Bungee looked at
@@ -169,8 +194,12 @@ func (d *doing) inFront(pid int) bool { return d.desk.ProcessOf(d.desk.Foregroun
 
 // bring puts an app in front. False when Windows did not allow it: then nothing may be typed or clicked.
 func (d *doing) bring(pid int, win Handle) bool {
-	if d.inFront(pid) {
+	there := func() bool { return d.inFront(pid) || (win != 0 && d.desk.Foreground() == win) }
+	if there() {
 		return true
+	}
+	if d.halted() {
+		return false
 	}
 	if w, ok := d.window(win); !ok || w.PID != pid {
 		win = 0
@@ -185,11 +214,11 @@ func (d *doing) bring(pid int, win Handle) bool {
 		return false
 	}
 	for end := nowMs() + 600; nowMs() < end; sleepMs(20) {
-		if d.inFront(pid) {
+		if there() {
 			return true
 		}
 	}
-	return d.inFront(pid)
+	return there()
 }
 
 var notInFront = bad("driver-error", "The app did not come to the front, so nothing was sent to it.")
@@ -239,8 +268,20 @@ func (d *doing) run() Receipt {
 // ---------------------------------------------------------------------------
 // Pressing
 
-// told turns an app's answer into a receipt. No answer in time counts as done: an app that puts up a
-// dialog does not answer until the dialog is gone, and pressing again would do it twice.
+// pressed turns an app's answer to a press into a receipt. Only a plain "that is not done here" leads to
+// another way of pressing. No answer in time counts as pressed: an app that puts up a dialog does not answer
+// until the dialog is gone. So does a control that is gone now: many go because they were pressed.
+func pressed(err error) (Receipt, bool) {
+	switch err {
+	case errGone:
+		return good(viaControl).saying("The control went away as it was pressed."), true
+	case errUnsure:
+		return bad("driver-error", "The app answered with an error. It may have been pressed all the same: look before pressing it again."), true
+	}
+	return told(err)
+}
+
+// told is the same for what can be asked for again without harm.
 func told(err error) (Receipt, bool) {
 	switch err {
 	case nil, errSlow:
@@ -269,12 +310,15 @@ func ways(f found, count int) []func() error {
 		}
 		return n.Expand()
 	}
+	if count == 2 {
+		// Two clicks open what a row stands for. On anything else they are two clicks, and only the pointer has those.
+		if slices.Contains([]string{"listitem", "row", "cell"}, f.role) {
+			add(CanInvoke, n.Invoke)
+		}
+		return out
+	}
 	switch f.role {
 	case "listitem", "row", "cell":
-		if count == 2 {
-			add(CanInvoke, n.Invoke)
-			return out
-		}
 		add(CanSelect, n.Select)
 		add(CanToggle, n.Toggle)
 		if !can.Has(CanSelect) {
@@ -318,9 +362,9 @@ func (d *doing) press(f found, count int) Receipt {
 	if !isField(f.role) {
 		for _, way := range ways(f, count) {
 			if d.halted() {
-				return stopped
+				return d.ended()
 			}
-			if r, over := told(way()); over {
+			if r, over := pressed(way()); over {
 				return r
 			}
 		}
@@ -369,6 +413,10 @@ func (d *doing) resting(n Node) (Rect, bool) {
 
 // belongs refuses a place where a click would reach Bungee itself or an app the action is not for.
 func (d *doing) belongs(p Pt, pid int) *Receipt {
+	if d.halted() {
+		no := d.ended()
+		return &no
+	}
 	owner, ok := d.desk.OwnerAt(p)
 	no := bad("target-changed", "Another app's window is over that point.")
 	switch {
@@ -383,8 +431,7 @@ func (d *doing) belongs(p Pt, pid int) *Receipt {
 }
 
 func (d *doing) pointerPress(f found, right bool, count int) Receipt {
-	r, ok := d.resting(f.node)
-	if !ok {
+	if _, ok := d.resting(f.node); !ok {
 		return noPlace
 	}
 	if !d.drive {
@@ -393,11 +440,15 @@ func (d *doing) pointerPress(f found, right bool, count int) Receipt {
 	if !d.bring(f.pid, f.win) {
 		return notInFront
 	}
-	// The window may have moved, or come out of the taskbar, on its way to the front.
-	if i, ok := f.node.Fresh(); ok && !i.Rect.Empty() {
-		r = i.Rect
+	// The window may have moved on its way to the front, or drawn something else in that place.
+	i, ok := f.node.Fresh()
+	if !ok || i.Rect.Empty() {
+		return noPlace
 	}
-	return d.clickAt(r.Middle(), f.pid, right, count)
+	if i.Type != f.info.Type || i.Name != f.info.Name {
+		return bad("target-changed", "It changed while its app came to the front.")
+	}
+	return d.clickAt(i.Rect.Middle(), f.pid, right, count)
 }
 
 func (d *doing) clickAt(p Pt, pid int, right bool, count int) Receipt {
@@ -405,7 +456,7 @@ func (d *doing) clickAt(p Pt, pid int, right bool, count int) Receipt {
 		return *no
 	}
 	if d.halted() {
-		return stopped
+		return d.ended()
 	}
 	down, up := LeftDown, LeftUp
 	if right {
@@ -414,8 +465,9 @@ func (d *doing) clickAt(p Pt, pid int, right bool, count int) Receipt {
 	d.desk.Point([]Mouse{{Kind: MouseMove, At: p}})
 	sleepMs(15)
 	for range min(2, max(1, count)) {
-		if d.halted() {
-			return stopped
+		// Before each one: the first click may have brought up a window of another app under the pointer.
+		if no := d.belongs(p, pid); no != nil {
+			return *no
 		}
 		d.held.Store(int32(up))
 		sent := d.desk.Point([]Mouse{{Kind: down, At: p}})
@@ -465,9 +517,12 @@ func (d *doing) click() Receipt {
 	if n := d.desk.NodeAt(p); n != nil && count == 1 && !right {
 		defer n.Release()
 		i := n.Info()
-		if role := roleOf(i); i.PID == w.PID && i.Enabled && !isField(role) {
+		if role := roleIn(i, w.Class); i.PID == w.PID && i.Enabled && !isField(role) {
 			for _, way := range ways(found{n, i, w.PID, w.ID, role}, 1) {
-				if r, over := told(way()); over {
+				if d.halted() {
+					return d.ended()
+				}
+				if r, over := pressed(way()); over {
 					return r
 				}
 			}
@@ -508,10 +563,10 @@ func (d *doing) setChecked(f found, want bool) Receipt {
 	now := f.info.Toggle
 	for range 2 {
 		if d.halted() {
-			return stopped
+			return d.ended()
 		}
 		err := f.node.Toggle()
-		r, over := told(err)
+		r, over := pressed(err)
 		if !over {
 			return bad("not-supported", "This switch cannot be pressed through accessibility.")
 		}
@@ -555,7 +610,29 @@ func (d *doing) blocked() *Receipt {
 // the keyboard is looked at again before every batch, and a batch ends with a key that may move it.
 func (d *doing) write(pid int, groups [][]Key) Receipt { return d.send(pid, groups, true) }
 
-// send sends keys group by group and looks before each one that the app is still in front.
+// handsOff waits until the person holds none of Ctrl, Alt, Shift and the Windows key. Windows adds a key
+// that is held to whatever Bungee sends: with Alt down to talk, a letter would be a menu command.
+func (d *doing) handsOff() *Receipt {
+	for end := nowMs() + 2000; ; sleepMs(20) {
+		held := false
+		for _, vk := range []uint16{vkControl, vkMenu, vkShift, vkLWin, vkRWin} {
+			held = held || d.desk.Held(vk)
+		}
+		if !held {
+			return nil
+		}
+		if d.halted() {
+			no := d.ended()
+			return &no
+		}
+		if nowMs() > end {
+			no := bad("paused", "The person is holding Ctrl, Alt, Shift or the Windows key, which would change what Bungee types.")
+			return &no
+		}
+	}
+}
+
+// send sends keys group by group and looks before each batch that they still reach the app they are for.
 func (d *doing) send(pid int, groups [][]Key, text bool) Receipt {
 	via := viaApp
 	if d.drive {
@@ -563,8 +640,14 @@ func (d *doing) send(pid int, groups [][]Key, text bool) Receipt {
 	}
 	const most = 16
 	for len(groups) > 0 {
+		if no := d.handsOff(); no != nil {
+			return *no
+		}
 		if d.halted() {
-			return stopped
+			return d.ended()
+		}
+		if d.desk.Locked() {
+			return bad("screen-locked", "The screen was locked on the way.")
 		}
 		if !d.inFront(pid) {
 			return bad("driver-error", "Another app came to the front on the way, so Bungee stopped typing. Look at what was typed before going on.")
@@ -581,24 +664,85 @@ func (d *doing) send(pid int, groups [][]Key, text bool) Receipt {
 			}
 		}
 		var batch []Key
-		moves := false
+		moves := uint16(0)
 		for i, g := range groups[:n] {
 			batch = append(batch, g...)
-			if moves = text && (g[0].VK == vkTab || g[0].VK == vkReturn); moves {
-				n = i + 1
+			if text && (g[0].VK == vkTab || g[0].VK == vkReturn) {
+				moves, n = g[0].VK, i+1
 				break
 			}
 		}
+		more := len(groups) > n
+		var before Info
+		if moves != 0 && more {
+			before, _ = d.focusNow()
+		}
 		if !d.desk.Keys(batch) {
+			d.desk.LetGo()
 			return bad("driver-error", "Windows did not take the keys.")
 		}
 		groups = groups[n:]
-		if moves && len(groups) > 0 {
-			sleepMs(60)
+		if moves != 0 && more {
+			if no := d.movedOn(before, moves); no != nil {
+				return *no
+			}
 		}
 		sleepMs(4)
 	}
 	return good(via)
+}
+
+func (d *doing) focusNow() (Info, bool) {
+	n := d.desk.Focused()
+	if n == nil {
+		return Info{}, false
+	}
+	defer n.Release()
+	return n.Info(), true
+}
+
+func sameControl(a, b Info) bool {
+	return a.PID == b.PID && a.Window == b.Window && a.Type == b.Type && a.Name == b.Name && a.ID == b.ID && a.Rect == b.Rect
+}
+
+// movedOn waits for the keyboard to go where a Tab or a Return sends it, and to stay there. The app takes the
+// key in its own time, and what is typed meanwhile lands wherever it goes: that may be a password field.
+func (d *doing) movedOn(from Info, key uint16) *Receipt {
+	role := roleOf(from)
+	long := role == "textarea" || from.Can.Has(CanText) && from.Type == ctDocument
+	wait := 600.0
+	if key == vkReturn {
+		// In a long text it is a line break. In a field it may send the form or, in some, break the line as well.
+		if long {
+			sleepMs(60)
+			return nil
+		}
+		wait = 350
+	}
+	for end := nowMs() + wait; nowMs() < end && !d.halted(); sleepMs(20) {
+		now, ok := d.focusNow()
+		if !ok || sameControl(from, now) {
+			continue
+		}
+		for range 10 {
+			sleepMs(60)
+			next, ok := d.focusNow()
+			if ok && sameControl(now, next) {
+				return nil
+			}
+			now = next
+		}
+		break
+	}
+	if d.halted() {
+		no := d.ended()
+		return &no
+	}
+	if key == vkReturn || long {
+		return nil
+	}
+	no := bad("driver-error", "After the Tab the cursor stayed where it was, so the rest was not typed. Fill the fields one by one.")
+	return &no
 }
 
 // ready brings an app to where keys sent now reach it, and one field of it when there is one.
@@ -613,6 +757,10 @@ func (d *doing) ready(pid int, win Handle, field Node) *Receipt {
 		}
 	}
 	if field != nil {
+		if d.halted() {
+			no := d.ended()
+			return &no
+		}
 		_ = field.Focus()
 		has := false
 		for end := nowMs() + 400; !has && nowMs() < end; sleepMs(20) {
@@ -649,6 +797,11 @@ func put(n Node, i Info, value string) (Receipt, bool) {
 	}
 	before, readable := valueOf(n)
 	switch err := n.SetValue(value); err {
+	case errUnsure:
+		if readable && before != value && changed(n, before) {
+			return good(viaControl), true
+		}
+		return Receipt{}, false
 	case nil, errSlow:
 		if readable && before != value && !changed(n, before) {
 			return Receipt{}, false
@@ -720,8 +873,14 @@ func (d *doing) typeInto(f found, text string) Receipt {
 	n := f.node
 	before, readable := valueOf(n)
 	// A native edit box takes text at its caret as if it were typed, wherever its app is.
-	if readable && n.ReplaceSelection(text) == nil && changed(n, before) {
-		return good(viaControl)
+	if readable && !d.halted() {
+		a, b, known := n.Caret()
+		switch err := n.ReplaceSelection(text); {
+		case err == errSlow:
+			return good(viaControl)
+		case err == nil && ((known && splice(before, a, b, text) == before) || changed(n, before)):
+			return good(viaControl)
+		}
 	}
 	// In the background, the whole value with the selection replaced. In Drive mode real keys come next
 	// instead, so the app's own undo knows about the typing. A line break goes by key, except into a text
@@ -757,6 +916,9 @@ func (d *doing) key() Receipt {
 	}
 	if slices.Contains(forbiddenChords, c.Canonical) {
 		return bad("not-supported", "Bungee never sends that key combination.")
+	}
+	if belongsToWindows(c) {
+		return bad("not-supported", "That shortcut goes to Windows and not to the app. Open or switch to an app by its name instead.")
 	}
 	w, no := d.app()
 	if no != nil {
@@ -808,7 +970,8 @@ func moveScroll(n Node, down bool, sign float64, amount int, toEnd bool) bool {
 	} else {
 		err = n.ScrollTo(scrollStep(s.H, s.ViewH, sign, amount, toEnd), -1)
 	}
-	return err == nil || err == errSlow
+	// Not sure counts as moved: trying the box around it as well could move the page twice.
+	return err == nil || err == errSlow || err == errUnsure
 }
 
 // scrollAround moves the nearest box around a control that can move that way.
@@ -906,6 +1069,9 @@ func (d *doing) scroll() Receipt {
 		}
 		d.desk.Point([]Mouse{{Kind: MouseMove, At: p}})
 		sleepMs(15)
+		if no := d.belongs(p, pid); no != nil {
+			return *no
+		}
 		if !d.desk.Point([]Mouse{m}) {
 			return bad("driver-error", "Windows did not take the scroll.")
 		}
@@ -969,7 +1135,7 @@ func (d *doing) setRange(f found, text string) Receipt {
 	if landed() {
 		return good(viaControl)
 	}
-	if err := f.node.SetRange(want); (err == nil || err == errSlow) && landed() {
+	if _ = f.node.SetRange(want); landed() {
 		return good(viaControl)
 	}
 	r, placed := d.resting(f.node)
@@ -1070,6 +1236,10 @@ func (d *doing) selectOption(f found, option string) Receipt {
 		}
 	}
 	if item == nil {
+		if d.halted() {
+			shut()
+			return d.ended()
+		}
 		shut()
 		if f.role == "combobox" {
 			if r, over := put(f.node, f.info, option); over && r.ok {
@@ -1086,7 +1256,11 @@ func (d *doing) selectOption(f found, option string) Receipt {
 	}
 	g := found{item, i, f.pid, f.win, roleOf(i)}
 	for _, way := range ways(g, 1) {
-		if r, over := told(way()); over {
+		if d.halted() {
+			shut()
+			return d.ended()
+		}
+		if r, over := pressed(way()); over {
 			// A list that stays open hides the page from the next look.
 			shut()
 			return r
@@ -1142,7 +1316,7 @@ func (d *doing) drag() Receipt {
 				return *no
 			}
 		}
-		if !d.carry(from, to) {
+		if !d.carry(from, to, f.pid) {
 			return bad("driver-error", "The drag was stopped on the way. What was being carried may have been let go where the pointer was: look before doing anything else.")
 		}
 		return good(viaScreen)
@@ -1151,7 +1325,7 @@ func (d *doing) drag() Receipt {
 
 // carry takes something from one point to another with the left button held: down, a wait so that no app
 // takes it for a click, the way there in small steps, a pause over the place, and up.
-func (d *doing) carry(a, b Pt) bool {
+func (d *doing) carry(a, b Pt, pid int) bool {
 	// Stopped or not, no button stays down.
 	defer d.drop()
 	d.desk.Point([]Mouse{{Kind: MouseMove, At: a}})
@@ -1181,7 +1355,8 @@ func (d *doing) carry(a, b Pt) bool {
 		d.desk.Point([]Mouse{{Kind: MouseMove, At: Pt{b.X, b.Y + float64(i%2)}}})
 		sleepMs(45)
 	}
-	if d.halted() || !d.held.CompareAndSwap(int32(LeftUp)|dragging, 0) {
+	// What lies under the pointer now is where it would land: a window may have come up since.
+	if d.belongs(b, pid) != nil || !d.held.CompareAndSwap(int32(LeftUp)|dragging, 0) {
 		return false
 	}
 	d.desk.Point([]Mouse{{Kind: LeftUp, At: b}})
@@ -1195,6 +1370,10 @@ const dragging = 1 << 8
 // releaseAll lets go of anything Bungee might be holding down, and stops typing and dragging on their way.
 func (h *Helper) releaseAll() {
 	h.halts.Add(1)
+	h.letGo()
+}
+
+func (h *Helper) letGo() {
 	h.drop()
 	// Chords go out in one piece with their own key-ups. This is for one that Windows cut short.
 	h.desk.LetGo()
@@ -1232,7 +1411,9 @@ func (d *doing) openApp(name string) Receipt {
 	if d.desk.Open(*hit) != nil {
 		return bad("driver-error", "The app could not be opened.")
 	}
-	return d.opened(before, func(w Window) bool { return same(w.App, name) || (hit.Exe != "" && w.Exe == hit.Exe) }, 20_000)
+	return d.opened(before, func(w Window) bool {
+		return same(w.App, hit.Name) || same(w.Title, hit.Name) || (hit.Exe != "" && w.Exe == hit.Exe)
+	})
 }
 
 type seen struct {
@@ -1243,31 +1424,52 @@ type seen struct {
 func (d *doing) see() seen { return seen{d.desk.Windows(), d.desk.Foreground()} }
 
 // opened waits for the window that opening something brings up, so the next step has something to act on.
-func (d *doing) opened(before seen, mine func(Window) bool, wait float64) Receipt {
+// Only a window of the app that was asked for counts. Another app may come up at the same moment, and what
+// this names as opened by Bungee is closed again by snap back.
+func (d *doing) opened(before seen, mine func(Window) bool) Receipt {
 	was := func(w Window) bool {
 		return slices.ContainsFunc(before.windows, func(b Window) bool { return b.ID == w.ID })
 	}
 	ran := func(w Window) bool {
 		return slices.ContainsFunc(before.windows, func(b Window) bool { return b.Exe == w.Exe })
 	}
-	for end := nowMs() + wait; nowMs() < end; sleepMs(50) {
-		if d.halted() {
-			return stopped
+	begun, stranger := nowMs(), ""
+	done := func(w Window) Receipt {
+		d.lastPID = w.PID
+		r := good(viaSystem)
+		if !ran(w) {
+			r.created = Obj{"apps": []string{d.idOf(w)}}
 		}
-		front := d.desk.Foreground()
+		return r
+	}
+	for end := begun + d.left(20_000); nowMs() < end; sleepMs(50) {
+		if d.halted() {
+			return d.ended()
+		}
+		front, waited := d.desk.Foreground(), nowMs()-begun
+		var old *Window
 		for _, w := range d.desk.Windows() {
-			if d.own.has(w.PID) || w.Popup {
-				continue
-			}
-			// A new window, or one the app had already and brought to the front.
-			if (!was(w) && (mine(w) || w.ID == front)) || (w.ID == front && (mine(w) || front != before.front)) {
-				d.lastPID = w.PID
-				r := good(viaSystem)
-				if !ran(w) {
-					r.created = Obj{"apps": []string{d.appID(w.PID, w.Exe)}}
+			switch {
+			case d.own.has(w.PID) || w.Popup:
+			case !mine(w):
+				if !was(w) && w.ID == front {
+					stranger = firstOf(w.App, w.Title, w.Exe)
 				}
-				return r
+			case !was(w):
+				return done(w)
+			case w.ID == front && (front != before.front || waited > 800):
+				return done(w)
+			case old == nil:
+				old = &w
 			}
+		}
+		// The app was open already and Windows kept it in the back. It took the request all the same.
+		if old != nil && waited > 2500 {
+			d.bring(old.PID, old.ID)
+			return done(*old)
+		}
+		if stranger != "" && waited > 4000 {
+			return good(viaSystem).saying("It was asked to open. The new window in front belongs to \"" + clip(stranger, 60) + "\": look before going on.")
 		}
 	}
 	return bad("timeout", "It was asked to open, and no window came up in time.")
@@ -1286,7 +1488,7 @@ func (d *doing) openURL(url, appID string) Receipt {
 	if d.desk.OpenURL(b.Exe, url) != nil {
 		return bad("driver-error", "The browser could not open that address.")
 	}
-	return d.opened(before, func(w Window) bool { return w.Exe == b.Exe }, 20_000)
+	return d.opened(before, func(w Window) bool { return w.Exe == b.Exe })
 }
 
 // webAddress accepts plain web addresses only. The address becomes an argument of the browser's command
@@ -1402,6 +1604,12 @@ func (d *doing) windowAction(kind string) Receipt {
 		}
 		if !ok {
 			return bad("target-gone", "That window is gone.")
+		}
+		if w.Minimized {
+			return bad("not-supported", "The window did not come back out of the taskbar.")
+		}
+		if d.halted() {
+			return d.ended()
 		}
 	}
 	full := d.a.flag("fullScreen", false)

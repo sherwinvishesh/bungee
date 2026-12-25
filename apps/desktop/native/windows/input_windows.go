@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -110,6 +111,8 @@ type ears struct {
 	mu     sync.Mutex
 	thread uint32
 	heard  chan func(Events)
+	// last is when Windows says the newest event any hook heard was made.
+	last atomic.Uint32
 }
 
 var (
@@ -132,6 +135,7 @@ func keyHooked(code, what, info uintptr) uintptr {
 		k := at[keyHook](info)
 		const goesUp, injected = 0x80, 0x10
 		ours := k.extra == bungeeTag && k.flags&injected != 0
+		hearing.last.Store(k.time)
 		vk, down := uint16(k.vk), k.flags&goesUp == 0
 		hear(func(e Events) { e.Key(vk, down, ours) })
 	}
@@ -144,6 +148,7 @@ func mouseHooked(code, what, info uintptr) uintptr {
 		m := at[mouseHook](info)
 		const injected = 0x01
 		ours := m.extra == bungeeTag && m.flags&injected != 0
+		hearing.last.Store(m.time)
 		p := Pt{float64(m.at.X), float64(m.at.Y)}
 		switch what {
 		case 0x0200:
@@ -165,17 +170,66 @@ const (
 	msgWork = 0x8001
 )
 
+// Held asks for the key as it is now. A hook must not ask: there the answer is one event old.
+func (d *desktop) Held(vk uint16) bool {
+	v, _, _ := pGetAsyncKeyState.Call(uintptr(vk))
+	return v&0x8000 != 0
+}
+
+// Listen starts, renews or ends the hooks. Windows takes a hook away without a word when its thread was too
+// slow once, and then Esc twice would stop nothing. So each time it is asked, which is at the start of every
+// task, new hooks take over from the old ones.
 func (d *desktop) Listen(on bool) bool {
 	hearing.mu.Lock()
 	defer hearing.mu.Unlock()
-	if on == (hearing.thread != 0) {
-		return true
+	if on {
+		return renewHooks()
 	}
-	if !on {
+	if hearing.thread != 0 {
 		pPostThreadMessage.Call(uintptr(hearing.thread), msgQuit, 0, 0)
 		hearing.thread = 0
-		return true
 	}
+	return true
+}
+
+// renewHooks is called with the lock held. The old hooks go only once the new ones are there.
+func renewHooks() bool {
+	old, fresh := hearing.thread, startHooks()
+	if fresh == 0 {
+		return old != 0
+	}
+	hearing.thread = fresh
+	if old != 0 {
+		pPostThreadMessage.Call(uintptr(old), msgQuit, 0, 0)
+	}
+	return true
+}
+
+type lastInput struct{ size, tick uint32 }
+
+// watchHooks looks every two seconds whether the hooks still hear. When Windows has had input that they did
+// not, they are deaf, and new ones are made. In front of an app that runs as administrator they never hear
+// anything; there this does no harm and no good.
+func (d *desktop) watchHooks() {
+	for range time.Tick(2 * time.Second) {
+		i := lastInput{size: 8}
+		if !yes(pGetLastInputInfo.Call(uintptr(unsafe.Pointer(&i)))) {
+			continue
+		}
+		now, _, _ := pGetTickCount.Call()
+		// Ticks start again after 49 days, so only their distance counts.
+		missed, age := int32(i.tick-hearing.last.Load()), int32(uint32(now)-i.tick)
+		hearing.mu.Lock()
+		if hearing.thread != 0 && missed > 1500 && age > 200 {
+			renewHooks()
+			hearing.last.Store(i.tick)
+		}
+		hearing.mu.Unlock()
+	}
+}
+
+// startHooks gives the hooks a thread of their own and returns it, or 0 when Windows did not take them.
+func startHooks() uint32 {
 	ready := make(chan uint32)
 	go func() {
 		runtime.LockOSThread()
@@ -204,6 +258,5 @@ func (d *desktop) Listen(on bool) bool {
 		pUnhookWindowsHook.Call(k)
 		pUnhookWindowsHook.Call(m)
 	}()
-	hearing.thread = <-ready
-	return hearing.thread != 0
+	return <-ready
 }

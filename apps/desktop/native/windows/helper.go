@@ -65,8 +65,11 @@ type Helper struct {
 	// lastPID is the app the last action or look was for.
 	lastPID int
 
-	// halts counts the times everything was asked to stop. Typing and dragging give up when it changes.
+	// halts counts the times everything was asked to stop. It is counted as the request comes in, before
+	// anything that is waiting its turn: whatever arrived earlier is not begun, and what is on its way ends.
 	halts atomic.Int64
+	// asked is what that count was when the request being worked on arrived. Used by the work queue only.
+	asked int64
 	held  atomic.Int32
 }
 
@@ -77,6 +80,7 @@ func newHelper(desk Desktop, out io.Writer, self int, own []int) *Helper {
 		emit: h.wire.emit, now: nowMs,
 		ownFront: func() bool { return h.own.has(desk.ProcessOf(desk.Foreground())) },
 		ownAt:    h.ownAt,
+		held:     desk.Held,
 		ownWin:   func(id Handle) bool { return h.own.has(desk.ProcessOf(id)) },
 		points: func(p Pt) Pt {
 			if s := h.spaceNow.Load(); s != nil {
@@ -153,7 +157,7 @@ func (h *Helper) handlers() (work, urgent map[string]handler) {
 	// Answered at once, even while a slow request is running.
 	urgent = map[string]handler{
 		"ping":       yes(func() {}),
-		"releaseAll": yes(h.releaseAll),
+		"releaseAll": yes(h.letGo),
 		// The sound is left as it is: nothing was muted, so there is nothing to put back.
 		"quiet":   func(Params) (any, error) { return nil, nil },
 		"trash":   no("Bungee can't use the Recycle Bin yet."),
@@ -190,6 +194,8 @@ type job struct {
 	id     any
 	params Params
 	do     handler
+	asked  int64
+	urgent bool
 }
 
 // queue does its jobs one after another on a thread of its own.
@@ -210,6 +216,9 @@ func (h *Helper) answer(j job) {
 			h.wire.emit(Obj{"id": j.id, "ok": false, "e": Obj{"code": "internal", "msg": "The helper ran into a problem with that request."}})
 		}
 	}()
+	if !j.urgent {
+		h.asked = j.asked
+	}
 	r, err := j.do(j.params)
 	if err == nil {
 		h.wire.emit(Obj{"id": j.id, "ok": true, "r": r})
@@ -271,10 +280,13 @@ func (h *Helper) take(line string, work, urgent map[string]handler, slow, fast c
 		h.wire.emit(Obj{"id": nil, "ok": false, "e": Obj{"code": "protocol", "msg": "Unreadable request."}})
 		return
 	}
+	if msg.M == "releaseAll" {
+		h.halts.Add(1)
+	}
 	if do, ok := urgent[msg.M]; ok {
-		fast <- job{msg.ID, Params(msg.P), do}
+		fast <- job{id: msg.ID, params: Params(msg.P), do: do, urgent: true}
 	} else if do, ok := work[msg.M]; ok {
-		slow <- job{msg.ID, Params(msg.P), do}
+		slow <- job{id: msg.ID, params: Params(msg.P), do: do, asked: h.halts.Load()}
 	} else {
 		h.wire.emit(Obj{"id": msg.ID, "ok": false, "e": Obj{"code": "unsupported", "msg": fmt.Sprintf("Unknown method %s.", clip(msg.M, 60))}})
 	}

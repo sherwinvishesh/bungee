@@ -133,16 +133,32 @@ func roleOf(i Info) string {
 	return "other"
 }
 
+// A command line in a window of its own. The window belongs to whatever program runs in it, so its name says
+// nothing, and its text is an ordinary text to Windows. What is typed there is carried out, which the engine
+// has to know before it types.
+var terminalWindows = []string{"ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "mintty", "PuTTY", "KiTTY", "VirtualConsoleClass"}
+
+func roleIn(i Info, windowClass string) string {
+	r := roleOf(i)
+	if strings.Contains(i.Class, "TermControl") {
+		return "terminal"
+	}
+	if slices.Contains(terminalWindows, windowClass) && (i.Can.Has(CanText) || r == "textarea" || r == "textfield") && r != "securefield" {
+		return "terminal"
+	}
+	return r
+}
+
 // Things whose inside is never listed.
 var skipped = []int{ctScrollBar, ctThumb, ctSeparator}
 
 // Controls whose children are only their label.
-var leafRoles = []string{"button", "link", "checkbox", "switch", "radio", "tab", "menuitem", "textfield", "securefield", "searchfield", "textarea", "slider", "stepper", "popup", "image", "text", "heading"}
+var leafRoles = []string{"button", "link", "checkbox", "switch", "radio", "tab", "menuitem", "textfield", "securefield", "searchfield", "textarea", "slider", "stepper", "popup", "image", "text", "heading", "terminal"}
 
 // Shown even without a name, because the model can act on them.
-var actionable = []string{"button", "link", "textfield", "textarea", "securefield", "searchfield", "checkbox", "switch", "radio", "combobox", "popup", "menuitem", "tab", "slider", "stepper", "listitem"}
+var actionable = []string{"button", "link", "textfield", "textarea", "securefield", "searchfield", "checkbox", "switch", "radio", "combobox", "popup", "menuitem", "tab", "slider", "stepper", "listitem", "terminal"}
 
-var fields = []string{"textfield", "textarea", "searchfield", "securefield"}
+var fields = []string{"textfield", "textarea", "searchfield", "securefield", "terminal"}
 
 func isField(role string) bool { return slices.Contains(fields, role) }
 
@@ -206,7 +222,7 @@ func nameOf(i Info, parent *Info) string {
 // Programs that ask for a password, a permission or a sign-in. Bungee reports their windows as such
 // and does nothing in them; the engine's gate refuses them as well.
 var systemPrompts = []string{
-	"consent.exe", "credentialuibroker.exe", "logonui.exe", "lockapp.exe", "lsass.exe", "securityhealthhost.exe", "securityhealthui.exe",
+	"consent.exe", "credentialuibroker.exe", "logonui.exe", "lockapp.exe", "lsass.exe", "securityhealthhost.exe", "securityhealthui.exe", "sechealthui.exe",
 	"smartscreen.exe", "winlogon.exe", "userinit.exe", "useraccountcontrolsettings.exe",
 }
 

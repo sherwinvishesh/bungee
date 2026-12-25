@@ -68,6 +68,15 @@ var keyAliases = map[string]string{
 // Chords that lock the screen, end the session or force apps to quit. Refused here as well as in the gate.
 var forbiddenChords = []string{"cmd+l", "alt+ctrl+delete", "ctrl+shift+escape"}
 
+// Shortcuts that Windows takes for itself, whatever app is in front: they open a menu, a list of windows or
+// another app, and what is typed next goes there. Only the ones that place the window in front are let through.
+var windowPlacing = []string{"cmd+up", "cmd+down", "cmd+left", "cmd+right"}
+var switching = []string{"alt+tab", "alt+shift+tab", "alt+ctrl+tab", "alt+escape", "alt+shift+escape", "ctrl+escape"}
+
+func belongsToWindows(c Combo) bool {
+	return (c.has("cmd") && !slices.Contains(windowPlacing, c.Canonical)) || slices.Contains(switching, c.Canonical)
+}
+
 // extended keys share a scan code with the number pad, and Windows tells them apart by a mark.
 var extended = []uint16{0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2C, 0x2D, 0x2E, vkLWin, vkRWin, 0x5D, vkRCtrl, vkRAlt}
 
@@ -154,7 +163,8 @@ var leavingKeys = []string{"tab", "shift+tab", "enter", "escape", "up", "down", 
 
 func leavesField(c Combo) bool { return slices.Contains(leavingKeys, c.Canonical) }
 
-// Keys that only move the page: how far, and which way.
+// Keys that only move the page: how far, and which way. Space, Home and End are not among them: in a text
+// field they do something else, and an app in the background does not say what has its cursor.
 type pageMove struct {
 	sign   float64
 	amount int
@@ -162,6 +172,6 @@ type pageMove struct {
 }
 
 var pageKeys = map[string]pageMove{
-	"pagedown": {1, 6, false}, "pageup": {-1, 6, false}, "space": {1, 6, false}, "shift+space": {-1, 6, false},
-	"ctrl+end": {1, 0, true}, "ctrl+home": {-1, 0, true}, "end": {1, 0, true}, "home": {-1, 0, true},
+	"pagedown": {1, 6, false}, "pageup": {-1, 6, false},
+	"ctrl+end": {1, 0, true}, "ctrl+home": {-1, 0, true},
 }

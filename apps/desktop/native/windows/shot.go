@@ -145,3 +145,41 @@ func shrink(p *image.RGBA, edge float64) *image.RGBA {
 	}
 	return out
 }
+
+// drawnSize is the size an app draws its window at. Windows stretches an app that does not know about a
+// screen's scale, so such an app draws a smaller (or larger) picture than the window that is seen. canvas is
+// the size of what the app draws on, as Windows tells it, and sameScale is whether the app draws for the
+// scale of its screen. False when the two do not fit together: then a picture would not match the places of
+// the controls, and the masks over password fields would miss.
+func drawnSize(w, h, canvasW, canvasH int, sameScale bool) (dw, dh int, ok bool) {
+	if canvasW <= 0 || canvasH <= 0 {
+		return w, h, sameScale
+	}
+	if abs(canvasW-w) <= 1 && abs(canvasH-h) <= 1 {
+		return w, h, sameScale
+	}
+	x, y := float64(canvasW)/float64(w), float64(canvasH)/float64(h)
+	if x < 0.2 || x > 5 || math.Abs(x/y-1) > 0.03 {
+		return 0, 0, false
+	}
+	return canvasW, canvasH, true
+}
+
+func abs(n int) int { return max(n, -n) }
+
+// stretch makes a picture the size of the window it is of.
+func stretch(p *image.RGBA, w, h int) *image.RGBA {
+	from := p.Rect.Size()
+	if from.X == w && from.Y == h {
+		return p
+	}
+	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		row := p.Pix[(y*from.Y/h)*p.Stride:]
+		to := out.Pix[y*out.Stride:]
+		for x := range w {
+			copy(to[x*4:x*4+4], row[(x*from.X/w)*4:])
+		}
+	}
+	return out
+}

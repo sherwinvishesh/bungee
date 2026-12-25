@@ -74,6 +74,8 @@ func liveWindow() {
 		if r, _, _ := pGetMessage.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0); int32(r) <= 0 {
 			return
 		}
+		// Without this, typed characters never become text.
+		pTranslateMessage.Call(uintptr(unsafe.Pointer(&msg)))
 		pDispatchMessage.Call(uintptr(unsafe.Pointer(&msg)))
 	}
 }

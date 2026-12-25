@@ -18,6 +18,7 @@ type kept struct {
 type snap struct {
 	pid    int
 	window Handle
+	class  string
 	kept   []kept
 	// known is for finding a control again. Empty when the list was cut short, because then nothing in
 	// it is sure to be the only one.
@@ -141,7 +142,7 @@ func (w *walker) walk(n Node, up *Info, depth int, parent string, dialog bool, f
 		keep = true
 		return
 	}
-	role := roleOf(i)
+	role := roleIn(i, w.win.Class)
 	acts := slices.Contains(actionable, role)
 	if (i.Offscreen && !i.Focused) || (!i.Rect.Empty() && !w.win.Rect.Empty() && !i.Rect.Meets(w.win.Rect)) {
 		// Scrolled out of view: said, not described. What comes after it may well be in view.
@@ -439,6 +440,9 @@ func (h *Helper) read(win Window, s Space, deadline float64, limit int) (w *walk
 		inside(d, true)
 	}
 	inside(win, win.Dialog)
+	if slices.Contains(terminalWindows, win.Class) && !w.truncated && !slices.ContainsFunc(w.kept, func(k kept) bool { return k.role == "terminal" }) {
+		w.whole(h.desk.Root(win.ID))
+	}
 	w.inPages = true
 	pages := w.pages
 	w.pages = nil
@@ -446,6 +450,35 @@ func (h *Helper) read(win Window, s Space, deadline float64, limit int) (w *walk
 		w.walk(p.node, nil, p.depth, p.parent, p.dialog, p.form)
 	}
 	return w, open
+}
+
+// whole lists a command line that says nothing of its inside as one thing to type into, so that nobody takes
+// it for an ordinary window.
+func (w *walker) whole(root Node) {
+	if root == nil {
+		return
+	}
+	i := root.Info()
+	i.Focused = w.h.desk.Foreground() == w.win.ID
+	name := firstOf(w.win.Title, "Command line")
+	w.out = append(w.out, w.describe(root, i, nil, "terminal", name, "e"+itoa(len(w.out)+1), "", 1, false, ""))
+	w.kept = append(w.kept, kept{root, "terminal", name})
+}
+
+// settingsTitle adds the open page to the title of Windows' own Settings, which is always just "Settings".
+// The engine's gate leaves the pages for privacy and security to the person, and knows them by the title.
+func settingsTitle(title string, w *walker) string {
+	var pages []string
+	for i, k := range w.kept {
+		chosen := (k.role == "listitem" || k.role == "tab") && w.out[i]["selected"] == true
+		if (chosen || k.role == "heading") && k.name != "" && len(pages) < 6 && !slices.Contains(pages, k.name) {
+			pages = append(pages, clip(k.name, 60))
+		}
+	}
+	if len(pages) == 0 {
+		pages = []string{"the page is not known, so it is treated as Privacy & security"}
+	}
+	return title + ": " + strings.Join(pages, ", ")
 }
 
 // menuClass is the window class of every menu Windows draws itself.
@@ -510,7 +543,7 @@ func (h *Helper) snapshot(p Params) (any, error) {
 	if !ok {
 		return done(empty, &snap{})
 	}
-	empty["app"] = h.appJSON(win.PID, win.Exe, win.App)
+	empty["app"] = h.appOf(win)
 	if h.own.has(win.PID) {
 		// Bungee never describes its own windows to a model.
 		return done(empty, &snap{pid: win.PID})
@@ -523,6 +556,9 @@ func (h *Helper) snapshot(p Params) (any, error) {
 	}
 	w, open := h.read(win, s, begun+timeout, limit)
 	o := empty
+	if win.Exe == "systemsettings.exe" {
+		o["window"].(Obj)["title"] = settingsTitle(win.Title, w)
+	}
 	if w.out != nil {
 		o["elements"] = w.out
 	}
@@ -530,7 +566,7 @@ func (h *Helper) snapshot(p Params) (any, error) {
 	if open != "" {
 		o["openList"] = open
 	}
-	return done(o, &snap{pid: win.PID, window: win.ID, kept: w.kept, known: w.known(), limit: limit, trying: h.trying})
+	return done(o, &snap{pid: win.PID, window: win.ID, class: win.Class, kept: w.kept, known: w.known(), limit: limit, trying: h.trying})
 }
 
 // found is a control that was looked up again and is what the engine expects it to be.
@@ -578,8 +614,13 @@ func (h *Helper) resolve(t Params) (found, *Receipt) {
 			return found{}, &gone
 		}
 	}
-	role := roleOf(i)
-	if want := t.obj("expect"); want != nil {
+	role := roleIn(i, x.class)
+	// The whole of a command line that says nothing of its inside (walker.whole) is known by its place in the list.
+	whole := x.kept[at-1].role == "terminal" && role != "terminal"
+	if whole {
+		role = "terminal"
+	}
+	if want := t.obj("expect"); want != nil && !whole {
 		if r := want.str("role"); r != "" && r != role {
 			c := bad("target-changed", "It is now a "+role+", not a "+r+".")
 			return found{}, &c

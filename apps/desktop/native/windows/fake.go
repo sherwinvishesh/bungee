@@ -34,7 +34,9 @@ type fakeNode struct {
 	gone bool
 	// answer is what pressing gives back, when it is not simply done.
 	answer error
-	did    func()
+	// late is the answer of an app that did it first.
+	late error
+	did  func()
 	// opens is what Expand brings up, as a window of its own.
 	opens *fakeWindow
 	held  int
@@ -49,7 +51,7 @@ func (n *fakeNode) add(kids ...*fakeNode) *fakeNode {
 
 func (n *fakeNode) Info() Info {
 	i := n.info
-	i.Focused = n.desk.focus == n
+	i.Focused = n.desk.focusNow() == n
 	return i
 }
 func (n *fakeNode) Fresh() (Info, bool) { return n.Info(), !n.gone }
@@ -101,7 +103,7 @@ func (n *fakeNode) do(what string, can Can, f func()) error {
 	if n.did != nil {
 		n.did()
 	}
-	return nil
+	return n.late
 }
 func (n *fakeNode) Invoke() error { return n.do("invoke", CanInvoke, func() {}) }
 func (n *fakeNode) Toggle() error {
@@ -154,7 +156,7 @@ func (n *fakeNode) Focus() error {
 		return errGone
 	}
 	n.desk.note("focus " + n.name())
-	n.desk.focus = n
+	n.desk.setFocus(n)
 	return nil
 }
 func (n *fakeNode) ReplaceSelection(s string) error {
@@ -182,6 +184,8 @@ type fakeDesktop struct {
 	focus    *fakeNode
 	locked   bool
 	stubborn bool
+	// hands are the keys the person holds.
+	hands    map[uint16]bool
 	elevated map[int]bool
 	screens  []Display
 	pointer  Pt
@@ -207,6 +211,18 @@ func (d *fakeDesktop) notes() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return slices.Clone(d.log)
+}
+
+func (d *fakeDesktop) setFocus(n *fakeNode) {
+	d.mu.Lock()
+	d.focus = n
+	d.mu.Unlock()
+}
+
+func (d *fakeDesktop) focusNow() *fakeNode {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.focus
 }
 
 func (d *fakeDesktop) node(t int, name string, r Rect, can Can) *fakeNode {
@@ -284,11 +300,12 @@ func (d *fakeDesktop) Root(h Handle) Node {
 	return nil
 }
 func (d *fakeDesktop) Focused() Node {
-	if d.focus == nil {
+	n := d.focusNow()
+	if n == nil {
 		return nil
 	}
-	d.focus.held++
-	return d.focus
+	n.held++
+	return n
 }
 func (d *fakeDesktop) NodeAt(p Pt) Node {
 	for _, w := range d.windows {
@@ -339,19 +356,20 @@ func (d *fakeDesktop) Minimize(h Handle, on bool) bool {
 // Keys goes where a real keyboard goes: to whatever has the focus in the window in front.
 func (d *fakeDesktop) Keys(ks []Key) bool {
 	var said []string
+	to := d.focusNow()
 	for _, k := range ks {
 		if k.Up {
 			continue
 		}
 		if k.Char != 0 {
 			said = append(said, string(rune(k.Char)))
-			if d.focus != nil {
-				d.focus.text += string(rune(k.Char))
+			if to != nil {
+				to.text += string(rune(k.Char))
 			}
 		} else if n := keyNames[k.VK]; n != "" {
 			said = append(said, "<"+n+">")
-			if n == "a" && d.focus != nil {
-				d.focus.text = ""
+			if n == "a" && to != nil {
+				to.text = ""
 			}
 		} else {
 			said = append(said, fmt.Sprintf("<%#x>", k.VK))
@@ -433,6 +451,7 @@ func (d *fakeDesktop) Watch(int) Watch {
 	return fakeWatch{d, d.changes, nowMs()}
 }
 func (d *fakeDesktop) Listen(on bool) bool { d.hooks = on; return true }
+func (d *fakeDesktop) Held(vk uint16) bool { d.mu.Lock(); defer d.mu.Unlock(); return d.hands[vk] }
 
 const secret = "correct horse battery staple"
 

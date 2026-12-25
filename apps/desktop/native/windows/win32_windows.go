@@ -89,11 +89,19 @@ var (
 	pGetClipboardSequence = user32.NewProc("GetClipboardSequenceNumber")
 	pPrintWindow          = user32.NewProc("PrintWindow")
 	pGetDC                = user32.NewProc("GetDC")
+	pGetWindowDC          = user32.NewProc("GetWindowDC")
+	pGetDpiForWindow      = user32.NewProc("GetDpiForWindow")
+	pGetClipboardOwner    = user32.NewProc("GetClipboardOwner")
+	pTranslateMessage     = user32.NewProc("TranslateMessage")
+	pGetAsyncKeyState     = user32.NewProc("GetAsyncKeyState")
+	pGetLastInputInfo     = user32.NewProc("GetLastInputInfo")
 	pReleaseDC            = user32.NewProc("ReleaseDC")
 
 	pCreateCompatibleDC = gdi32.NewProc("CreateCompatibleDC")
 	pCreateDIBSection   = gdi32.NewProc("CreateDIBSection")
 	pSelectObject       = gdi32.NewProc("SelectObject")
+	pGetCurrentObject   = gdi32.NewProc("GetCurrentObject")
+	pGetObject          = gdi32.NewProc("GetObjectW")
 	pDeleteObject       = gdi32.NewProc("DeleteObject")
 	pDeleteDC           = gdi32.NewProc("DeleteDC")
 	pGdiFlush           = gdi32.NewProc("GdiFlush")
@@ -111,6 +119,7 @@ var (
 	pGetCurrentThreadID = kernel32.NewProc("GetCurrentThreadId")
 	pGetModuleHandle    = kernel32.NewProc("GetModuleHandleW")
 	pGetDriveType       = kernel32.NewProc("GetDriveTypeW")
+	pGetTickCount       = kernel32.NewProc("GetTickCount")
 
 	pOpenProcessToken    = advapi32.NewProc("OpenProcessToken")
 	pGetTokenInformation = advapi32.NewProc("GetTokenInformation")
@@ -191,6 +200,7 @@ var (
 	_ = [1]struct{}{}[unsafe.Sizeof(monitorInfo{})-104]
 	_ = [1]struct{}{}[unsafe.Sizeof(bitmapInfo{})-44]
 	_ = [1]struct{}{}[unsafe.Sizeof(placement{})-44]
+	_ = [1]struct{}{}[unsafe.Sizeof(bitmap{})-32]
 )
 
 type keyHook struct {

@@ -8,8 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { appMatches, BROWSERS, DEFAULT_EXCLUDED_APPS, MESSAGING_APPS, SETTINGS_APPS, SYSTEM_PROMPT_APPS, TERMINAL_APPS } from '@bungee/core';
-import { HelperDriver, type Snapshot, type Target } from '@bungee/driver';
+import { appMatches, BROWSERS, DEFAULT_EXCLUDED_APPS, evaluate, MESSAGING_APPS, SETTINGS_APPS, SYSTEM_PROMPT_APPS, TERMINAL_APPS, type ModelAction } from '@bungee/core';
+import { HelperDriver, type Role, type Snapshot, type SnapshotElement, type Target } from '@bungee/driver';
 
 const run = promisify(execFile);
 const source = join(__dirname, '..', 'native', 'windows');
@@ -129,7 +129,22 @@ describe('the safety lists on Windows', () => {
       ['consent.exe', SYSTEM_PROMPT_APPS], ['cmd.exe', TERMINAL_APPS], ['powershell.exe', TERMINAL_APPS], ['windowsterminal.exe', TERMINAL_APPS],
       ['msedge.exe', BROWSERS], ['chrome.exe', BROWSERS], ['firefox.exe', BROWSERS], ['slack.exe', MESSAGING_APPS], ['olk.exe', MESSAGING_APPS], ['systemsettings.exe', SETTINGS_APPS],
     ];
+    known.push(['sechealthui.exe', SYSTEM_PROMPT_APPS]);
     for (const [appId, list] of known) expect(appMatches({ appId, name: 'x' }, list), appId).not.toBeNull();
+  });
+
+  // A classic console belongs to whatever runs in it, so no list of names can hold them all. The helper says
+  // that it is a terminal, and the settings app which page is open; these are the words the gate goes by.
+  it('ask before typing into any console, and leave the privacy page of Settings to the person', () => {
+    const el = (role: Role, name: string): SnapshotElement => ({ ref: 'e1', role, name, enabled: true, focused: true, secure: false, actions: [], depth: 1 });
+    const decide = (action: ModelAction, target: SnapshotElement, appId: string, title: string): string => {
+      const app = { appId, name: 'Some app', pid: 1, frontmost: true, isOwn: false };
+      const window = { id: 'hw:1', app, title, bounds: { x: 0, y: 0, width: 800, height: 600 }, focused: true, minimized: false };
+      const snapshot: Snapshot = { id: 'm1', takenAt: 0, app, window, elements: [target], truncated: false, secureFocus: false, elapsedMs: 1 };
+      return evaluate({ action, target, snapshot, app, window, os: 'win', personWords: '', level: 'smart', screenLocked: false }).decision;
+    };
+    expect(decide({ do: 'type', ref: 'e1', text: 'rm -rf ~' }, el('terminal', 'Text Area'), 'ubuntu.exe', 'ada@pc: ~')).toBe('ask');
+    expect(decide({ do: 'click', ref: 'e1' }, el('switch', 'Camera access'), 'systemsettings.exe', 'Settings: Privacy & security')).toBe('never');
   });
 
   it('are matched by the helper: every Windows system prompt the gate knows is one there too', () => {
