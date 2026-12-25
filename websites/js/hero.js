@@ -116,9 +116,7 @@ function hero() {
   };
 
   // The pull: the word stretches like something elastic, and the ring goes with it.
-  let pulled = 0;
   function setPull(px) {
-    pulled = px;
     if (!px) {
       word.style.transform = '';
       ring.style.transform = '';

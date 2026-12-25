@@ -87,7 +87,7 @@ await check('only transform and opacity are animated', () => {
   must(!/will-change/.test(text['css/site.css'].replace(/\.moving \{ will-change: transform; \}/, '')), 'will-change outside the moving state');
 });
 await check('every claim file exists', () => { must(pages.length >= 6, 'pages missing'); return `${pages.length} pages`; });
-const sizes = await check('weights', async () => {
+await check('weights', async () => {
   const gz = (f) => gzipSync(text[f] ?? '').length;
   const raw = async (f) => (await stat(path.join(SITE, f))).size;
   const js = all.filter((f) => f.endsWith('.js')).reduce((n, f) => n + gz(f), 0);

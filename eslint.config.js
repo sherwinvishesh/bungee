@@ -21,6 +21,11 @@ export default tseslint.config(
     languageOptions: { globals: { ...globals.browser } },
   },
   {
+    // The website's scripts are plain browser scripts; its checks run page code inside a browser.
+    files: ['websites/js/**/*.js', 'tools/site/**/*.mjs'],
+    languageOptions: { globals: { ...globals.browser } },
+  },
+  {
     // core must run in plain Node: no Electron anywhere in it.
     files: ['packages/core/**/*.ts', 'packages/driver/**/*.ts', 'packages/providers/**/*.ts'],
     rules: {

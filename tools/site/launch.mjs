@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 const PACKAGE = 'bungee-irci';
 const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../websites/index.html');
-let published = '';
+let published;
 try {
   published = execFileSync('npm', ['view', PACKAGE, 'version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 } catch {

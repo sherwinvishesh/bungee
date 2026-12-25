@@ -171,7 +171,7 @@ function fast() {
   }
   scene.finish = () => { scene.stop(); clearTimeout(rest); heardAll(voice, ''); for (const b of desk.querySelectorAll('.cmd')) b.classList.remove('is-pressed'); drift?.cancel(); };
   const pause = scene.pause.bind(scene);
-  scene.pause = (on) => { pause(on); if (drift && drift.playState !== 'finished' && drift.playState !== 'idle') on ? drift.pause() : drift.play(); };
+  scene.pause = (on) => { pause(on); if (drift && drift.playState !== 'finished' && drift.playState !== 'idle') { if (on) drift.pause(); else drift.play(); } };
   let seen = false;
   return {
     scene,
