@@ -1,5 +1,5 @@
-// You stay in charge: Bungee's pointer reaches Send and stops. Only the visitor can answer,
-// and, like the real prompt, a click made by a script does not count.
+// You stay in charge: Bungee's pointer reaches Send and stops. Only the visitor can answer, with
+// Y or N or a click, and, like the real prompt, a click or key made by a script does not count.
 (() => {
 'use strict';
 const { Scene, Pointer, play, giveWay, STILL } = window.Bungee;
@@ -82,7 +82,7 @@ function control() {
     if (!waiting) return;
     if (!e.isTrusted) {
       out.className = 'ask-out';
-      out.textContent = 'That click came from a script, so it doesn’t count. Only your own click or key press does.';
+      out.textContent = `That ${e.type === 'click' ? 'click' : 'key press'} came from a script, so it doesn’t count. Only your own does.`;
       return;
     }
     open(false);
@@ -104,6 +104,14 @@ function control() {
   }
   yes.addEventListener('click', (e) => answer(true, e));
   no.addEventListener('click', (e) => answer(false, e));
+  // Y and N answer it while it is asking and in view, unless the visitor is typing or using a shortcut.
+  addEventListener('keydown', (e) => {
+    if (!waiting || scene.holds.has('off-screen') || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea')) return;
+    const key = e.key.toLowerCase();
+    if (key !== 'y' && key !== 'n') return;
+    e.preventDefault();
+    answer(key === 'y', e);
+  });
   again.addEventListener('click', () => {
     answered = false;
     if (STILL || document.documentElement.classList.contains('stopped')) showAsking();

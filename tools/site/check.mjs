@@ -4,7 +4,7 @@
 import { chromium, webkit, firefox } from 'playwright-core';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { serve, SITE } from './serve.mjs';
 
@@ -67,8 +67,10 @@ await check('every address is relative, and every link resolves', () => {
       if (f === '404.html') continue; // served at any depth, so its one link is an absolute path
       must(!to.startsWith('/'), `${f}: "${to}" starts with a slash`);
       if (to.startsWith('#')) { must(to === '#' || ids.has(to.slice(1)), `${f}: no element for ${to}`); continue; }
-      const file = to.split('#')[0].replace(/^\.\/$/, 'index.html');
+      const [there, hash] = to.split('#');
+      const file = path.posix.join(path.posix.dirname(f), there.replace(/^\.\/$/, 'index.html'));
       must(all.includes(file), `${f}: "${to}" has no file`);
+      must(!hash || text[file].includes(` id="${hash}"`), `${f}: "${to}" has no such part`);
     }
   }
   return `${n} addresses`;
@@ -91,6 +93,13 @@ await check('only transform and opacity are animated', () => {
   must(!/will-change/.test(text['css/site.css'].replace(/\.moving \{ will-change: transform; \}/, '')), 'will-change outside the moving state');
 });
 await check('every claim file exists', () => { must(pages.length >= 6, 'pages missing'); return `${pages.length} pages`; });
+await check('the documents are the ones in the repository', () => {
+  const r = spawnSync(process.execPath, [path.join(SITE, '../tools/site/docs.mjs'), '--check'], { encoding: 'utf8' });
+  must(r.status === 0, r.stderr.trim());
+  const listed = [...text['sitemap.xml'].matchAll(/<loc>https:\/\/[^/]+\/bungee\/([^<]*)<\/loc>/g)].map((m) => m[1] || 'index.html').sort();
+  must(listed.join() === pages.filter((f) => f !== '404.html').sort().join(), 'the sitemap lists other pages (node tools/site/address.mjs)');
+  return `${pages.length} pages`;
+});
 await check('each test status is the one in the README', async () => {
   const readme = (await readFile(path.join(SITE, '../README.md'), 'utf8')).split('\n').filter((l) => l.startsWith('|'));
   const html = text['index.html'];
@@ -147,7 +156,7 @@ for (const [engine, type] of Object.entries(ENGINES)) {
 
   await check(`${engine}: no console errors or warnings, no request to another server, no cookie`, async () => {
     let n = 0;
-    for (const p of ['', 'security.html', 'credits.html', 'privacy.html', 'licence.html', 'nothing-here']) {
+    for (const p of ['', 'security.html', 'credits.html', 'privacy.html', 'licence.html', 'docs/index.html', 'docs/coding-agents.html', 'nothing-here']) {
       const { page, context, problems, requests } = await open(p ? '' : 'speed=8', { page: p });
       await sweep(page);
       await page.waitForTimeout(p ? 150 : 2600);
@@ -199,6 +208,22 @@ for (const [engine, type] of Object.entries(ENGINES)) {
     await page.focus('#c-no');
     await page.keyboard.press('Enter');
     must(/Not sent/.test(await page.textContent('#c-out')), 'the keyboard could not say no');
+    // Without a mouse, and without moving focus to a button first.
+    await page.click('#c-again');
+    await page.evaluate(() => { document.activeElement.blur(); dispatchEvent(new KeyboardEvent('keydown', { key: 'y' })); });
+    must((await page.textContent('#c-send')) === 'Send' && /key press came from a script/.test(await page.textContent('#c-out')), 'a scripted Y was not refused');
+    await page.keyboard.press('Control+y').catch(() => {});
+    must((await page.textContent('#c-send')) === 'Send', 'Ctrl+Y sent it');
+    await page.keyboard.press('y');
+    must((await page.textContent('#c-send')) === 'Sent', 'Y did not send');
+    await page.click('#c-again');
+    await page.keyboard.press('n');
+    must(/Not sent/.test(await page.textContent('#c-out')), 'N did not say no');
+    await page.click('#c-again');
+    await page.focus('#s-note');
+    await page.locator('#c-desk').scrollIntoViewIfNeeded();
+    await page.keyboard.type('y');
+    must((await page.textContent('#c-send')) === 'Send', 'a y typed into the note sent it');
     await context.close();
   });
 
@@ -401,6 +426,31 @@ for (const [engine, type] of Object.entries(ENGINES)) {
     for (const id of ['pull-ring', 'h-snap', 's-note', 's-handle', 's-snap', 'c-no', 'c-yes', 'p-switch', 'a-snap', 'copy-claude-code', 'copy-codex', 'copy-antigravity', 'how-play', 'stop-motion']) must(seen.has(id), `Tab never reached #${id}`);
     await context.close();
     return `${seen.size} stops`;
+  });
+
+  await check(`${engine}: the documentation reads well at any width, copies commands, and works without scripts`, async () => {
+    const { page, context } = await open('', { page: 'docs/index.html' });
+    for (const name of pages.filter((f) => f.startsWith('docs/'))) {
+      if (name !== 'docs/index.html') await page.goto(`${site.address}${name}`, { waitUntil: 'load' });
+      must((await page.locator('.d-side [aria-current="page"]').count()) === 1, `${name} is not marked in the list of docs`);
+      for (const w of [320, 390, 768, 1024, 1440]) {
+        await page.setViewportSize({ width: w, height: 800 });
+        const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        must(over <= 0, `${name} is ${over}px too wide at ${w}`);
+        must((await page.locator('.d-side').isVisible()) !== (await page.locator('.d-menu').isVisible()), `${name} at ${w}: the list of docs is shown twice or not at all`);
+      }
+    }
+    await page.goto(`${site.address}docs/coding-agents.html`, { waitUntil: 'load' });
+    await page.evaluate(() => { window.copied = []; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.copied.push(t); } } }); });
+    await page.locator('.d-code .copy').first().click();
+    must((await page.evaluate(() => window.copied.join())) === 'npx bungee-irci connect claude-code', 'Copy took something else');
+    await page.locator('.d-toc a', { hasText: 'Disconnect' }).click();
+    must(page.url().endsWith('#disconnect'), 'the list of parts did not lead there');
+    await context.close();
+    const bare = await open('', { page: 'docs/without-a-mouse.html', javaScriptEnabled: false });
+    must((await bare.page.locator('.d-main h2').count()) >= 5 && (await bare.page.locator('.copy').count()) === 0, 'without scripts the page is not whole');
+    await bare.context.close();
+    return `${pages.filter((f) => f.startsWith('docs/')).length} pages`;
   });
 
   await check(`${engine}: the 404 page is styled and leads home`, async () => {

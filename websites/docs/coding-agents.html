@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Coding agents: Bungee</title>
+<meta name="description" content="Let Claude Code, Codex or Antigravity use your apps through Bungee.">
+<link rel="canonical" href="https://sherwinvishesh.github.io/bungee/docs/coding-agents.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Bungee">
+<meta property="og:title" content="Coding agents: Bungee">
+<meta property="og:description" content="Let Claude Code, Codex or Antigravity use your apps through Bungee.">
+<meta property="og:url" content="https://sherwinvishesh.github.io/bungee/docs/coding-agents.html">
+<meta property="og:image" content="https://sherwinvishesh.github.io/bungee/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#07090c">
+<link rel="preload" href="../fonts/anybody-wide.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../css/site.css">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png" sizes="32x32" type="image/png">
+<link rel="stylesheet" href="../css/docs.css">
+<script defer src="../js/docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+  <div class="wrap top-in">
+    <a class="brand" href="../index.html" aria-label="Bungee, home"><svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><circle class="m-ring" cx="50" cy="45" r="28"/><path class="m-cut" d="M50 45V81.1l9.2-7.9 6.6 14 5.8-2.6-6.6-14.1h12.3z"/><path class="m-arrow" d="M50 45V81.1l9.2-7.9 6.6 14 5.8-2.6-6.6-14.1h12.3z"/></svg><span>Bungee</span></a>
+    <nav class="d-top" aria-label="Site"><a href="index.html">Docs</a><a href="../index.html#agents">Agents</a><a href="../index.html#numbers">Numbers</a><a href="https://github.com/sherwinvishesh/bungee">GitHub</a></nav>
+    <a class="btn btn-main btn-small" href="../index.html#get">Get Bungee</a>
+  </div>
+</header>
+<div class="wrap d-shell">
+<aside class="d-side"><nav aria-label="All docs"><p class="d-side-h">Get started</p><ul><li><a href="index.html">Overview</a></li><li><a href="install.html">Install</a></li><li><a href="first-task.html">Your first task</a></li><li><a href="without-a-mouse.html">Without a mouse</a></li></ul><p class="d-side-h">Use it</p><ul><li><a href="approvals.html">When Bungee asks you</a></li><li><a href="snap-back.html">Snap back</a></li><li><a href="models.html">Models</a></li><li><a href="coding-agents.html" aria-current="page">Coding agents</a></li></ul><p class="d-side-h">Reference</p><ul><li><a href="instant-commands.html">Instant commands</a></li><li><a href="commands.html">The bungee command</a></li><li><a href="settings.html">Settings</a></li></ul><p class="d-side-h">Help</p><ul><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="changelog.html">What changed</a></li><li><a href="../privacy.html">Privacy</a></li><li><a href="../security.html">Security</a></li></ul></nav></aside>
+<main class="d-main" id="main">
+<details class="d-menu"><summary>All docs</summary><nav aria-label="All docs, folded"><p class="d-side-h">Get started</p><ul><li><a href="index.html">Overview</a></li><li><a href="install.html">Install</a></li><li><a href="first-task.html">Your first task</a></li><li><a href="without-a-mouse.html">Without a mouse</a></li></ul><p class="d-side-h">Use it</p><ul><li><a href="approvals.html">When Bungee asks you</a></li><li><a href="snap-back.html">Snap back</a></li><li><a href="models.html">Models</a></li><li><a href="coding-agents.html" aria-current="page">Coding agents</a></li></ul><p class="d-side-h">Reference</p><ul><li><a href="instant-commands.html">Instant commands</a></li><li><a href="commands.html">The bungee command</a></li><li><a href="settings.html">Settings</a></li></ul><p class="d-side-h">Help</p><ul><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="changelog.html">What changed</a></li><li><a href="../privacy.html">Privacy</a></li><li><a href="../security.html">Security</a></li></ul></nav></details>
+<nav aria-label="Breadcrumb"><ol class="d-crumbs"><li><a href="index.html">Docs</a></li><li>Use it</li><li aria-current="page">Coding agents</li></ol></nav>
+<article class="doc">
+<h1>Use it from Claude Code, Codex or Antigravity</h1>
+<p>Your coding agent can use your apps through Bungee. It thinks with its own model, so Bungee needs no API key.</p>
+<h2 id="connect">Connect</h2>
+<p>Run the line for your agent once.</p>
+<p><strong>Claude Code</strong></p>
+<div class="d-code"><div class="d-code-h">Terminal</div><pre tabindex="0"><code>npx bungee-irci connect claude-code</code></pre></div>
+<p><strong>Codex</strong></p>
+<div class="d-code"><div class="d-code-h">Terminal</div><pre tabindex="0"><code>npx bungee-irci connect codex</code></pre></div>
+<p><strong>Antigravity</strong></p>
+<div class="d-code"><div class="d-code-h">Terminal</div><pre tabindex="0"><code>npx bungee-irci connect antigravity</code></pre></div>
+<p>Then open Bungee, start a <strong>new</strong> session in the agent, and ask for something in an app:</p>
+<blockquote><p>Use Bungee to open Calculator and work out 12 × 7.</p></blockquote>
+<p><code>npx bungee-irci connect</code> with no name lists the agents and says which are connected. Add <code>--preview</code> to see what a command would change without changing it.</p>
+<h2 id="what-was-checked">What was checked</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table><thead><tr><th scope="col">Agent</th><th scope="col">What <code>connect</code> does</th><th scope="col">Status</th></tr></thead><tbody><tr><td><strong>Claude Code</strong></td><td>Runs its own <code>claude mcp add</code>, for all your projects</td><td>Verified here with Claude Code 2.1.358: added, connected, removed</td></tr><tr><td><strong>Codex</strong> (app, editor extension and command line share it)</td><td>Runs its own <code>codex mcp add</code></td><td>Verified here with Codex 0.180.0: added, tools listed, steps run against a stand-in app, removed</td></tr><tr><td><strong>Antigravity</strong> (app, editor and command line share it)</td><td>Adds one entry to <code>~/.gemini/config/mcp_config.json</code> and keeps the rest</td><td>Builds only: follows Google’s documentation; Antigravity itself was not installed here</td></tr></tbody></table></div>
+<h2 id="what-the-agent-can-and-can-t-do">What the agent can and can’t do</h2>
+<ul><li><strong>It can</strong> look at a window, press and fill controls, scroll, open apps, run instant commands, stop, and snap back.</li><li><strong>It can’t answer for you.</strong> Sending, paying, publishing and deleting for good open <a href="approvals.html">Bungee’s own prompt</a>. The agent waits, and you press Y or N.</li><li><strong>It can’t see</strong> apps you excluded, password fields or private browser windows. Safari’s private windows are not recognised yet.</li></ul>
+<p>What the agent looks at goes to that agent’s model.</p>
+<h2 id="if-a-step-takes-a-while">If a step takes a while</h2>
+<p>Some agents give up on a step after a minute. Bungee answers within 45 seconds: if you haven’t decided yet, it tells the agent to wait, and the agent asks for the result later. The step is never sent twice.</p>
+<h2 id="disconnect">Disconnect</h2>
+<div class="d-code"><div class="d-code-h">Terminal</div><pre tabindex="0"><code>npx bungee-irci disconnect codex</code></pre></div>
+<h2 id="another-agent">Another agent</h2>
+<p>Any agent that speaks MCP over stdio can use Bungee. Give it this command:</p>
+<div class="d-code"><div class="d-code-h">Terminal</div><pre tabindex="0"><code>npx -y bungee-irci mcp</code></pre></div>
+<p>With Bungee closed, an agent gets previews only.</p>
+</article>
+<nav class="d-near" aria-label="Next and previous"><a class="d-prev" href="models.html"><span>Before this</span><b>Models</b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8.5 4l4 4-4 4"/></svg></a><a class="d-next" href="instant-commands.html"><span>Next</span><b>Instant commands</b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8.5 4l4 4-4 4"/></svg></a></nav>
+<p class="fine d-edit"><a href="https://github.com/sherwinvishesh/bungee/blob/main/docs/guide/coding-agents.md">See or edit this page on GitHub</a></p>
+</main>
+<aside class="d-toc"><nav aria-label="On this page"><p class="d-side-h">On this page</p><ul><li><a href="#connect">Connect</a></li><li><a href="#what-was-checked">What was checked</a></li><li><a href="#what-the-agent-can-and-can-t-do">What the agent can and can’t do</a></li><li><a href="#if-a-step-takes-a-while">If a step takes a while</a></li><li><a href="#disconnect">Disconnect</a></li><li><a href="#another-agent">Another agent</a></li></ul></nav></aside>
+</div>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <div class="foot-say"><p>Bungee is an independent project and is not affiliated with OpenAI, Anthropic or Google.</p><p>This site sets no cookies and loads nothing from other servers.</p></div>
+    <nav class="foot-nav" aria-label="Documents"><a href="../licence.html">Licence</a><a href="../credits.html">Credits</a><a href="../security.html">Security</a><a href="../privacy.html">Privacy</a><a href="../docs/index.html">Docs</a><a href="../index.html">Home</a></nav>
+  </div>
+</footer>
+</body>
+</html>

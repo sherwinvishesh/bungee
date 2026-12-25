@@ -78,7 +78,7 @@ svg { display: block; }
 .top-nav a { text-decoration: none; font-size: 0.95rem; color: var(--muted); padding: 12px 2px; }
 .top-nav a:hover { color: var(--ink); }
 .top-nav a, .stopper { white-space: nowrap; }
-@media (min-width: 980px) { .top-nav { display: flex; } }
+@media (min-width: 1040px) { .top-nav { display: flex; } }
 .stopper { align-items: center; gap: 7px; min-height: 44px; padding: 0 10px; border: 0; background: none; color: var(--muted); font-size: 0.95rem; border-radius: var(--r-sm); }
 .stopper:hover { color: var(--ink); }
 .stopper svg { width: 14px; height: 14px; fill: currentColor; }
@@ -323,12 +323,16 @@ svg { display: block; }
 .ask-why { font-size: 0.875rem; color: var(--muted); }
 .ask-btns { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 10px; }
 .ask-btns .btn { flex: 1 1 130px; }
+.cap { place-items: center; min-width: 24px; height: 24px; padding: 0 6px; border: 1px solid currentColor; border-radius: 5px; font: 600 0.8125rem/1 var(--mono); }
+.js .cap.needs-js { display: inline-grid; }
 .ask-out { min-height: 1.5em; font-weight: 600; }
 .ask-out.yes::before { content: ""; display: inline-block; width: 0.62em; height: 0.62em; margin-right: 0.5em; border-radius: 50%; background: var(--never); }
 .linkbtn { min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); text-decoration: underline; text-underline-offset: 0.2em; text-decoration-color: var(--line-strong); }
 .c-proof { margin-top: 16px; }
 .trio { list-style: none; padding: 0; margin: clamp(36px, 5vw, 68px) 0 0; display: grid; gap: 28px clamp(20px, 3vw, 44px); }
 @media (min-width: 820px) { .trio { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 620px) { .trio-four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1100px) { .trio-four { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .trio li { padding-top: 16px; border-top: 1px solid var(--line-strong); }
 .trio h3 { margin-bottom: 8px; font: 760 1.15rem/1.15 var(--display); letter-spacing: -0.01em; }
 .trio p { color: var(--muted); }

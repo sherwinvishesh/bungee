@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Snap back: Bungee</title>
+<meta name="description" content="What Bungee can put back, what it can’t, and what it leaves alone.">
+<link rel="canonical" href="https://sherwinvishesh.github.io/bungee/docs/snap-back.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Bungee">
+<meta property="og:title" content="Snap back: Bungee">
+<meta property="og:description" content="What Bungee can put back, what it can’t, and what it leaves alone.">
+<meta property="og:url" content="https://sherwinvishesh.github.io/bungee/docs/snap-back.html">
+<meta property="og:image" content="https://sherwinvishesh.github.io/bungee/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#07090c">
+<link rel="preload" href="../fonts/anybody-wide.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../css/site.css">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png" sizes="32x32" type="image/png">
+<link rel="stylesheet" href="../css/docs.css">
+<script defer src="../js/docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+  <div class="wrap top-in">
+    <a class="brand" href="../index.html" aria-label="Bungee, home"><svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><circle class="m-ring" cx="50" cy="45" r="28"/><path class="m-cut" d="M50 45V81.1l9.2-7.9 6.6 14 5.8-2.6-6.6-14.1h12.3z"/><path class="m-arrow" d="M50 45V81.1l9.2-7.9 6.6 14 5.8-2.6-6.6-14.1h12.3z"/></svg><span>Bungee</span></a>
+    <nav class="d-top" aria-label="Site"><a href="index.html">Docs</a><a href="../index.html#agents">Agents</a><a href="../index.html#numbers">Numbers</a><a href="https://github.com/sherwinvishesh/bungee">GitHub</a></nav>
+    <a class="btn btn-main btn-small" href="../index.html#get">Get Bungee</a>
+  </div>
+</header>
+<div class="wrap d-shell">
+<aside class="d-side"><nav aria-label="All docs"><p class="d-side-h">Get started</p><ul><li><a href="index.html">Overview</a></li><li><a href="install.html">Install</a></li><li><a href="first-task.html">Your first task</a></li><li><a href="without-a-mouse.html">Without a mouse</a></li></ul><p class="d-side-h">Use it</p><ul><li><a href="approvals.html">When Bungee asks you</a></li><li><a href="snap-back.html" aria-current="page">Snap back</a></li><li><a href="models.html">Models</a></li><li><a href="coding-agents.html">Coding agents</a></li></ul><p class="d-side-h">Reference</p><ul><li><a href="instant-commands.html">Instant commands</a></li><li><a href="commands.html">The bungee command</a></li><li><a href="settings.html">Settings</a></li></ul><p class="d-side-h">Help</p><ul><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="changelog.html">What changed</a></li><li><a href="../privacy.html">Privacy</a></li><li><a href="../security.html">Security</a></li></ul></nav></aside>
+<main class="d-main" id="main">
+<details class="d-menu"><summary>All docs</summary><nav aria-label="All docs, folded"><p class="d-side-h">Get started</p><ul><li><a href="index.html">Overview</a></li><li><a href="install.html">Install</a></li><li><a href="first-task.html">Your first task</a></li><li><a href="without-a-mouse.html">Without a mouse</a></li></ul><p class="d-side-h">Use it</p><ul><li><a href="approvals.html">When Bungee asks you</a></li><li><a href="snap-back.html" aria-current="page">Snap back</a></li><li><a href="models.html">Models</a></li><li><a href="coding-agents.html">Coding agents</a></li></ul><p class="d-side-h">Reference</p><ul><li><a href="instant-commands.html">Instant commands</a></li><li><a href="commands.html">The bungee command</a></li><li><a href="settings.html">Settings</a></li></ul><p class="d-side-h">Help</p><ul><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="changelog.html">What changed</a></li><li><a href="../privacy.html">Privacy</a></li><li><a href="../security.html">Security</a></li></ul></nav></details>
+<nav aria-label="Breadcrumb"><ol class="d-crumbs"><li><a href="index.html">Docs</a></li><li>Use it</li><li aria-current="page">Snap back</li></ol></nav>
+<article class="doc">
+<h1>Snap back</h1>
+<p>Bungee writes every step that changes something into a journal before it does it. Snap back uses the journal to put things as they were, newest step first, and reads each one back to check.</p>
+<h2 id="use-it">Use it</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table><thead><tr><th scope="col">Say or type</th><th scope="col">What it puts back</th></tr></thead><tbody><tr><td>snap back</td><td>Everything the last task changed</td></tr><tr><td>undo that</td><td>Only the last step</td></tr><tr><td>snap back to step 3</td><td>Everything after step 3</td></tr></tbody></table></div>
+<p>From a terminal: <code>bungee snap-back</code>, <code>bungee snap-back step</code>, or <code>bungee snap-back to 3</code>. <code>bungee steps</code> lists the last task’s steps and says which can go back.</p>
+<h2 id="what-it-can-put-back">What it can put back</h2>
+<ul><li>Text in fields, checkboxes, switches, and choices from lists and menus</li><li>The clipboard</li><li>Apps and windows Bungee opened, and windows it minimised or made full screen</li><li>Files it renamed, moved, copied or put in the bin</li></ul>
+<p>Files it replaced are kept for 7 days or up to 2 GB. You can change both in Settings › Files.</p>
+<h2 id="what-it-can-t">What it can’t</h2>
+<ul><li><strong>Anything sent, paid, published or deleted for good.</strong> That is why those steps ask first.</li><li><strong>A click it can’t read back</strong>, in a drawing canvas for example. The step is marked “may not snap back”. Bungee asks the app to undo and never calls it reversed.</li></ul>
+<h2 id="what-it-leaves-alone">What it leaves alone</h2>
+<ul><li><strong>Your own changes.</strong> If you changed something after Bungee did, it stays as you have it, and snap back says so.</li><li><strong>Your unsaved work.</strong> A window you typed into stays open.</li></ul>
+</article>
+<nav class="d-near" aria-label="Next and previous"><a class="d-prev" href="approvals.html"><span>Before this</span><b>When Bungee asks you</b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8.5 4l4 4-4 4"/></svg></a><a class="d-next" href="models.html"><span>Next</span><b>Models</b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8.5 4l4 4-4 4"/></svg></a></nav>
+<p class="fine d-edit"><a href="https://github.com/sherwinvishesh/bungee/blob/main/docs/guide/snap-back.md">See or edit this page on GitHub</a></p>
+</main>
+<aside class="d-toc"><nav aria-label="On this page"><p class="d-side-h">On this page</p><ul><li><a href="#use-it">Use it</a></li><li><a href="#what-it-can-put-back">What it can put back</a></li><li><a href="#what-it-can-t">What it can’t</a></li><li><a href="#what-it-leaves-alone">What it leaves alone</a></li></ul></nav></aside>
+</div>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <div class="foot-say"><p>Bungee is an independent project and is not affiliated with OpenAI, Anthropic or Google.</p><p>This site sets no cookies and loads nothing from other servers.</p></div>
+    <nav class="foot-nav" aria-label="Documents"><a href="../licence.html">Licence</a><a href="../credits.html">Credits</a><a href="../security.html">Security</a><a href="../privacy.html">Privacy</a><a href="../docs/index.html">Docs</a><a href="../index.html">Home</a></nav>
+  </div>
+</footer>
+</body>
+</html>
