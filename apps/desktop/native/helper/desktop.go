@@ -1,8 +1,8 @@
-// The line between what Bungee decides and what Windows does.
+// The line between what Bungee decides and what the system does.
 //
 // Everything that decides (what to list, what to refuse, how to press) is written against the two
-// interfaces here and runs on any system, so it is tested where Bungee is developed. The Windows
-// calls behind them are in the *_windows.go files. fake.go stands in for them everywhere else.
+// interfaces here and runs on any system, so it is tested where Bungee is developed. The calls
+// behind them are in the *_windows.go and *_linux.go files. fake.go stands in for them in the tests.
 //
 // Every length and place on this side of the line is in the screen's own pixels. Points, which is
 // what the engine speaks, exist only in space.go and in the messages.
@@ -233,7 +233,13 @@ type Desktop interface {
 	Start(events Events) error
 	// Enter is called once on each thread that will use the desktop.
 	Enter()
+	// Stop puts back what Start changed on the computer.
+	Stop()
 	System() string
+	// Kind is "windows" or "linux": which rules hold here (rules.go).
+	Kind() string
+	// Limits is what this desktop does not allow at all.
+	Limits() Limits
 	Displays() []Display
 	// Locked: the screen is locked, or a system prompt has taken it over.
 	Locked() bool
@@ -256,6 +262,7 @@ type Desktop interface {
 	Close(Handle) bool
 	Move(Handle, Rect) bool
 	Minimize(Handle, bool) bool
+	SetFullScreen(Handle, bool) bool
 
 	// Keys and Point carry Bungee's tag, so the listener can tell them from the person's.
 	Keys([]Key) bool

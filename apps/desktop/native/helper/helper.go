@@ -131,7 +131,7 @@ func (h *Helper) handlers() (work, urgent map[string]handler) {
 		"openSettings":      func(p Params) (any, error) { return h.desk.OpenSettings(p.str("pane")), nil },
 		"capabilities": func(Params) (any, error) {
 			in, talk := h.hear.on()
-			return Obj{"displays": h.displays(), "listening": in, "talkKey": talk, "accessibility": true, "screenRecording": true}, nil
+			return Obj{"displays": h.displays(), "listening": in, "talkKey": talk, "accessibility": true, "screenRecording": !h.desk.Limits().NoPictures, "notes": h.notes()}, nil
 		},
 		"setOwnPids": func(p Params) (any, error) {
 			own := append(p.ints("pids"), h.self)
@@ -177,6 +177,14 @@ func (h *Helper) handlers() (work, urgent map[string]handler) {
 func permissions() Obj {
 	// The microphone is the app's own business: Electron knows its switch and this process does not.
 	return Obj{"accessibility": "not-needed", "screenRecording": "not-needed", "inputMonitoring": "not-needed", "microphone": "unknown"}
+}
+
+// notes are for the person: what this desktop keeps from Bungee.
+func (h *Helper) notes() []string {
+	if w := h.desk.Limits().Why; w != "" {
+		return []string{w}
+	}
+	return []string{}
 }
 
 func (h *Helper) listen(input, talk *bool) bool {
@@ -267,6 +275,7 @@ func (h *Helper) run(in io.Reader) error {
 	off := false
 	h.listen(&off, &off)
 	h.releaseAll()
+	h.desk.Stop()
 	return nil
 }
 

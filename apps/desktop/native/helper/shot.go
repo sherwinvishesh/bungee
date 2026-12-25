@@ -17,6 +17,9 @@ func (h *Helper) screenshot(p Params) (any, error) {
 	if h.desk.Locked() {
 		return nil, fail("unsupported", "The screen is locked, or a system prompt is in front.")
 	}
+	if l := h.desk.Limits(); l.NoPictures {
+		return nil, fail("unsupported", l.Why)
+	}
 	s := h.space()
 	edge := max(64, p.num("maxEdge", 1280))
 	var pic *image.RGBA

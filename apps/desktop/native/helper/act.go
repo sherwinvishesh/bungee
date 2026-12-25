@@ -125,7 +125,7 @@ func (d *doing) allowed(pid int) *Receipt {
 	case isSystemPrompt(exe):
 		no = bad("not-supported", "That is a system security prompt. Only you can answer it.")
 	case d.desk.Elevated(pid):
-		no = bad("permission-missing", "That app runs as administrator, and Windows does not let Bungee use it. Open it the normal way, or do this step yourself.")
+		no = bad("permission-missing", "That app runs as administrator, and Bungee can't use it. Open it the normal way, or do this step yourself.")
 	default:
 		return nil
 	}
@@ -434,6 +434,9 @@ func (d *doing) pointerPress(f found, right bool, count int) Receipt {
 	if _, ok := d.resting(f.node); !ok {
 		return noPlace
 	}
+	if l := d.desk.Limits(); l.NoPointer {
+		return l.refuse()
+	}
 	if !d.drive {
 		return bad("background-not-possible", "This control needs the real pointer.")
 	}
@@ -475,7 +478,7 @@ func (d *doing) clickAt(p Pt, pid int, right bool, count int) Receipt {
 		d.desk.Point([]Mouse{{Kind: up, At: p}})
 		d.held.Store(0)
 		if !sent {
-			return bad("driver-error", "Windows did not take the click.")
+			return bad("driver-error", "The system did not take the click.")
 		}
 		sleepMs(30)
 	}
@@ -496,6 +499,9 @@ func (d *doing) click() Receipt {
 	at := d.a.obj("point")
 	if at == nil || !at.has("x") || !at.has("y") {
 		return bad("not-supported", "A click needs a target or a point.")
+	}
+	if l := d.desk.Limits(); l.NoPointer {
+		return l.refuse()
 	}
 	p := d.space.Pixel(Pt{at.num("x", 0), at.num("y", 0)})
 	if d.ownAt(p) {
@@ -679,7 +685,7 @@ func (d *doing) send(pid int, groups [][]Key, text bool) Receipt {
 		}
 		if !d.desk.Keys(batch) {
 			d.desk.LetGo()
-			return bad("driver-error", "Windows did not take the keys.")
+			return bad("driver-error", "The system did not take the keys.")
 		}
 		groups = groups[n:]
 		if moves != 0 && more {
@@ -747,6 +753,10 @@ func (d *doing) movedOn(from Info, key uint16) *Receipt {
 
 // ready brings an app to where keys sent now reach it, and one field of it when there is one.
 func (d *doing) ready(pid int, win Handle, field Node) *Receipt {
+	if l := d.desk.Limits(); l.NoKeys {
+		no := l.refuse()
+		return &no
+	}
 	if !d.inFront(pid) {
 		if !d.drive {
 			no := bad("background-not-possible", "This app takes keys only while it is in front.")
@@ -904,7 +914,11 @@ func (d *doing) typeInto(f found, text string) Receipt {
 
 func (d *doing) key() Receipt {
 	raw := strings.ToLower(strings.TrimSpace(d.a.str("combo")))
+	limits := d.desk.Limits()
 	if vk, ok := mediaKeys[raw]; ok {
+		if limits.NoKeys {
+			return limits.refuse()
+		}
 		if d.desk.Keys(press(vk)) {
 			return good(viaScreen)
 		}
@@ -914,22 +928,25 @@ func (d *doing) key() Receipt {
 	if !ok {
 		return bad("not-supported", "Unknown key \""+clip(d.a.str("combo"), 40)+"\".")
 	}
-	if slices.Contains(forbiddenChords, c.Canonical) {
+	if slices.Contains(d.rules().forbidden, c.Canonical) {
 		return bad("not-supported", "Bungee never sends that key combination.")
 	}
-	if belongsToWindows(c) {
-		return bad("not-supported", "That shortcut goes to Windows and not to the app. Open or switch to an app by its name instead.")
+	if d.rules().takes(c) {
+		return bad("not-supported", "That shortcut goes to the system and not to the app. Open or switch to an app by its name instead.")
 	}
 	w, no := d.app()
 	if no != nil {
 		return *no
 	}
-	if !d.inFront(w.PID) && !d.drive {
+	if (!d.inFront(w.PID) && !d.drive) || limits.NoKeys {
 		// Keys that only move the page have another way there.
 		if m, ok := pageKeys[c.Canonical]; ok {
 			if r := d.scrollWindow(w, true, m.sign, m.amount, m.toEnd); r != nil {
 				return *r
 			}
+		}
+		if limits.NoKeys {
+			return limits.refuse()
 		}
 		return bad("background-not-possible", "This app takes keys only while it is in front.")
 	}
@@ -1057,6 +1074,9 @@ func (d *doing) scroll() Receipt {
 		sign = -1
 	}
 	wheel := func(p Pt, pid int, win Handle) Receipt {
+		if l := d.desk.Limits(); l.NoPointer {
+			return l.refuse()
+		}
 		if !d.bring(pid, win) {
 			return notInFront
 		}
@@ -1073,7 +1093,7 @@ func (d *doing) scroll() Receipt {
 			return *no
 		}
 		if !d.desk.Point([]Mouse{m}) {
-			return bad("driver-error", "Windows did not take the scroll.")
+			return bad("driver-error", "The system did not take the scroll.")
 		}
 		return good(viaScreen)
 	}
@@ -1274,6 +1294,9 @@ func (d *doing) selectOption(f found, option string) Receipt {
 }
 
 func (d *doing) drag() Receipt {
+	if l := d.desk.Limits(); l.NoPointer {
+		return l.refuse()
+	}
 	if !d.drive {
 		return bad("background-not-possible", "A drag needs the real pointer.")
 	}
@@ -1507,21 +1530,8 @@ func webAddress(s string) bool {
 	})
 }
 
-// localFolder is a full path on a drive of this computer. A network path would send the person's sign-in
-// to whatever computer it names, and a name with a class id in it opens a part of Windows, not a folder.
-func localFolder(path string) bool {
-	if len(path) < 3 || path[1] != ':' || (path[2] != '\\' && path[2] != '/') {
-		return false
-	}
-	c := path[0] | 0x20
-	if c < 'a' || c > 'z' {
-		return false
-	}
-	return !strings.ContainsAny(path[2:], ":*?\"<>|") && !strings.Contains(path, "{") && !strings.ContainsFunc(path, func(r rune) bool { return r < ' ' })
-}
-
 func (d *doing) openPath(path string) Receipt {
-	if !localFolder(path) {
+	if !d.rules().folder(path) {
 		return bad("not-supported", "Only full paths to folders on this computer can be opened.")
 	}
 	// Opening a file runs whatever opens it, and opening a program runs the program. Neither is a folder.
@@ -1577,6 +1587,9 @@ func (d *doing) windowAction(kind string) Receipt {
 	if no := d.begin(w.PID); no != nil {
 		return *no
 	}
+	if l := d.desk.Limits(); l.NoMoving && kind != "closeWindow" {
+		return l.refuse()
+	}
 	to, sized := rectFrom(d.a.obj("bounds"))
 	switch kind {
 	case "closeWindow":
@@ -1613,8 +1626,8 @@ func (d *doing) windowAction(kind string) Receipt {
 		}
 	}
 	full := d.a.flag("fullScreen", false)
-	if w.FullScreen != full && !least {
-		return bad("not-supported", "Only the app itself can enter or leave full screen on Windows.")
+	if w.FullScreen != full && !least && !d.desk.SetFullScreen(w.ID, full) {
+		return bad("not-supported", "Only the app itself can enter or leave full screen here.")
 	}
 	if !full && sized && !to.Empty() && !w.Minimized && !d.desk.Move(w.ID, d.space.Pixels(to)) {
 		return bad("not-supported", "The window cannot be moved.")

@@ -1,3 +1,5 @@
+//go:build !fake
+
 // The real thing: the helper's own Windows layer on a real window. Only for a Windows computer with
 // someone's desktop on it, and only when asked for, because it moves the pointer and types:
 //

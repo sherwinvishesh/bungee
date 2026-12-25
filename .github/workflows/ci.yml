@@ -92,10 +92,10 @@ jobs:
           cache: npm
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: apps/desktop/native/windows/go.mod
+          go-version-file: apps/desktop/native/helper/go.mod
           cache: false
       - name: Helper, unit tests
-        working-directory: apps/desktop/native/windows
+        working-directory: apps/desktop/native/helper
         run: |
           go vet .
           go test -tags fake ./...
@@ -113,7 +113,7 @@ jobs:
       # picture, and the password left alone.
       - name: Helper, on the runner's own desktop
         if: always()
-        working-directory: apps/desktop/native/windows
+        working-directory: apps/desktop/native/helper
         env:
           BUNGEE_LIVE: '1'
         run: go test -run Live -v .

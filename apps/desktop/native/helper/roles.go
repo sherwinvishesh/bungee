@@ -20,7 +20,7 @@ var ariaRoles = map[string]string{
 	"menu": "menu", "menubar": "menubar", "menuitem": "menuitem", "menuitemcheckbox": "menuitem", "menuitemradio": "menuitem",
 	"slider": "slider", "spinbutton": "stepper", "img": "image", "heading": "heading", "form": "form", "dialog": "dialog", "alertdialog": "dialog",
 	"toolbar": "toolbar", "table": "table", "grid": "table", "treegrid": "table", "tree": "list", "treeitem": "listitem", "row": "row",
-	"cell": "cell", "gridcell": "cell", "columnheader": "cell", "rowheader": "cell",
+	"terminal": "terminal", "cell": "cell", "gridcell": "cell", "columnheader": "cell", "rowheader": "cell",
 }
 
 func roleOf(i Info) string {
@@ -136,7 +136,8 @@ func roleOf(i Info) string {
 // A command line in a window of its own. The window belongs to whatever program runs in it, so its name says
 // nothing, and its text is an ordinary text to Windows. What is typed there is carried out, which the engine
 // has to know before it types.
-var terminalWindows = []string{"ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "mintty", "PuTTY", "KiTTY", "VirtualConsoleClass"}
+var terminalWindows = []string{"ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "mintty", "PuTTY", "KiTTY", "VirtualConsoleClass",
+	"XTerm", "UXTerm", "URxvt", "Alacritty", "kitty", "org.wezfurlong.wezterm", "com.mitchellh.ghostty", "foot", "st-256color", "Tilix", "Xfce4-terminal", "konsole", "Gnome-terminal"}
 
 func roleIn(i Info, windowClass string) string {
 	r := roleOf(i)
@@ -224,6 +225,9 @@ func nameOf(i Info, parent *Info) string {
 var systemPrompts = []string{
 	"consent.exe", "credentialuibroker.exe", "logonui.exe", "lockapp.exe", "lsass.exe", "securityhealthhost.exe", "securityhealthui.exe", "sechealthui.exe",
 	"smartscreen.exe", "winlogon.exe", "userinit.exe", "useraccountcontrolsettings.exe",
+	"polkit-gnome-authentication-agent-1", "polkit-kde-authentication-agent-1", "org.kde.polkit-kde-authentication-agent-1", "lxpolkit", "mate-polkit",
+	"polkit-mate-authentication-agent-1", "lxqt-policykit-agent", "gcr-prompter", "ssh-askpass", "ksshaskpass", "kwalletd5", "kwalletd6", "kdesu", "gksu",
+	"pinentry", "pinentry-gtk-2", "pinentry-gnome3", "pinentry-qt", "pinentry-qt5", "pinentry-x11", "gnome-keyring-ask",
 }
 
 func isSystemPrompt(exe string) bool { return slices.Contains(systemPrompts, exe) }

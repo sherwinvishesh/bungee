@@ -1,4 +1,4 @@
-//go:build !windows || fake
+//go:build fake || (!windows && !linux)
 
 package main
 

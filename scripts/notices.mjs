@@ -111,7 +111,7 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.`;
-const goVersion = /^toolchain go(\S+)$/m.exec(readFileSync(join(root, 'apps', 'desktop', 'native', 'windows', 'go.mod'), 'utf8'))[1];
+const goVersion = /^toolchain go(\S+)$/m.exec(readFileSync(join(root, 'apps', 'desktop', 'native', 'helper', 'go.mod'), 'utf8'))[1];
 shipped.push({ key: '', name: 'Go standard library', version: goVersion, licence: 'BSD-3-Clause', url: 'https://go.dev', note: 'compiled into the Windows helper; not in the Mac app', text: GO_LICENCE });
 
 // Models Bungee can download when the person asks. Kept in step with packages/speech/src/catalog.ts by a test there.

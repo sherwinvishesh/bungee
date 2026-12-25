@@ -1,6 +1,6 @@
 // A DesktopDriver backed by a native helper process that speaks JSON lines
 // (see apps/desktop/native/macos/Sources/Wire.swift for the wire format). The
-// Windows helper (apps/desktop/native/windows) speaks the same lines.
+// Windows helper (apps/desktop/native/helper) speaks the same lines.
 //
 // The helper owns every OS call. This side keeps request bookkeeping,
 // timeouts, and the rules that must hold whatever the helper does: a dead
@@ -66,6 +66,8 @@ interface HelperCaps {
   listening: boolean;
   accessibility: boolean;
   screenRecording: boolean;
+  /** What this desktop keeps from Bungee, in the helper's own words. The Mac helper leaves it out. */
+  notes?: string[];
 }
 
 export interface HelperHello {
@@ -268,9 +270,9 @@ export class HelperDriver implements DesktopDriver {
 
   async capabilities(): Promise<DriverCapabilities> {
     const c = await this.call<HelperCaps>('capabilities', {});
-    const notes: string[] = [];
+    const notes: string[] = [...(c.notes ?? [])];
     if (!c.accessibility) notes.push('Accessibility is off for Bungee, so it cannot read or use apps yet.');
-    if (!c.screenRecording) notes.push('Screen Recording is off for Bungee, so it works from the accessibility tree only.');
+    if (!c.screenRecording && !c.notes) notes.push('Screen Recording is off for Bungee, so it works from the accessibility tree only.');
     if (!c.listening && !this.listening) notes.push('Bungee is not listening for your keys yet, so double Esc works only from its own window.');
     return {
       platform: this.o.platform,

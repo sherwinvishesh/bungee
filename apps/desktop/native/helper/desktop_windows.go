@@ -36,8 +36,6 @@ type desktop struct {
 	admin bool
 }
 
-func newDesktop() Desktop { return &desktop{} }
-
 func (d *desktop) Start(events Events) error {
 	// Every place and size in real pixels, on each screen by its own scale.
 	const perMonitorV2 = ^uintptr(3) // -4
@@ -75,12 +73,17 @@ func (d *desktop) Start(events Events) error {
 	return nil
 }
 
+func (d *desktop) Stop()  {}
 func (d *desktop) Enter() { enterCOM(apartmentMany) }
 
 type osVersion struct {
 	size, major, minor, build, platform uint32
 	pack                                [128]uint16
 }
+
+func (d *desktop) Kind() string                    { return "windows" }
+func (d *desktop) Limits() Limits                  { return Limits{} }
+func (d *desktop) SetFullScreen(Handle, bool) bool { return false }
 
 func (d *desktop) System() string {
 	v := osVersion{size: uint32(unsafe.Sizeof(osVersion{}))}
@@ -765,7 +768,7 @@ func (d *desktop) OpenFolder(path string) error {
 		return errGone
 	}
 	const network = 4
-	if kind, _, _ := pGetDriveType.Call(uintptr(unsafe.Pointer(wide(filepath.VolumeName(real) + `\`)))); !localFolder(real) || kind == network {
+	if kind, _, _ := pGetDriveType.Call(uintptr(unsafe.Pointer(wide(filepath.VolumeName(real) + `\`)))); !windowsFolder(real) || kind == network {
 		return errNo
 	}
 	i, err := os.Stat(real)

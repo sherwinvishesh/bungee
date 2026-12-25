@@ -1,4 +1,4 @@
-// The Windows helper (apps/desktop/native/windows), as far as it can be tested without Windows: its
+// The Windows helper (apps/desktop/native/helper), as far as it can be tested without Windows: its
 // own Go tests, and the real HelperDriver talking to the real helper program over real pipes, with a
 // make-believe desktop behind it. Needs the Go compiler; skipped where there is none.
 
@@ -12,7 +12,7 @@ import { appMatches, BROWSERS, DEFAULT_EXCLUDED_APPS, evaluate, MESSAGING_APPS, 
 import { HelperDriver, type Role, type Snapshot, type SnapshotElement, type Target } from '@bungee/driver';
 
 const run = promisify(execFile);
-const source = join(__dirname, '..', 'native', 'windows');
+const source = join(__dirname, '..', 'native', 'helper');
 /** Go 1.24 or later. Whatever version is here is used as it is: a test must not download a compiler. */
 const local = { GOTOOLCHAIN: 'local' };
 const goHere = /^go1\.(\d+)/.exec(spawnSync('go', ['env', 'GOVERSION'], { encoding: 'utf8', env: { ...process.env, ...local } }).stdout ?? '');
@@ -24,7 +24,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe.skipIf(!hasGo)('the Windows helper on its own', () => {
   it('passes its own tests: every refusal, reading, acting, listening', async () => {
-    const { stdout } = await go(['test', ...(process.platform === 'win32' ? ['-tags', 'fake'] : []), './...']);
+    const { stdout } = await go(['test', '-tags', 'fake', './...']);
     expect(stdout).toMatch(/^ok/);
   }, 180_000);
 
@@ -33,11 +33,11 @@ describe.skipIf(!hasGo)('the Windows helper on its own', () => {
   }, 180_000);
 });
 
-// On Windows itself the program has the real desktop behind it, which a unit test must not touch.
-describe.skipIf(!hasGo || process.platform === 'win32')('the driver and the Windows helper', () => {
+// Built with -tags fake, so that there is a make-believe desktop behind it on every system.
+describe.skipIf(!hasGo)('the driver and the Windows helper', () => {
   const open: HelperDriver[] = [];
   beforeAll(async () => {
-    await go(['build', '-o', program, '.']);
+    await go(['build', '-tags', 'fake', '-o', program, '.']);
   }, 180_000);
   afterEach(async () => {
     await Promise.all(open.splice(0).map((d) => d.close()));

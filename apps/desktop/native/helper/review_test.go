@@ -1,4 +1,4 @@
-//go:build !windows || fake
+//go:build fake || (!windows && !linux)
 
 // What an independent review of the helper proved wrong on 25 December 2026, each with the sequence that
 // showed it. In most of them something happens on the screen between a check and the act.
@@ -464,4 +464,53 @@ func TestPicturesOfAppsThatWindowsScales(t *testing.T) {
 	if big.RGBAAt(44, 29).R != 255 || big.RGBAAt(45, 29).R != 0 || big.RGBAAt(44, 30).R != 0 || big.Rect.Dx() != 90 {
 		t.Error("stretched wrongly")
 	}
+}
+
+func TestWhereTheDesktopAllowsLittle(t *testing.T) {
+	t.Parallel()
+	r, _ := hook(t)
+	r.d.kind, r.d.limits = "linux", Limits{NoKeys: true, NoPointer: true, NoPictures: true, NoMoving: true, NoListening: true, Why: "Not on this desktop."}
+	r.look(nil)
+	// What goes through the control itself still works.
+	r.worked(r.do("background", Obj{"kind": "press", "target": r.target("Send")}), viaControl)
+	r.worked(r.do("drive", Obj{"kind": "setValue", "target": r.target("Name"), "value": "Grace"}), viaControl)
+	r.worked(r.do("background", Obj{"kind": "key", "combo": "pagedown"}), viaControl)
+	for _, a := range []Obj{
+		{"kind": "press", "target": r.target("Draw")}, {"kind": "type", "text": "x"}, {"kind": "key", "combo": "enter"}, {"kind": "key", "combo": "mute"},
+		{"kind": "click", "point": Obj{"x": 350.0, "y": 235.0}}, {"kind": "drag", "target": r.target("One"), "onto": r.target("Two")},
+		{"kind": "moveWindow", "window": "hw:1", "bounds": rectJSON(Rect{0, 0, 300, 300})},
+	} {
+		// The same in both modes: asking for the real pointer would not help.
+		for _, mode := range []string{"background", "drive"} {
+			o := r.do(mode, a)
+			r.refused(o, "not-supported")
+			if o["detail"] != "Not on this desktop." {
+				t.Errorf("%v: %v", a["kind"], o["detail"])
+			}
+		}
+	}
+	if r.count("keys")+r.count("left")+r.count("move") > 0 {
+		t.Fatalf("did %v", r.d.notes())
+	}
+	if _, err := r.screenshot(Params{"window": "hw:1"}); err == nil {
+		t.Fatal("a picture was taken")
+	}
+}
+
+func TestLinuxRules(t *testing.T) {
+	t.Parallel()
+	r, _ := hook(t)
+	r.d.kind = "linux"
+	r.look(nil)
+	for _, k := range []string{"super+l", "ctrl+alt+delete", "ctrl+alt+backspace", "ctrl+alt+f3", "super", "super+a", "alt+f2", "alt+tab"} {
+		r.refused(r.do("drive", Obj{"kind": "key", "combo": k}), "not-supported")
+	}
+	r.nothing()
+	r.worked(r.do("drive", Obj{"kind": "key", "combo": "super+h"}), viaScreen)
+	r.d.folders["/home/ada/Documents"] = nil
+	r.worked(r.do("background", Obj{"kind": "openPath", "path": "/home/ada/Documents"}), viaSystem)
+	for _, p := range []string{"//server/share", "smb://server/share", "Documents", "~/Documents", "/home/a\nb"} {
+		r.refused(r.do("background", Obj{"kind": "openPath", "path": p}), "not-supported")
+	}
+	r.worked(r.do("background", Obj{"kind": "restoreWindow", "window": "hw:1", "bounds": rectJSON(Rect{0, 0, 300, 300}), "fullScreen": true}), viaSystem)
 }

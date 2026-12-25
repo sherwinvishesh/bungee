@@ -30,7 +30,7 @@ function buildWindows() {
   const out = join(outDir, 'bungee-helper.exe');
   // No window of its own (windowsgui), no paths from this computer in it (trimpath).
   run('go', ['build', '-trimpath', '-ldflags', '-s -w -H=windowsgui', '-o', out, '.'], {
-    cwd: join(root, 'apps', 'desktop', 'native', 'windows'),
+    cwd: join(root, 'apps', 'desktop', 'native', 'helper'),
     env: { ...process.env, GOOS: 'windows', GOARCH: 'amd64', CGO_ENABLED: '0' },
   });
   return out;

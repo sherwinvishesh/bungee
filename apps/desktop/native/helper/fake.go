@@ -1,7 +1,7 @@
-//go:build !windows || fake
+//go:build fake || (!windows && !linux)
 
-// A make-believe desktop, for the tests. It is not in the Windows program: there, desktop_windows.go
-// takes its place. It writes down everything it is asked to do, and it holds a password whose value
+// A make-believe desktop, for the tests. It is not in the programs that are shipped: there,
+// desktop_windows.go or desktop_linux.go takes its place. It writes down everything it is asked to do, and it holds a password whose value
 // no test may ever find asked for.
 
 package main
@@ -184,6 +184,8 @@ type fakeDesktop struct {
 	focus    *fakeNode
 	locked   bool
 	stubborn bool
+	kind     string
+	limits   Limits
 	// hands are the keys the person holds.
 	hands    map[uint16]bool
 	elevated map[int]bool
@@ -257,10 +259,25 @@ func (d *fakeDesktop) find(h Handle) *fakeWindow {
 }
 
 func (d *fakeDesktop) Start(e Events) error { d.events = e; return nil }
-func (d *fakeDesktop) Enter()               {}
-func (d *fakeDesktop) System() string       { return "Make-believe 1.0" }
-func (d *fakeDesktop) Displays() []Display  { return d.screens }
-func (d *fakeDesktop) Locked() bool         { return d.locked }
+func (d *fakeDesktop) Stop()                {}
+func (d *fakeDesktop) Kind() string {
+	if d.kind == "" {
+		return "windows"
+	}
+	return d.kind
+}
+func (d *fakeDesktop) Limits() Limits { return d.limits }
+func (d *fakeDesktop) SetFullScreen(h Handle, on bool) bool {
+	if d.kind != "linux" {
+		return false
+	}
+	d.find(h).FullScreen = on
+	return true
+}
+func (d *fakeDesktop) Enter()              {}
+func (d *fakeDesktop) System() string      { return "Make-believe 1.0" }
+func (d *fakeDesktop) Displays() []Display { return d.screens }
+func (d *fakeDesktop) Locked() bool        { return d.locked }
 func (d *fakeDesktop) Windows() []Window {
 	var out []Window
 	for _, w := range d.windows {

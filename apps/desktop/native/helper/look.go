@@ -465,7 +465,9 @@ func (w *walker) whole(root Node) {
 	w.kept = append(w.kept, kept{root, "terminal", name})
 }
 
-// settingsTitle adds the open page to the title of Windows' own Settings, which is always just "Settings".
+var settingsApps = []string{"systemsettings.exe", "gnome-control-center", "org.gnome.settings", "systemsettings", "org.kde.systemsettings"}
+
+// settingsTitle adds the open page to the title of the system's own Settings, which is often just "Settings".
 // The engine's gate leaves the pages for privacy and security to the person, and knows them by the title.
 func settingsTitle(title string, w *walker) string {
 	var pages []string
@@ -556,7 +558,7 @@ func (h *Helper) snapshot(p Params) (any, error) {
 	}
 	w, open := h.read(win, s, begun+timeout, limit)
 	o := empty
-	if win.Exe == "systemsettings.exe" {
+	if slices.Contains(settingsApps, win.Exe) {
 		o["window"].(Obj)["title"] = settingsTitle(win.Title, w)
 	}
 	if w.out != nil {

@@ -1,11 +1,12 @@
-// bungee-helper: Bungee's Windows desktop layer.
+// bungee-helper: Bungee's desktop layer on Windows and Linux.
 //
 // Started by Bungee with stdin and stdout as pipes. It leaves when stdin closes, so it can never
 // outlive the app that started it. It speaks the same messages as the Mac helper (wire.go).
 //
-//	bungee-helper.exe [--own-pid N]...
+//	bungee-helper [--own-pid N]...
 //
-// Built on any other system, the same program runs on a make-believe desktop (fake.go), for the tests.
+// Built on any other system, or with -tags fake, the same program runs on a make-believe desktop
+// (fake.go), for the tests.
 
 package main
 

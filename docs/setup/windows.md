@@ -51,7 +51,7 @@ What was tested, on a Mac: every rule about what Bungee refuses, how a window is
 ## The first test on a Windows computer
 
 ```sh
-cd apps/desktop/native/windows
+cd apps/desktop/native/helper
 go test -tags fake ./...
 ```
 

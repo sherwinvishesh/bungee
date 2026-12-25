@@ -2,7 +2,7 @@
 
 - Status: Accepted. Built and unit-tested on a Mac. It has never been run on Windows.
 - Date: 25 December 2026
-- Scope: `apps/desktop/native/windows`, how it is built and packaged, and what it does differently from the Mac helper (ADR 0001)
+- Scope: `apps/desktop/native/helper`, how it is built and packaged, and what it does differently from the Mac helper (ADR 0001)
 
 ## Context
 
