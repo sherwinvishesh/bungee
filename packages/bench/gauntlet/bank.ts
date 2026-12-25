@@ -2,6 +2,7 @@
 // control was right. Two quick measures come out of it, and neither needs the desktop.
 // Both are proxies. Only a full sweep counts as proof.
 
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { contextBlock, DEFAULT_SCREEN, describeScreen, instructionsFor, REPLY_SCHEMA, screenBlock, type Flags, type ModelAction, type ScreenOptions } from '@bungee/core';
@@ -31,9 +32,14 @@ export interface Item extends Taken {
 }
 
 /** Where the proven solutions are kept: one folder for everyday driving, one per set of behaviours being measured. */
-export const bankName = (tryOut?: readonly string[]): string => ['steps', ...(tryOut ?? []).filter((f) => !SAME_SCREENS.has(f))].join('+');
+export const bankName = (tryOut?: readonly string[]): string => {
+  const on = (tryOut ?? []).filter((f) => !SAME_SCREENS.has(f));
+  const name = ['steps', ...on].join('+');
+  // A folder name has a limit of its own, and many behaviours at once go past it.
+  return name.length <= 160 ? name : `steps+${on.length}-${createHash('sha256').update(name).digest('hex').slice(0, 10)}`;
+};
 /** Behaviours that change what is made of a screen, not what is on it: they share the everyday folder. */
-const SAME_SCREENS: ReadonlySet<string> = new Set(['whole-text', 'count-said', 'nothing-in-front', 'made-up-names']);
+const SAME_SCREENS: ReadonlySet<string> = new Set(['whole-text', 'count-said', 'nothing-in-front', 'made-up-names', 'telling-state', 'what-changed', 'said-no']);
 
 export function readBank(dir = resolve('sandbox', 'steps')): BankEntry[] {
   if (!existsSync(dir)) throw new Error('The step bank is empty. Fill it first: node scripts/gauntlet.mjs prove');

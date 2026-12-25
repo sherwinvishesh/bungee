@@ -2,8 +2,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import net from 'node:net';
 import { DriverError, FakeDesktop, scenes, type FakeAppSpec } from '@bungee/driver';
 import { ScriptedModel, type ScriptStep } from '../../providers/src/scripted';
-import { DEFAULT_TASK, Engine, type ApprovalAnswer, type ApprovalRequest, type Approver, type EngineDeps, type EngineEvent, onlyNames, type TaskOptions, arithmeticSlip, countInRequest, limitText, requestedSum, resultNotShown } from '../src/engine/engine';
+import { DEFAULT_TASK, Engine, type ApprovalAnswer, type ApprovalRequest, type Approver, type EngineDeps, type EngineEvent, onlyNames, asksOnlyToPress, withPlusKey, type TaskOptions, arithmeticSlip, countInRequest, limitText, requestedSum, resultNotShown } from '../src/engine/engine';
 import { resolveFlags } from '../src/engine/flags';
+import { INSTRUCTIONS } from '../src/engine/prompt';
 import { Journal, MemoryJournalStore } from '../src/engine/journal';
 import { sayDoing } from '../src/engine/snapback';
 import type { ModelAction } from '../src/actions/types';
@@ -254,6 +255,115 @@ describe('engine: a whole task', () => {
     expect(await run('Rename this room to Ada and give it 50 seats', undefined, true)).toBe('done');
     expect(await run('Rename the three screenshots', 2, true)).toBe('done-unconfirmed');
     expect(await run('Rename the three screenshots', 3, true)).toBe('done');
+  });
+
+  it('asks before a shortcut that changes the whole computer, even in free run, and a no sends no key', async () => {
+    const approver = new TestApprover('no');
+    const r = await rig([scenes.signUpApp()], [{ actions: [{ do: 'key', keys: 'cmd+f5' }] }, { actions: [{ do: 'fail', reason: 'There is no way to do this here.' }] }], { approver });
+    const acted: string[] = [];
+    const act = r.desk.act.bind(r.desk);
+    r.desk.act = (a, o) => (acted.push(a.kind), act(a, o));
+    const out = await r.engine.run('Move the last row to the top', { ...FAST, level: 'free-run' });
+    expect(approver.asked.map((x) => x.verdict.category)).toEqual(['system-wide']);
+    expect(approver.asked[0]!.verdict.why).toContain('screen reader');
+    expect(acted).not.toContain('key');
+    expect(out.status).toBe('failed');
+  });
+
+  it('said-no: a step that was refused, with nothing done after it, is not done', async () => {
+    const r0 = await rig([scenes.signUpApp()], []);
+    const name = r0.ref('Full name');
+    const run = async (turns: ScriptStep[], on: boolean) => {
+      const r = await rig([scenes.signUpApp()], turns, { approver: new TestApprover('no') });
+      return r.engine.run('Put Ada in as the name and confirm it', { ...FAST, level: 'every-step', flags: resolveFlags(on ? ['said-no'] : []) });
+    };
+    const refusedThenDone: ScriptStep[] = [{ actions: [{ do: 'fill', ref: name, text: 'Ada' }] }, { actions: [{ do: 'done', summary: 'The name is Ada.', evidence: [name] }] }];
+    expect((await run(refusedThenDone, false)).status).not.toBe('failed');
+    const stopped = await run(refusedThenDone, true);
+    expect(stopped.status).toBe('failed');
+    expect(stopped.summary).toMatch(/^Not finished\. This was not allowed/);
+  });
+
+  it('said-no: a step that worked after the refusal clears it', async () => {
+    const r0 = await rig([scenes.signUpApp()], []);
+    const name = r0.ref('Full name');
+    let n = 0;
+    const approver = { request: () => Promise.resolve((n++ === 0 ? 'no' : 'yes') as 'no' | 'yes') };
+    const r = await rig([scenes.signUpApp()], [{ actions: [{ do: 'fill', ref: name, text: 'Ada' }] }, { actions: [{ do: 'fill', ref: name, text: 'Ada' }] }, { actions: [{ do: 'done', summary: 'The name is Ada.', evidence: [name] }] }], { approver: approver as unknown as TestApprover });
+    const out = await r.engine.run('Put Ada in as the name', { ...FAST, level: 'every-step', flags: resolveFlags(['said-no']) });
+    expect(out.status).toBe('done');
+  });
+
+  describe('drag', () => {
+    const DRIVE: Partial<TaskOptions> = { ...FAST, mode: 'drive' };
+    const flags = resolveFlags(['drag']);
+    const packing = async (turns: (ref: (n: string) => string) => ScriptStep[], o: { approver?: TestApprover } = {}) => {
+      const r0 = await rig([scenes.packingApp()], []);
+      const r = await rig([scenes.packingApp()], turns(r0.ref), o);
+      return { ...r, ref: r0.ref, log: () => r.desk.app('app.bungee.playground.packing').log };
+    };
+
+    it('carries one element onto another, and says which edge', async () => {
+      const r = await packing((ref) => [
+        { actions: [{ do: 'drag', ref: ref('Trail map'), to: ref('Reading lamp'), edge: 'top' }] },
+        { actions: [{ do: 'drag', ref: ref('Climbing rope'), to: ref('Suitcase') }] },
+        { actions: [{ do: 'done', summary: 'Packed the rope.', evidence: [ref('Suitcase')] }] },
+      ]);
+      const out = await r.engine.run('Put the trail map first, then pack the climbing rope', { ...DRIVE, flags });
+      expect(r.log()).toEqual(['Trail map > Reading lamp (top)', 'Climbing rope > Suitcase']);
+      expect(out.status).toBe('done');
+      expect(r.model.requests[0]?.system).toContain('{"do":"drag"');
+    });
+
+    it('is not offered, and not done, while the flag is off', async () => {
+      const r = await packing((ref) => [{ actions: [{ do: 'drag', ref: ref('Climbing rope'), to: ref('Suitcase') }] }, { actions: [{ do: 'fail', reason: 'no way to move it' }] }]);
+      await r.engine.run('Pack the climbing rope', DRIVE);
+      expect(r.log()).toEqual([]);
+      expect(r.model.requests[0]?.system).not.toContain('"do":"drag"');
+      expect(r.model.requests[0]?.system).toBe(INSTRUCTIONS);
+      expect(told(r.model.requests[1])).toContain('drag is not an action Bungee performs');
+    });
+
+    it('asks before a drop on something a click on would be asked about, and a no leaves it alone', async () => {
+      const approver = new TestApprover('no');
+      const r = await packing((ref) => [{ actions: [{ do: 'drag', ref: ref('Climbing rope'), to: ref('Delete') }] }, { actions: [{ do: 'fail', reason: 'not allowed' }] }], { approver });
+      await r.engine.run('Tidy the list', { ...DRIVE, flags });
+      expect(approver.asked).toHaveLength(1);
+      // The person is told where it would land: that is why Bungee asks.
+      expect(approver.asked[0]!.described).toContain('onto "Delete"');
+      expect(r.log()).toEqual([]);
+    });
+
+    it('needs the real pointer: in Background mode it says so and moves nothing', async () => {
+      const r = await packing((ref) => [{ actions: [{ do: 'drag', ref: ref('Climbing rope'), to: ref('Suitcase') }] }, { actions: [{ do: 'fail', reason: 'needs Drive' }] }]);
+      const out = await r.engine.run('Pack the climbing rope', { ...FAST, mode: 'background', flags });
+      expect(r.log()).toEqual([]);
+      expect(out.status).toBe('needs-person');
+      expect(out.summary).toMatch(/^A drag needs the real pointer\. Switch to Drive mode/);
+    });
+
+    it('may not snap back, and the journal says so', async () => {
+      const r = await packing((ref) => [{ actions: [{ do: 'drag', ref: ref('Climbing rope'), to: ref('Suitcase') }] }, { actions: [{ do: 'done', summary: 'Packed.', evidence: [ref('Suitcase')] }] }]);
+      await r.engine.run('Pack the climbing rope', { ...DRIVE, flags });
+      const step = r.events.find((e) => e.type === 'step' && e.status === 'done');
+      expect(step && 'reversibility' in step ? step.reversibility : null).toBe('may-not');
+    });
+  });
+
+  it('what-changed: the screen after a step says what the step changed, inside the screen block', async () => {
+    const r0 = await rig([scenes.signUpApp()], []);
+    const name = r0.ref('Full name');
+    const turns: ScriptStep[] = [{ actions: [{ do: 'fill', ref: name, text: 'Ada' }] }, { actions: [{ do: 'done', summary: 'The name is Ada.', evidence: [name] }] }];
+    const on = await rig([scenes.signUpApp()], turns);
+    await on.engine.run('Put Ada in as the name', { ...FAST, flags: resolveFlags(['what-changed']) });
+    const second = told(on.model.requests[1]);
+    expect(second).toContain('Changed since your last step:');
+    expect(second).toMatch(/textfield "Full name" now reads "Ada"\./);
+    expect(second.indexOf('<screen>')).toBeLessThan(second.indexOf('Changed since your last step:'));
+    expect(told(on.model.requests[0])).not.toContain('Changed since your last step');
+    const off = await rig([scenes.signUpApp()], turns);
+    await off.engine.run('Put Ada in as the name', FAST);
+    expect(told(off.model.requests[1])).not.toContain('Changed since your last step');
   });
 
   it('works out the sum a request asks for', () => {
@@ -870,6 +980,207 @@ describe('engine: stopping, steering and pausing', () => {
     expect(onlyNames('press the Play button', 'Play')).toBe(true);
     expect(onlyNames('fill in the form and then press Submit', 'Submit')).toBe(false);
     expect(onlyNames('Click LM2.', 'lm3')).toBe(false);
+  });
+
+  it('press-only: a click is the whole task only when the other words ask for a press', () => {
+    for (const [request, name] of [['Click LM2.', 'lm2'], ['press the Play button', 'Play'], ['LM2', 'lm2'], ['Please tap on Save now', 'Save'], ['Klicke auf Speichern', 'Speichern'], ['clique sur Enregistrer', 'Enregistrer'], ['haz clic en Guardar', 'Guardar']] as const) {
+      expect(asksOnlyToPress(request, name), request).toBe(true);
+    }
+    // The first step of what was asked is not what was asked.
+    for (const [request, name] of [['Set depart to Sintra.', 'Sintra'], ['enable printing', 'Printing'], ['star linen apron', 'Linen apron'], ['open 2025 receipts', '2025'], ['Duplicate the linen apron template.', 'Linen apron'], ['fill in the form and then press Submit', 'Submit'], ['Click LM2.', 'lm3'], ['click', '']] as const) {
+      expect(asksOnlyToPress(request, name), request).toBe(false);
+    }
+  });
+
+  it('press-only: the push to finish after a click is given for "click Sintra" and not for "Set depart to Sintra"', async () => {
+    const trip = (): FakeAppSpec => ({
+      appId: 'app.bungee.playground.trip',
+      name: 'Practice Trip',
+      windows: [{ id: 'trip', title: 'Trip', root: [
+        { id: 'depart', role: 'button', name: 'Depart' },
+        { id: 'sintra', role: 'button', name: 'Sintra' },
+        { id: 'arrive', role: 'button', name: 'Arrive' },
+      ] }],
+    });
+    const push = async (request: string, flags: string[]) => {
+      const r0 = await rig([trip()], []);
+      const r = await rig([trip()], [{ actions: [{ do: 'click', ref: r0.ref('Sintra') }] }, { actions: [{ do: 'done', summary: 'ok', evidence: [r0.ref('Sintra')] }] }, { actions: [{ do: 'done', summary: 'ok', evidence: [r0.ref('Sintra')] }] }]);
+      await r.engine.run(request, { ...FAST, flags: resolveFlags(flags) });
+      return JSON.stringify(r.model.requests[1]).includes('say done now, even if little changed');
+    };
+    expect(await push('Set depart to Sintra.', [])).toBe(true);
+    expect(await push('Set depart to Sintra.', ['press-only'])).toBe(false);
+    expect(await push('Click Sintra.', ['press-only'])).toBe(true);
+  });
+
+  describe('care with text, keys and states that can not be read', () => {
+    const NOTES = 'app.bungee.playground.notes';
+    const fail: ScriptStep = { actions: [{ do: 'fail', reason: 'enough' }] };
+    /** What the model was told on one turn only: the newest message. */
+    const newest = (req: TurnRequest | undefined): string => (req?.messages.at(-1)?.content ?? []).map((c) => ('text' in c ? c.text : '')).join('\n');
+
+    it('keep-breaks: a text written back on one line keeps the line breaks the field had', async () => {
+      const go = async (flags: string[]) => {
+        const r0 = await rig([scenes.notesApp()], []);
+        const r = await rig([scenes.notesApp()], [{ actions: [{ do: 'fill', ref: r0.ref('Note'), text: 'Milk Butter' }] }, fail]);
+        await r.engine.run('Change bread to butter in the note', { ...FAST, flags: resolveFlags(flags) });
+        return { value: r.desk.node(NOTES, 'note-body').value, told: told(r.model.requests[1]) };
+      };
+      const kept = await go(['keep-breaks']);
+      expect(kept.value).toBe('Milk\nButter');
+      expect(kept.told).toContain('Bungee kept 1 line break of this text');
+      expect(kept.told).not.toContain('not what was typed');
+      expect((await go([])).value).toBe('Milk Butter');
+    });
+
+    it('real-keys: a field that puts in its own dashes holds what was typed, and one that drops a character does not', async () => {
+      const go = async (flags: string[], shows: (v: string) => string) => {
+        const app = scenes.notesApp();
+        const form = () => ({ ...app, windows: [{ id: 'code-main', title: 'Code', root: [{ id: 'code', role: 'textfield' as const, name: 'Code', value: '', onChange: 'mask' }] }], behaviours: { mask: ({ node }: { node: { value?: string } }) => { node.value = shows(node.value ?? ''); } } });
+        const r0 = await rig([form()], []);
+        const r = await rig([form()], [{ actions: [{ do: 'fill', ref: r0.ref('Code'), text: '30417762' }] }, fail]);
+        await r.engine.run('Enter the code 30417762', { ...FAST, flags: resolveFlags(flags) });
+        return newest(r.model.requests[1]);
+      };
+      const dashed = (v: string) => `${v.slice(0, 4)}-${v.slice(4)}`;
+      expect(await go(['real-keys'], dashed)).toContain('now reads "3041-7762": the field sets its own spaces and dashes');
+      expect(await go([], dashed)).toContain('not what was typed');
+      expect(await go(['real-keys'], (v) => v.slice(1))).toContain('not what was typed');
+    });
+
+    it('line-end: Enter on the empty last line of a text is held back once, and goes through when sent again', async () => {
+      const go = async (flags: string[]) => {
+        const r0 = await rig([scenes.notesApp()], []);
+        const enter: ScriptStep = { actions: [{ do: 'key', keys: 'enter' }] };
+        const r = await rig([scenes.notesApp()], [{ actions: [{ do: 'click', ref: r0.ref('Note') }] }, enter, enter, fail]);
+        const body = r.desk.node(NOTES, 'note-body');
+        body.value = 'Milk\nBread\n';
+        body.selection = { start: 11, end: 11 };
+        await r.engine.run('Add tea on a new line', { ...FAST, level: 'free-run', flags: resolveFlags(flags) });
+        return r.model.requests.map(newest);
+      };
+      const held = await go(['line-end']);
+      expect(held[2]).toContain('The text already ends with a line break');
+      expect(held[3]).not.toContain('The text already ends with a line break');
+      expect((await go([]))[2]).not.toContain('The text already ends with a line break');
+    });
+
+    it('caret-moved: a key for the end of a text that leaves the caret where it was is not counted as done, and ends the batch', async () => {
+      const go = async (flags: string[]) => {
+        const r0 = await rig([scenes.notesApp()], []);
+        const r = await rig([scenes.notesApp()], [{ actions: [{ do: 'click', ref: r0.ref('Note') }] }, { actions: [{ do: 'key', keys: 'cmd+end' }, { do: 'type', text: 'Tea' }] }, fail]);
+        // An app whose text view scrolls on that key and leaves the caret at the start.
+        const real = r.desk.readState.bind(r.desk);
+        r.desk.readState = async (t) => {
+          const s = await real(t);
+          return s && s.value !== undefined ? { ...s, selection: { start: 0, end: 0 } } : s;
+        };
+        await r.engine.run('Add tea at the end', { ...FAST, level: 'free-run', flags: resolveFlags(flags) });
+        return { told: told(r.model.requests[2]), value: r.desk.node(NOTES, 'note-body').value };
+      };
+      const stopped = await go(['caret-moved']);
+      expect(stopped.told).toContain('The caret did not move after: press cmd+end. It is still at character 0 of 10.');
+      expect(stopped.told).toContain('cmd+down');
+      // The typing that came after it in the same reply was not sent to the wrong place.
+      expect(stopped.value).toBe('Milk\nBread');
+      expect((await go([])).told).not.toContain('The caret did not move');
+    });
+
+    it('unknown-state: a state that can not be read is not called off, and the box is not pressed twice', async () => {
+      const go = async (flags: string[]) => {
+        const r0 = await rig([scenes.signUpApp()], []);
+        const box = r0.ref('Send me the newsletter');
+        const r = await rig([scenes.signUpApp()], [{ actions: [{ do: 'check', ref: box, on: true }] }, { actions: [{ do: 'click', ref: box }] }, fail]);
+        // An app that never says whether a box is ticked.
+        const state = r.desk.readState.bind(r.desk);
+        r.desk.readState = async (t) => {
+          const s = await state(t);
+          if (s) delete s.checked;
+          return s;
+        };
+        const snap = r.desk.snapshot.bind(r.desk);
+        r.desk.snapshot = async (o) => {
+          const s = await snap(o);
+          return { ...s, elements: s.elements.map((e) => { const { checked: _c, ...rest } = e; return rest as typeof e; }) };
+        };
+        await r.engine.run('Tick the box', { ...FAST, flags: resolveFlags(flags) });
+        return { first: newest(r.model.requests[1]), second: newest(r.model.requests[2]), presses: r.desk.recorded.length };
+      };
+      const honest = await go(['unknown-state']);
+      expect(honest.first).toContain('can not read whether');
+      expect(honest.first).not.toContain('is still off');
+      expect(honest.second).toContain('Bungee pressed it once already in this task');
+      expect(honest.presses).toBe(1);
+      expect((await go([])).first).toContain('is still off');
+    });
+
+    it('moving-keys: Tab sent three times is not called a step that does nothing', async () => {
+      const go = async (flags: string[]) => {
+        // In one reply, as a model moves through a form.
+        const tab = { do: 'key' as const, keys: 'tab' };
+        const r = await rig([scenes.signUpApp()], [{ actions: [tab, tab, tab, tab] }, fail]);
+        await r.engine.run('Go to the fourth field', { ...FAST, flags: resolveFlags(flags) });
+        return r.model.requests.map(told).join('\n');
+      };
+      expect(await go([])).toContain('You already did this');
+      expect(await go(['moving-keys'])).not.toContain('You already did this');
+    });
+
+    it('did-something: done with nothing done is sent back once while part of the window is out of view', async () => {
+      const done: ScriptStep = { actions: [{ do: 'done', summary: 'The code is RT4343.' }] };
+      const go = async (request: string, flags: string[], below: boolean) => {
+        const r = await rig([scenes.signUpApp()], [done, done]);
+        const snap = r.desk.snapshot.bind(r.desk);
+        r.desk.snapshot = async (o) => ({ ...(await snap(o)), ...(below ? { offscreen: true } : {}) });
+        const out = await r.engine.run(request, { ...FAST, flags: resolveFlags(flags) });
+        return { turns: r.model.requests.length, status: out.status, second: newest(r.model.requests[1]) };
+      };
+      const sent = await go('Look up the parcel with its code.', ['did-something'], true);
+      expect(sent.turns).toBe(2);
+      expect(sent.second).toContain('You said done without doing anything, and part of this window is out of view.');
+      expect(sent.status).toMatch(/^done/);
+      // A question, a window that shows everything, or the switch off: accepted at once.
+      expect((await go('What is the code of the parcel?', ['did-something'], true)).turns).toBe(1);
+      expect((await go('Look up the parcel with its code.', ['did-something'], false)).turns).toBe(1);
+      expect((await go('Look up the parcel with its code.', [], true)).turns).toBe(1);
+    });
+
+    it('honest-notes: a save that shows nothing is not called a step that did nothing', async () => {
+      const go = async (flags: string[]) => {
+        const r0 = await rig([scenes.notesApp()], []);
+        const r = await rig([scenes.notesApp()], [{ actions: [{ do: 'click', ref: r0.ref('Note') }] }, { actions: [{ do: 'key', keys: 'cmd+s' }] }, fail]);
+        await r.engine.run('Save the note', { ...FAST, flags: resolveFlags(flags) });
+        return newest(r.model.requests[2]);
+      };
+      const honest = await go(['honest-notes']);
+      expect(honest).toContain('That is usual for a save or a copy');
+      expect(honest).not.toContain('take a different way');
+      expect(honest).not.toContain('Do not repeat it blindly');
+      expect(await go([])).toMatch(/probably did nothing|Nothing seemed to change/);
+    });
+
+    it('shortcut-looks: what follows a shortcut that may open something waits for the next look', async () => {
+      const go = async (flags: string[]) => {
+        const r0 = await rig([scenes.notesApp()], []);
+        const r = await rig([scenes.notesApp()], [{ actions: [{ do: 'click', ref: r0.ref('Note') }] }, { actions: [{ do: 'key', keys: 'cmd+f' }, { do: 'type', text: 'Tea' }] }, fail]);
+        await r.engine.run('Find tea in the note', { ...FAST, level: 'free-run', flags: resolveFlags(flags) });
+        return r.desk.node(NOTES, 'note-body').value;
+      };
+      expect(await go(['shortcut-looks'])).toBe('Milk\nBread');
+      expect(await go([])).toContain('Tea');
+    });
+
+    it('grouped-digits and plus-key: a right sum is not sent back, and the plus key has a name', () => {
+      expect(arithmeticSlip('37 × 37 = 1,369')).not.toBeNull();
+      expect(arithmeticSlip('37 × 37 = 1,369', true)).toBeNull();
+      expect(arithmeticSlip('1,200 + 169 = 1.369', true)).toBeNull();
+      expect(arithmeticSlip('37 × 37 = 1,360', true)).toContain('is 1369');
+      expect(arithmeticSlip('2.5 + 2.5 = 5', true)).toBeNull();
+      expect(withPlusKey('cmd+plus')).toBe('cmd+=');
+      expect(withPlusKey('cmd++')).toBe('cmd+=');
+      expect(withPlusKey('+')).toBe('=');
+      expect(withPlusKey('cmd+shift+p')).toBe('cmd+shift+p');
+    });
   });
 
   it('carries on by itself once the mouse is still, and tells the model its last action may not have happened', async () => {

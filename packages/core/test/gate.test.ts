@@ -227,7 +227,7 @@ describe('stage 2: always ask', () => {
   });
 
   it('knows a terminal inside another app by its own name, in the languages it covers', () => {
-    for (const name of ['Terminal 1 Run the command: Toggle Screen Reader Mode', 'Terminal input', 'Terminal 2, zsh', 'Command line', 'Terminale 1', 'Терминал 1', 'ターミナル 1', '终端 1', '터미널 1']) {
+    for (const name of ['Terminal 1 Run the command: Toggle Screen Reader Mode', 'Terminal input', 'Terminal 2, zsh', 'Command line', 'Console prompt', 'Terminale 1', 'Терминал 1', 'ターミナル 1', '终端 1', '터미널 1']) {
       const box = el('textfield', name, { focused: true });
       expect(gate({ do: 'type', text: 'ls' }, null, { elements: [box], level: 'free-run' }), name).toMatchObject({ decision: 'ask', category: 'terminal' });
       expect(gate({ do: 'key', keys: 'enter' }, null, { elements: [box], level: 'free-run' }), name).toMatchObject({ decision: 'ask', category: 'terminal' });
@@ -276,6 +276,40 @@ describe('stage 2: always ask', () => {
     expect(ask('cmd+shift+backspace', { app: { appId: 'com.apple.finder' } }).category).toBe('delete');
     expect(ask('shift+delete', { os: 'win', app: { appId: 'explorer.exe' } }).category).toBe('delete');
     expect(ask('cmd+z').decision).toBe('allow');
+  });
+
+  it('asks before a shortcut that changes the whole computer, at every level and in any app', () => {
+    const doc = el('textarea', 'Document', { focused: true });
+    const ask = (keys: string, o: Partial<GateInput> = {}) => gate({ do: 'key', keys }, null, { elements: [doc], level: 'free-run', ...o });
+    // The one a stuck model pressed on 23 December 2026: it switched the screen reader on.
+    for (const keys of ['cmd+f5', 'Command + F5', 'alt+cmd+f5', 'option+cmd+F5', 'ctrl+cmd+q', 'cmd+shift+q', 'cmd+shift+3', 'alt+cmd+escape', 'ctrl+alt+cmd+8', 'alt+cmd+d', 'ctrl+power', 'cmd+alt+eject']) {
+      const v = ask(keys);
+      expect([keys, v.decision, v.category, v.rule]).toEqual([keys, 'ask', 'system-wide', 'system-keys']);
+    }
+    expect(ask('cmd+f5').why).toContain('screen reader');
+    for (const keys of ['win+l', 'ctrl+alt+delete', 'win+ctrl+enter', 'win+plus', 'win+prtsc', 'win+alt+r']) expect([keys, ask(keys, { os: 'win' }).category]).toEqual([keys, 'system-wide']);
+    for (const keys of ['super+l', 'ctrl+alt+f3', 'alt+super+s', 'print', 'ctrl+alt+backspace']) expect([keys, ask(keys, { os: 'linux' }).category]).toEqual([keys, 'system-wide']);
+    // With no window in front it is asked just the same.
+    expect(gate({ do: 'key', keys: 'cmd+f5' }, null, { elements: [], level: 'free-run' }).decision).toBe('ask');
+    // Ordinary shortcuts with the same keys in them are left alone.
+    for (const keys of ['f5', 'cmd+f', 'cmd+5', 'cmd+r', 'shift+f5', 'cmd+shift+z', 'cmd+l', 'cmd+3', 'cmd+d', 'alt+f5']) expect([keys, ask(keys).decision]).toEqual([keys, 'allow']);
+    for (const keys of ['f5', 'ctrl+l', 'win+e', 'ctrl+p']) expect([keys, ask(keys, { os: 'win' }).decision]).toEqual([keys, 'allow']);
+    expect(ask('ctrl+l', { os: 'linux' }).decision).toBe('allow');
+  });
+
+  it('asks before a menu command that locks the screen or ends the session', () => {
+    for (const name of ['Shut Down…', 'Restart…', 'Log Out Amara Holm…', 'Lock Screen', 'Force Quit…', 'Sleep', 'Ausschalten …', 'Redémarrer…', 'Cerrar sesión de Amara…']) {
+      const item = el('menuitem', name);
+      const v = gate(click(item), item, { level: 'free-run' });
+      expect([name, v.decision, v.category]).toEqual([name, 'ask', 'system-wide']);
+    }
+    for (const name of ['Sleep timer…', 'Restart Playback', 'Stop Recording', 'New Window', 'Log Navigator']) {
+      const item = el('menuitem', name);
+      expect([name, gate(click(item), item, { level: 'free-run' }).category]).toEqual([name, null]);
+    }
+    // A button with the same word is some app's own business.
+    const again = el('button', 'Restart');
+    expect(gate(click(again), again, { level: 'free-run' }).category).not.toBe('system-wide');
   });
 
   it('asks before a browser window is closed, by its button or from the menu', () => {
@@ -558,5 +592,17 @@ describe('tables and helpers', () => {
     const order = { never: 0, 'always-ask': 1, 'risk-rule': 2 } as Record<string, number>;
     for (let i = 1; i < t.length; i++) expect(order[t[i]!.stage]!).toBeGreaterThanOrEqual(order[t[i - 1]!.stage]!);
     expect(new Set(t.map((r) => r.id)).size).toBe(t.length);
+  });
+
+  it('asks before the keys that put the system in front of every app: its search, its desktops, the keyboard language', () => {
+    for (const keys of ['cmd+space', 'alt+cmd+space', 'ctrl+space', 'ctrl+down', 'ctrl+arrowup', 'ctrl+left']) {
+      const v = evaluate({ action: { do: 'key', keys }, target: null, snapshot: null, app: null, window: null, os: 'mac', personWords: '', level: 'free-run', extraExcludedApps: [], screenLocked: false });
+      expect(v.decision, keys).toBe('ask');
+      expect(v.category, keys).toBe('system-wide');
+    }
+    // "cmd++": the last sign is the key, and it is the zoom of one app, not of the Mac.
+    expect(parseCombo('cmd++').canonical).toBe('cmd+=');
+    expect(parseCombo('cmd+plus').canonical).toBe('cmd+=');
+    expect(parseCombo('+').key).toBe('=');
   });
 });

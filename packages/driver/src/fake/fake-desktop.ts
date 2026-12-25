@@ -79,6 +79,9 @@ export interface FakeBehaviourContext {
   app: FakeApp;
   window: FakeWindow;
   node: FakeNode;
+  /** For the "drag" behaviour: what the node was dropped on, and at which edge of it. */
+  onto?: FakeNode;
+  edge?: 'top' | 'bottom' | 'left' | 'right';
 }
 
 export interface FakeWindowSpec {
@@ -857,6 +860,20 @@ export class FakeDesktop implements DesktopDriver {
         const fp = this.needsFocus(o, app);
         if (fp) return fp;
         return this.key(app, a.combo);
+      }
+      case 'drag': {
+        // Only the real pointer can carry something.
+        if (o.mode !== 'drive') return { ok: false, delivered: 'none', reason: 'background-not-possible', detail: 'A drag needs the real pointer.' };
+        const from = viaTarget(a.target);
+        if ('error' in from) return from.error;
+        const to = viaTarget(a.onto);
+        if ('error' in to) return to.error;
+        if (from.found.app !== to.found.app) return { ok: false, delivered: 'none', reason: 'not-supported', detail: 'Both ends of a drag must be in the same app.' };
+        this.moveIfDrive(o, to.found.node);
+        // An app that takes no drags ignores one, as a real app does.
+        const b = from.found.app.behaviours['drag'];
+        if (b) b({ desk: this, app: from.found.app, window: from.found.win, node: from.found.node, onto: to.found.node, ...(a.edge ? { edge: a.edge } : {}) });
+        return { ok: true, delivered: 'event-global' };
       }
       case 'scroll': {
         const app = a.target ? this.resolve(a.target) : undefined;

@@ -11,6 +11,7 @@
 // an unidentified target).
 
 import type { Point, Rect, Snapshot, SnapshotElement } from '@bungee/driver';
+import { plain } from '../plain';
 
 /** Roles whose content decides what a press does elsewhere in the window. */
 const FIELD_ROLES = new Set(['textfield', 'textarea', 'securefield', 'searchfield', 'combobox', 'checkbox', 'switch', 'radio', 'popup', 'slider', 'stepper']);
@@ -124,6 +125,7 @@ function dist(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
+/** A name from the screen, for Bungee's own words: one line, and short. */
 function clip(s: string): string {
-  return s.length > 60 ? `${s.slice(0, 59)}…` : s;
+  return plain(s, 60);
 }

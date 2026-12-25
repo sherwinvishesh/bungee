@@ -200,6 +200,27 @@ describe.each(SHAPES)('$name adapter', (shape) => {
     expect(actionsOf(ev).length).toBeGreaterThan(0);
   });
 
+  it('an account with no credit left is reported as that, at once, and not as a stop', async () => {
+    const s = await server();
+    s.reply({ status: 429, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ error: { type: 'insufficient_quota', code: 'credit_balance_exhausted', message: 'You have no credits remaining. Add credits to continue using the API.' } }) });
+    const err = await run(shape.make(s.url)).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'quota' });
+    expect((err as Error).message).toMatch(/out of credit/);
+    expect(s.requests).toHaveLength(1);
+  });
+
+  it('a refusal that arrives inside an open stream is reported for what it is, not as a stop', async () => {
+    // As recorded from the real server on 23 December 2026: the stream opens with 200, then says there is no credit.
+    if (shape.name !== 'openai') return;
+    const s = await server();
+    const event = (type: string, data: object): string => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+    const refusal = { type: 'insufficient_quota', code: 'credit_balance_exhausted', message: 'You have no credits remaining. Add credits to continue using the API.' };
+    s.reply({ ...ok, body: event('response.created', { response: { id: 'resp_1', object: 'response', status: 'in_progress' } }) + event('error', { ...refusal, error: refusal }) });
+    const err = await run(shape.make(s.url)).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'quota' });
+    expect((err as Error).message).toBe('Your OpenAI account is out of credit or has reached its limit.');
+  });
+
   it('gives up at once when Retry-After is longer than it is worth waiting', async () => {
     const s = await server();
     s.reply({ status: 429, headers: { 'retry-after': '3600', 'content-type': 'application/json' }, body: JSON.stringify({ error: { message: 'Rate limit reached' } }) });

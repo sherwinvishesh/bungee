@@ -34,6 +34,7 @@ import {
   type LabelCategory,
 } from './labels';
 import { basic, variants } from './normalise';
+import { POWER_KEYS, SESSION_WORDS, SYSTEM_KEYS } from './system-keys';
 
 export type ApprovalLevel = 'every-step' | 'smart' | 'free-run';
 export type Decision = 'never' | 'ask' | 'allow';
@@ -52,6 +53,7 @@ export type GateCategory =
   | 'install'
   | 'personal-data'
   | 'close-unsaved'
+  | 'system-wide'
   | 'may-submit'
   | 'dialog-default'
   | 'unknown-target'
@@ -147,10 +149,16 @@ const MOD_ALIASES: Record<string, string> = {
   alt: 'alt', option: 'alt', opt: 'alt', '⌥': 'alt',
   shift: 'shift', '⇧': 'shift',
 };
-const KEY_ALIASES: Record<string, string> = { return: 'enter', '↩': 'enter', '⏎': 'enter', del: 'delete', '⌫': 'backspace', esc: 'escape', spacebar: 'space', ' ': 'space' };
+const KEY_ALIASES: Record<string, string> = {
+  return: 'enter', '↩': 'enter', '⏎': 'enter', del: 'delete', '⌫': 'backspace', esc: 'escape', spacebar: 'space', ' ': 'space',
+  prtsc: 'printscreen', prtscn: 'printscreen', print: 'printscreen', print_screen: 'printscreen', plus: '=',
+  // The names a web page gives the arrow and paging keys.
+  arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right', '↑': 'up', '↓': 'down', '←': 'left', '→': 'right', pgup: 'pageup', pgdn: 'pagedown', pgdown: 'pagedown',
+};
 
 export function parseCombo(raw: string): Combo {
-  const parts = raw.toLowerCase().split(/\s*\+\s*|\s+/).filter(Boolean);
+  // "cmd++": the last sign is the key itself.
+  const parts = (raw.trim() === '+' ? 'plus' : raw.replace(/\+\s*\+\s*$/, '+plus')).toLowerCase().split(/\s*\+\s*|\s+/).filter(Boolean);
   const mods = new Set<string>();
   let key = '';
   for (const p of parts) {
@@ -488,6 +496,15 @@ function keyIn(c: Ctx, table: Record<OsFamily, string[]>): boolean {
   return list.includes(c.key.canonical);
 }
 
+const isSessionCommand = wordMatcher(SESSION_WORDS);
+
+/** What a shortcut does to the whole machine, if the system keeps it for itself. */
+function systemKey(c: Ctx): string | null {
+  if (!c.key) return null;
+  if (POWER_KEYS.has(c.key.key)) return 'acts on the power or the session of the whole computer';
+  return SYSTEM_KEYS[c.input.os].find((k) => k.keys.some((x) => parseCombo(x).canonical === c.key!.canonical))?.does ?? null;
+}
+
 const isPrivacyPane = wordMatcher({ en: ['privacy*', 'security'], de: ['datenschutz', 'sicherheit'], fr: ['confidentialité', 'sécurité'], es: ['privacidad', 'seguridad'] });
 
 // ---------------------------------------------------------------------------
@@ -650,6 +667,17 @@ export const RULES: Rule[] = [
       const menu = c.activates && c.target?.role === 'menuitem' && /^(close|quit)\b/i.test(c.target.name);
       if (!(button || menu || keyIn(c, CLOSE_KEYS)) || c.input.window?.documentEdited === false) return null;
       return { category: 'close-unsaved', why: 'Closing might lose unsaved changes.' };
+    },
+  },
+  {
+    id: 'system-keys',
+    stage: 'always-ask',
+    says: 'Shortcuts and menu commands that change the whole computer and not the app: the screen reader and other accessibility switches, locking, logging out, restarting, and pictures or recordings of the screen.',
+    check: (c) => {
+      const does = systemKey(c);
+      if (does) return { category: 'system-wide', why: `That shortcut ${does}, whatever app is in front.` };
+      if (c.activates && c.target?.role === 'menuitem' && isSessionCommand(readingsOf(c.target.name))) return { category: 'system-wide', why: 'That command can lock the screen or end the session, with every app in it.' };
+      return null;
     },
   },
   {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
-import { ActionStreamParser, INSTRUCTIONS, REPLY_SCHEMA, normaliseRef, parseReply, readGoal, readThought, repairJsonText, validateAction, type ModelAction } from '../src/index';
+import { ActionStreamParser, INSTRUCTIONS, REPLY_SCHEMA, replySchema, describeAction, normaliseRef, parseReply, readGoal, readThought, repairJsonText, validateAction, type ModelAction } from '../src/index';
 
 const actionsOf = (text: string, truncated = false) => {
   const r = parseReply(text, truncated);
@@ -31,6 +31,16 @@ describe('validateAction', () => {
     expect(validateAction({ do: 'set', ref: 'e3', value: 'Ada' })).toMatchObject({ ok: true, action: { do: 'fill', ref: 'e3', text: 'Ada' } });
     expect(validateAction({ do: 'set', value: 3 }).ok).toBe(false);
     expect(validateAction({ do: 'set', ref: 'e1' }).ok).toBe(false);
+  });
+
+  it('reads a drag: two different references, and an edge when given', () => {
+    expect(validateAction({ do: 'drag', ref: 'e3', to: 'e9' })).toMatchObject({ ok: true, action: { do: 'drag', ref: 'e3', to: 'e9' } });
+    expect(validateAction({ do: 'drag_and_drop', ref: '[e3]', onto: 'e9', edge: 'Top' })).toMatchObject({ ok: true, action: { do: 'drag', ref: 'e3', to: 'e9', edge: 'top' } });
+    expect(validateAction({ do: 'drag', ref: 'e3' })).toMatchObject({ ok: false });
+    expect(validateAction({ do: 'drag', ref: 'e3', to: 'e3' })).toMatchObject({ ok: false });
+    expect(validateAction({ do: 'drag', ref: 'e3', to: 'e9', edge: 'middle' })).toMatchObject({ ok: false });
+    expect(describeAction({ do: 'drag', ref: 'e3', to: 'e9' })).toBe('drag e3 onto e9');
+    expect(describeAction({ do: 'drag', ref: 'e3', to: 'e9', edge: 'top' })).toBe('drag e3 to the top edge of e9');
   });
 
   it('refuses what it cannot be sure of', () => {
@@ -181,6 +191,12 @@ describe('streaming', () => {
 describe('reply schema', () => {
   it('is flat so local grammar decoders can follow it', () => {
     expect(JSON.stringify(REPLY_SCHEMA)).not.toMatch(/oneOf|anyOf|allOf|\$ref/);
+    // Dragging is offered only while its switch is on, and then with the edge it can take.
+    expect(REPLY_SCHEMA.properties.actions.items.properties.do.enum).not.toContain('drag');
+    const withDrag = replySchema({ drag: true }).properties.actions.items;
+    expect(withDrag.properties.do.enum).toContain('drag');
+    expect(Object.keys(withDrag.properties)).toContain('edge');
+    expect(replySchema({})).toBe(REPLY_SCHEMA);
   });
 
   it('allows every field the instructions offer, so constrained decoding never rules one out', () => {

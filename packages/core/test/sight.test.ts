@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { resolveFlags } from '../src/engine/flags';
 import { FakeDesktop, scenes, type FakeAppSpec, type ModelCoordinateSpace, type Snapshot } from '@bungee/driver';
 import { ScriptedModel, type ScriptStep } from '../../providers/src/scripted';
 import { Engine, type ApprovalAnswer, type Approver, type EngineEvent, type TaskOptions } from '../src/engine/engine';
@@ -126,6 +127,105 @@ describe('engine: screenshots for models that can see', () => {
     expect([...pics[0]!.png.slice(1, 4)].map((b) => String.fromCharCode(b)).join('')).toBe('PNG');
     expect(told(r.model.requests[0])).toContain('A screenshot of this window is attached, 400×300 pixels.');
     expect(res.frames).toBe(1);
+  });
+
+  it('look-harder: after a step that changed nothing in the list, the next turn carries a picture', async () => {
+    const lamp = (): FakeAppSpec => ({
+      appId: 'app.bungee.playground.lamps',
+      name: 'Practice Lamps',
+      windows: [{ id: 'lamps', title: 'Lamps', root: [
+        { id: 'attic', role: 'button', name: 'Attic' },
+        { id: 'cellar', role: 'button', name: 'Cellar', onPress: 'cellar' },
+        { id: 'hall', role: 'button', name: 'Hall' },
+        { id: 'state', role: 'text', name: 'Cellar lamp', value: 'off' },
+      ] }],
+      behaviours: { cellar: ({ desk }) => Object.assign(desk.node('app.bungee.playground.lamps', 'state'), { value: 'on' }) },
+    });
+    const snap = await snapOf([lamp()]);
+    const ref = (name: string) => snap.elements.find((e) => e.name === name)!.ref;
+    const turns = (name: string): ScriptStep[] => [{ actions: [{ do: 'click', ref: ref(name) }] }, DONE];
+    const run = async (name: string, flags: string[]) => {
+      const r = setup([lamp()], turns(name));
+      r.desk.waitForQuiet = async () => ({ settled: true, waitedMs: 0, events: 0 });
+      const res = await r.engine.run('Switch the lamp on.', { ...FAST, flags: resolveFlags(flags) });
+      return { first: images(r.model.requests[0]).length, second: images(r.model.requests[1]).length, frames: res.frames };
+    };
+    // The press that is not heard: the list is the same afterwards.
+    expect(await run('Attic', ['look-harder'])).toEqual({ first: 0, second: 1, frames: 1 });
+    expect(await run('Attic', [])).toEqual({ first: 0, second: 0, frames: 0 });
+    // A press the list does show: no picture is needed.
+    expect(await run('Cellar', ['look-harder'])).toEqual({ first: 0, second: 0, frames: 0 });
+  });
+
+  it('last-look: a model about to give up is shown a picture first, and may then give up', async () => {
+    const lamp = (): FakeAppSpec => ({
+      appId: 'app.bungee.playground.lamps',
+      name: 'Practice Lamps',
+      windows: [{ id: 'lamps', title: 'Lamps', root: [
+        { id: 'attic', role: 'button', name: 'Attic' },
+        { id: 'cellar', role: 'button', name: 'Cellar', onPress: 'cellar' },
+        { id: 'hall', role: 'button', name: 'Hall' },
+        { id: 'state', role: 'text', name: 'Cellar lamp', value: 'off' },
+      ] }],
+      behaviours: { cellar: ({ desk }) => Object.assign(desk.node('app.bungee.playground.lamps', 'state'), { value: 'on' }) },
+    });
+    const snap = await snapOf([lamp()]);
+    const cellar = snap.elements.find((e) => e.name === 'Cellar')!.ref;
+    const FAIL: ScriptStep = { actions: [{ do: 'fail', reason: 'There is no switch for the lamp.' }] };
+    const ASK: ScriptStep = { actions: [{ do: 'ask', question: 'Which lamp?' }] };
+    const PRESS: ScriptStep = { actions: [{ do: 'click', ref: cellar }] };
+    const run = async (script: ScriptStep[], flags: string[], o: Parameters<typeof setup>[2] = {}) => {
+      const r = setup([lamp()], script, o);
+      r.desk.waitForQuiet = async () => ({ settled: true, waitedMs: 0, events: 0 });
+      const res = await r.engine.run('Switch the lamp on.', { ...FAST, flags: resolveFlags(flags) });
+      return { status: res.status, pictures: r.model.requests.map((q) => images(q).length), frames: res.frames, told: r.model.requests.map(told) };
+    };
+    // "Can't" with no picture seen: one more turn, with the picture. The same answer then ends the task.
+    const gaveUp = await run([FAIL, FAIL], ['last-look']);
+    expect(gaveUp).toMatchObject({ status: 'failed', pictures: [0, 1], frames: 1 });
+    expect(gaveUp.told[1]).toContain('Not given up yet.');
+    // Without the switch nothing changes.
+    expect(await run([FAIL], [])).toMatchObject({ status: 'failed', pictures: [0], frames: 0 });
+    // The picture shows a way: the task goes on, and the picture stays on while that window is in front.
+    const wentOn = await run([FAIL, PRESS, DONE, DONE], ['last-look']);
+    expect(wentOn.status).toMatch(/^done/);
+    expect(wentOn.pictures.slice(0, 3)).toEqual([0, 1, 1]);
+    // A question before any step is about the request, and goes straight to the person.
+    expect(await run([ASK], ['last-look'])).toMatchObject({ status: 'needs-person', pictures: [0] });
+    // A question after a step is about the screen: look first.
+    const asked = await run([PRESS, ASK, ASK], ['last-look']);
+    expect(asked).toMatchObject({ status: 'needs-person', pictures: [0, 0, 1] });
+    expect(asked.told[2]).toContain('Not asked yet.');
+    // At most two looks a task, and none for a model that reads text only or when pictures are off.
+    expect((await run([FAIL, PRESS, FAIL, FAIL], ['last-look'])).status).toBe('failed');
+    expect(await run([FAIL], ['last-look'], { vision: false })).toMatchObject({ status: 'failed', pictures: [0] });
+    const off = setup([lamp()], [FAIL]);
+    const res = await off.engine.run('Switch the lamp on.', { ...FAST, flags: resolveFlags(['last-look']), sight: { ...DEFAULT_SIGHT, policy: 'never' } });
+    expect(res).toMatchObject({ status: 'failed', frames: 0 });
+    expect(off.model.requests).toHaveLength(1);
+  });
+
+  it('a click on something with no name is still turned down once when a picture was wanted for another reason and could not be taken', async () => {
+    const hatch = (): FakeAppSpec => ({
+      appId: 'app.bungee.playground.hatch',
+      name: 'Practice Hatch',
+      windows: [{ id: 'hatch', title: 'Hatch', root: [
+        { id: 'x', role: 'button', name: '', onPress: 'shut' },
+        { id: 'attic', role: 'button', name: 'Attic' },
+        { id: 'cellar', role: 'button', name: 'Cellar' },
+        { id: 'hall', role: 'button', name: 'Hall' },
+      ] }],
+      behaviours: { shut: ({ app, window }) => void (app.windows = app.windows.filter((w) => w !== window)) },
+    });
+    const snap = await snapOf([hatch()]);
+    const attic = snap.elements.find((e) => e.name === 'Attic')!.ref;
+    const bare = snap.elements.find((e) => e.role === 'button' && !e.name)!.ref;
+    // No screen capture: the picture that look-harder asks for after the dead press never comes.
+    const r = setup([hatch()], [{ actions: [{ do: 'click', ref: attic }] }, { actions: [{ do: 'click', ref: bare }] }, { actions: [{ do: 'fail', reason: 'no' }] }], { screenshots: false });
+    r.desk.waitForQuiet = async () => ({ settled: true, waitedMs: 0, events: 0 });
+    await r.engine.run('Open the attic.', { ...FAST, flags: resolveFlags(['look-harder']) });
+    expect(told(r.model.requests[2])).toContain('It has no name');
+    expect(r.desk.app('app.bungee.playground.hatch').windows).toHaveLength(1);
   });
 
   it('sends none when the element list is enough', async () => {

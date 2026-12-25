@@ -48,7 +48,9 @@ describe('the Mac helper: pressing', () => {
   it('looks for an open list only when asked to, and never takes the menu bar for one', () => {
     const ax = read('AX.swift');
     const lines = (of: RegExp) => readdirSync(dir).filter((f) => f !== 'OpenList.swift').flatMap((f) => read(f).split('\n').filter((l) => of.test(l)));
-    expect(lines(/\bopenList\(appEl/)).toHaveLength(2);
+    // Twice behind its own switch, and once to shut a list that a truly heard press left up.
+    expect(lines(/\bopenList\(appEl/)).toHaveLength(3);
+    expect(read('Act.swift')).toContain('if trying.contains("true-press") || trying.contains("full-tree"), !openListFrames(pid: pid).isEmpty {');
     expect(lines(/\bownListOrNone\(/).every((l) => l.includes('trying.contains("open-list") ?'))).toBe(true);
     expect(ax).toContain('trying.contains("open-list") ? openList(appEl, pid: pid) : .none');
     expect(read('Act.swift')).toMatch(/trying\.contains\("open-list"\) \{\n\s+switch openList\(appEl/);

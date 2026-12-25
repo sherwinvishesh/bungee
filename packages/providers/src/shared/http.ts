@@ -299,6 +299,12 @@ export function classify(e: unknown, wire: Wire | null, c: ErrorContext, signal?
     return err('bad-request', `${c.vendor} refused the request${msg ? `: ${msg}` : ` (error ${status})`}.`);
   }
 
+  // A stream can open with "200 OK" and then carry the refusal as an event of its own. There is no
+  // status then, only the vendor's own words for what is wrong. Closing that stream leaves an
+  // "aborted" behind, which must not be taken for a stop by the person.
+  const refusal = inStream(all, wire?.record.failure, c);
+  if (refusal) return refusal;
+
   const codes = all.map(codeOf).filter(Boolean) as string[];
   if (codes.includes('ECONNREFUSED'))
     return c.local ? err('not-running', `${c.vendor} isn't running. Start it and try again.`) : err('network', `Bungee couldn't reach ${c.endpoint}.`);
@@ -309,6 +315,28 @@ export function classify(e: unknown, wire: Wire | null, c: ErrorContext, signal?
   if (all.some((x) => x instanceof Error && /abort/i.test(x.name))) return err('aborted', 'Stopped.');
   const m = e instanceof Error ? clip(e.message) : '';
   return err('network', `Something went wrong talking to ${c.vendor}${m ? `: ${m}` : '.'}`);
+}
+
+/** A refusal that arrived inside an open stream: an error from the vendor with its own type or code, and no status. */
+function inStream(all: unknown[], wireFailure: unknown, c: ErrorContext): ProviderError | null {
+  const said = all.find((x): x is Error => {
+    if (!(x instanceof Error) || x === wireFailure || statusOf(x) !== null || /abort/i.test(x.name)) return false;
+    const o = x as { type?: unknown; code?: unknown; error?: unknown };
+    // A vendor's code is a word of its own; a system's code is all capitals (ECONNRESET, UND_ERR_SOCKET).
+    const code = typeof o.code === 'string' && !/^[A-Z0-9_]+$/.test(o.code);
+    return typeof o.type === 'string' || code || (!!o.error && typeof o.error === 'object');
+  });
+  if (!said) return null;
+  const o = said as { type?: unknown; code?: unknown };
+  const kind = `${typeof o.type === 'string' ? o.type : ''} ${typeof o.code === 'string' ? o.code : ''}`;
+  const msg = serverMessage(said);
+  const both = `${kind} ${msg}`;
+  if (/quota|billing|credit|insufficient|exceeded your current/i.test(both)) return err('quota', `Your ${c.vendor} account is out of credit or has reached its limit.`);
+  if (/rate.?limit|too many requests/i.test(both)) return err('rate-limit', `${c.vendor} is limiting requests right now.`);
+  if (/invalid.?api.?key|authentication|unauthori[sz]ed|permission/i.test(both)) return err('auth', c.local ? `${c.vendor} refused the key.` : `Your ${c.vendor} key was rejected. Paste a new one in Settings.`);
+  if (/context|too long|too many tokens|maximum.*tokens|token limit/i.test(both)) return err('context-too-long', `The request was too long for ${c.model}.`);
+  if (/overloaded|server.?error|internal|unavailable/i.test(both)) return err('server', `${c.vendor} had a problem on its side. Try again in a moment.`);
+  return err('bad-request', `${c.vendor} refused the request${msg ? `: ${msg}` : '.'}`);
 }
 
 export interface RetryPolicy {

@@ -1,7 +1,7 @@
 // The one narrow door between the runner and whatever is being tested. The runner starts a
 // task, hears what happens, and gets the final answer. Bungee is the only agent today.
 
-import { DEFAULT_TASK, Engine, Journal, matchInstant, MemoryJournalStore, type Flags, type JournalRecord, type ModelProvider, type TaskOptions, type TaskStatus, type Usage } from '@bungee/core';
+import { DEFAULT_TASK, Engine, Journal, matchInstant, MemoryJournalStore, ProviderError, type Flags, type JournalRecord, type ModelProvider, type TaskOptions, type TaskStatus, type Usage } from '@bungee/core';
 import type { DesktopDriver } from '@bungee/driver';
 import type { PriceInfo } from '../src/prices';
 import type { Recorder } from '../src/trace/record';
@@ -52,17 +52,37 @@ export interface AgentModel {
 
 const GRACE_MS = 10_000;
 
+/**
+ * The model could not be asked, for a reason that has nothing to do with the task: no credit, a
+ * key that was turned down, no connection. A run made like that says nothing about Bungee, so it
+ * is not a result. On 23 December 2026 an account ran out of credit in the middle of a sweep and
+ * 681 runs were written down as failures before anyone looked.
+ */
+export class ModelDown extends Error {}
+const DOWN: ReadonlySet<string> = new Set(['quota', 'auth', 'model-missing', 'not-running', 'network']);
+
 /** Bungee's real engine with a real model, as the app runs them. */
 export function bungee(model: ModelProvider & { close?(): Promise<void> }, flags: Flags, rec: Recorder | null, more: Partial<TaskOptions> = {}): Agent {
   return {
     start: (t) => {
       let ask: (control: string) => boolean = () => false;
       let step = (): void => undefined;
+      let down: string | null = null;
+      const watched: ModelProvider = Object.assign(Object.create(model) as ModelProvider, {
+        async *stream(...args: Parameters<ModelProvider['stream']>) {
+          try {
+            yield* model.stream(...args);
+          } catch (e) {
+            if (e instanceof ProviderError && DOWN.has(e.code)) down = e.message;
+            throw e;
+          }
+        },
+      });
       const store = new MemoryJournalStore();
       let from = 0;
       const engine: Engine = new Engine({
         driver: rec ? rec.driver(t.driver) : t.driver,
-        model: rec ? rec.model(model) : model,
+        model: rec ? rec.model(watched) : watched,
         journal: new Journal(store), os: 'mac', files: null,
         onEvent: (e) => {
           rec?.event(e);
@@ -90,6 +110,7 @@ export function bungee(model: ModelProvider & { close?(): Promise<void> }, flags
         const short = matchInstant(t.words, { os: 'mac' });
         const fits = short && !short.steps.some((x) => x.kind === 'control') && (await engine.instantFits(short.steps, opts));
         const r = await inTime(fits ? engine.runInstant(t.words, short.steps, { ...opts, orModel: true }) : engine.run(t.words, opts), t.maxMs + GRACE_MS, stop);
+        if (down) throw new ModelDown(down);
         return { status: r.status, said: r.summary, question: r.question ?? null, steps: r.steps, trouble: troubled(store.records.slice(from)), turns: r.turns, frames: r.frames, totalMs: Math.round(performance.now() - began), usage: r.usage };
       };
       return { answer: go(), say: (w) => void engine.steer(w, 'person'), stop };

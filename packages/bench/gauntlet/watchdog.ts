@@ -101,6 +101,8 @@ export class Watchdog {
       default: {
         const target = 'target' in a ? a.target : undefined;
         // A ref can only come from a snapshot this watchdog handed out.
+        // A drag has two ends, and both must be the test's own.
+        if (a.kind === 'drag' && this.seen.get(a.onto.snapshotId) !== true) return 'the place to drop did not come from this test’s windows';
         if (target) return this.seen.get(target.snapshotId) === true ? null : 'the target did not come from this test’s windows';
         if (a.kind === 'click' && a.appId) return app(a.appId);
         return (await this.frontAllowed()) ? null : 'the app in front is not part of this test';

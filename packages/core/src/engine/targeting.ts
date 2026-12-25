@@ -9,6 +9,7 @@ import type { Point, Rect, Snapshot, SnapshotElement, Target } from '@bungee/dri
 import type { ModelAction } from '../actions/types';
 import { basic, variants } from '../gate/normalise';
 import { matchLabels } from '../gate/labels';
+import { plain } from '../plain';
 
 export type Resolution =
   | { ok: true; element: SnapshotElement | null; target: Target | null; point?: Point; snappedFrom?: Point }
@@ -60,7 +61,7 @@ export function resolveTarget(action: ModelAction, snap: Snapshot, focus: Snapsh
     // A model can mix up references ("e2" for the button 2). When it says what it
     // means to press and the element is called something else, nothing is pressed.
     if (action.do === 'click' && action.name && !nameFits(action.name, el)) {
-      return { ok: false, problem: 'no-match', message: `${ref} is ${el.role} "${el.name}", not "${action.name}". Nothing was pressed. Use the reference of the one you mean.` };
+      return { ok: false, problem: 'no-match', message: `${ref} is ${el.role} "${plain(el.name)}", not "${plain(action.name)}". Nothing was pressed. Use the reference of the one you mean.` };
     }
     return { ok: true, element: el, target: targetFor(snap, el) };
   }
@@ -73,11 +74,11 @@ export function resolveTarget(action: ModelAction, snap: Snapshot, focus: Snapsh
       const best = ranked[0]!;
       const limit = isDestructive(action.name) ? MAX_SNAP_DESTRUCTIVE : MAX_SNAP;
       if (best.d > limit) {
-        return { ok: false, problem: 'too-far', message: `The nearest "${action.name}" is ${Math.round(best.d)} points from where you pointed. Use its reference instead.` };
+        return { ok: false, problem: 'too-far', message: `The nearest "${plain(action.name)}" is ${Math.round(best.d)} points from where you pointed. Use its reference instead.` };
       }
       const ties = ranked.filter((r) => r.d - best.d < TIE_MARGIN);
       if (ties.length > 1) {
-        return { ok: false, problem: 'ambiguous', message: `There are ${ties.length} elements called "${action.name}" near that point.`, candidates: ties.map((t) => t.e) };
+        return { ok: false, problem: 'ambiguous', message: `There are ${ties.length} elements called "${plain(action.name)}" near that point.`, candidates: ties.map((t) => t.e) };
       }
       const b = best.e.bounds as Rect;
       return { ok: true, element: best.e, target: targetFor(snap, best.e), point: { x: b.x + b.width / 2, y: b.y + b.height / 2 }, snappedFrom: p };
@@ -85,10 +86,10 @@ export function resolveTarget(action: ModelAction, snap: Snapshot, focus: Snapsh
     // Nothing with that name. Click the point itself; the gate treats an unknown target with care.
     const under = snap.elements.filter((e) => e.bounds && contains(e.bounds, p)).sort((a, b) => area(a.bounds as Rect) - area(b.bounds as Rect))[0];
     if (under && !under.enabled && basic(under.name) === want) {
-      return { ok: false, problem: 'no-match', message: `"${action.name}" is disabled right now.` };
+      return { ok: false, problem: 'no-match', message: `"${plain(action.name)}" is disabled right now.` };
     }
     if (under && under.name && !under.unnamed) {
-      return { ok: false, problem: 'no-match', message: `At that point is ${under.role} "${under.name}", not "${action.name}". Use a reference.` };
+      return { ok: false, problem: 'no-match', message: `At that point is ${under.role} "${plain(under.name)}", not "${plain(action.name)}". Use a reference.` };
     }
     return { ok: true, element: null, target: null, point: p };
   }

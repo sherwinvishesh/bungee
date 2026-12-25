@@ -14,7 +14,7 @@ import { fromReport, readReported } from './reported';
 import { SAMPLES } from './samples';
 import { setOf } from './sets';
 import { sight } from './sight';
-import { nameOf, PLAIN, VARIATIONS, type Variation } from './run';
+import { BEST_PARTS, type BestPart, nameOf, PLAIN, VARIATIONS, type Variation } from './run';
 import { readSweep, sweep } from './sweep';
 import { SANDBOX } from './stage';
 import { takeTurn } from './turn';
@@ -25,7 +25,7 @@ const HELP = `Usage: node scripts/gauntlet.mjs <command>
                                         play every scripted solution through Bungee's driver on the real screen, with no model
   run <name> --model <spec> [--tasks a,b | --set smoke|table|pilot|look|varied] [--runs 3] [--seed 1]
       [--vary all | others | plain-small-front,…]
-      [--flag a,no-b] [--best] [--budget 5]
+      [--flag a,no-b] [--best | --best-only screen,sight,thinking,wait] [--budget 5]
                                         run tasks on the real screen; the same name picks up where it stopped
   controls --exam <1|2|3|final>          the same for an exam's pages, saying only pass or fail
   prove --exam <1|2|3|final>             check an exam's judges on the real screen, saying only pass or fail
@@ -53,6 +53,13 @@ for (let i = 0; i < rest.length; i++) {
 const list = (k: string): string[] => (opt[k] ?? []).flatMap((x) => x.split(',')).filter(Boolean);
 const num = (k: string, d: number): number => (opt[k] ? Number(opt[k][0]) : d);
 const say = (s: string): void => console.log(s);
+/** Some of best-case mode's four settings by themselves, to see which of them a pass was lost to. */
+const bestOnly = (): BestPart[] | false => {
+  const parts = list('best-only');
+  const odd = parts.filter((x) => !(BEST_PARTS as readonly string[]).includes(x));
+  if (odd.length > 0) throw new Error(`--best-only takes ${BEST_PARTS.join(', ')}; not ${odd.join(', ')}.`);
+  return parts.length > 0 ? (parts as BestPart[]) : false;
+};
 
 /** The ways to set a task up: plain alone, all seven, the six that are not plain, or some by name. */
 function variations(): Variation[] {
@@ -97,10 +104,10 @@ try {
     process.exitCode = ok ? 0 : 1;
   } else if (cmd === 'prove') process.exitCode = (await proveAll(chosen(plain, list('seed').length ? list('seed').map(Number) : [1]), true, say, tryOut(resolveFlags(list('flag'))))) ? 0 : 1;
   else if (cmd === 'run' && plain[0] && opt.model) {
-    const out = await sweep({ name: plain[0], models: list('model'), tasks: opt.set ? setOf(opt.set[0]!) : list('tasks'), ...(opt.exam ? { exam: opt.exam[0]! } : {}), runs: num('runs', 3), seeds: list('seed').length ? list('seed').map(Number) : [1], variations: variations(), flags: resolveFlags(list('flag')), budget: num('budget', 5), best: opt.best !== undefined }, say);
+    const out = await sweep({ name: plain[0], models: list('model'), tasks: opt.set ? setOf(opt.set[0]!) : list('tasks'), ...(opt.exam ? { exam: opt.exam[0]! } : {}), runs: num('runs', 3), seeds: list('seed').length ? list('seed').map(Number) : [1], variations: variations(), flags: resolveFlags(list('flag')), budget: num('budget', 5), best: opt.best !== undefined ? true : bestOnly() }, say);
     say(`${out.filter((x) => x.ok).length} of ${out.length} runs passed.`);
   } else if (cmd === 'explore' && plain[0]) await explore(plain[0] as RealAppName, SAMPLES[plain[0]] ?? null, plain.slice(1), say);
-  else if (cmd === 'bank') await bankReport(list('model'), { budget: num('budget', 1), only: plain, reported: readReported(), from: bankName(tryOut(resolveFlags(list('flag'))).tryOut), flags: resolveFlags(list('flag')), ...(list('flag').includes('whole-text') ? { screen: { ...DEFAULT_SCREEN, whole: true } } : {}) }, say);
+  else if (cmd === 'bank') await bankReport(list('model'), { budget: num('budget', 1), only: plain, reported: readReported(), from: bankName(tryOut(resolveFlags(list('flag'))).tryOut), flags: resolveFlags(list('flag')), ...(list('flag').some((f) => f === 'whole-text' || f === 'telling-state') ? { screen: { ...DEFAULT_SCREEN, ...(list('flag').includes('whole-text') ? { whole: true } : {}), ...(list('flag').includes('telling-state') ? { telling: true } : {}) } } : {}) }, say);
   else if (cmd === 'from-report' && plain[0]) fromReport(plain[0], { screen: num('screen', 0), ...(opt.press ? { press: opt.press[0]! } : {}), ...(opt.step ? { step: opt.step[0]! } : {}) }, say);
   else if (cmd === 'lock') {
     const was = readLock();

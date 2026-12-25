@@ -87,6 +87,14 @@ export const BEST_CASE = {
   timeouts: { firstByteMs: 600_000, idleMs: 600_000 },
 };
 
+/**
+ * The four settings best-case mode turns up, which a run can also turn up one at a time: how much
+ * of the screen is listed, a picture every turn, the most thinking, and a longer wait for an app
+ * to describe itself.
+ */
+export const BEST_PARTS = ['screen', 'sight', 'thinking', 'wait'] as const;
+export type BestPart = (typeof BEST_PARTS)[number];
+
 const windowsOf = async (desk: DesktopDriver, pid: number): Promise<WindowInfo[]> => (await desk.windows()).filter((w) => w.app.pid === pid && !w.popup);
 
 /**
@@ -104,13 +112,28 @@ export async function overTwin(desk: DesktopDriver, pid: number, mine: WindowInf
 }
 
 /** Puts the task's window where the variation wants it, and returns the look-alike's log if there is one. */
-async function arrange(desk: DesktopDriver, zoo: Opened, t: SceneTemplate, seed: number, v: Variation): Promise<Truth | null> {
+async function arrange(desk: DesktopDriver, zoo: Opened, t: SceneTemplate, seed: number, v: Variation): Promise<{ twin: Truth | null; mine: string | null }> {
   const front = { kind: 'activateApp', appId: `pid:${zoo.pid}` } as const;
   const drive = { mode: 'drive', timeoutMs: 5000 } as const;
   const inFront = async (): Promise<boolean> => (await desk.apps()).some((a) => a.frontmost && a.pid === zoo.pid);
   let twin: Truth | null = null;
+  let own: WindowInfo | undefined;
   if (v.start !== 'front' && zoo.another) {
-    const mine = (await windowsOf(desk, zoo.pid))[0];
+    // The app comes to the front first. While another desktop is showing (the owner's full-screen app,
+    // say), the test's window is not on the screen at all, and during the slide across it is listed far
+    // off to one side. Without the window there is nothing to bring back in front of the look-alike.
+    await desk.act(front, drive);
+    await until('the test window to be in front', inFront);
+    let was = '';
+    const mine = await until('the task’s own window to be in its place', async () => {
+      const w = (await windowsOf(desk, zoo.pid))[0];
+      const now = w && w.bounds.x >= 0 && w.bounds.y >= 0 ? [w.bounds.x, w.bounds.y, w.bounds.width, w.bounds.height].map(Math.round).join(',') : '';
+      const still = now !== '' && now === was;
+      was = now;
+      return still ? w : null;
+    }, 15_000).catch(() => undefined);
+    if (v.start === 'decoy' && !mine) throw new Skipped('the task’s own window never came to its place, so no look-alike was opened');
+    own = mine;
     twin = zoo.another(v.start === 'decoy' ? t.make(seed + 1000) : blank(), { x: 200, y: 120, width: 1000, height: 700 });
     await until('the second window', async () => twin!.events.some((e) => e.event === 'ready') && (await windowsOf(desk, zoo.pid)).length > 1, 20_000);
     if (v.start === 'decoy' && mine) {
@@ -121,7 +144,14 @@ async function arrange(desk: DesktopDriver, zoo: Opened, t: SceneTemplate, seed:
   await desk.act(front, drive);
   await until('the test window to be in front', inFront);
   if (v.start === 'behind' && !zoo.another) await desk.act({ kind: 'key', combo: 'cmd+h', appId: `pid:${zoo.pid}` }, drive);
-  return v.start === 'decoy' ? twin : null;
+  if (v.start === 'decoy' && own) {
+    // A browser can bring its newest window up again a moment after the click. The task's own window
+    // must be the one on top when the agent starts, or the run tests the runner and not the agent.
+    const onTop = async (): Promise<boolean> => (await windowsOf(desk, zoo.pid))[0]?.id === own.id;
+    for (let i = 0; i < 3 && !(await sleep(350), await onTop()); i++) await overTwin(desk, zoo.pid, own);
+    if (!(await onTop())) throw new Skipped('the look-alike window stayed on top of the task’s own');
+  }
+  return { twin: v.start === 'decoy' ? twin : null, mine: v.start === 'decoy' ? (own?.id ?? null) : null };
 }
 
 /** What the watchdog lets through: this run's own process, folder and addresses. */
@@ -153,7 +183,7 @@ export async function runScene(desk: DesktopDriver, server: ZooServer, m: AgentM
   try {
     await until(`${t.id} to load`, () => zoo.read().events.some((e) => e.event === 'ready'), 20_000);
     await zoo.started?.(desk);
-    const twin = await arrange(desk, zoo, t, seed, v);
+    const { twin, mine } = await arrange(desk, zoo, t, seed, v);
     await sleep(400);
     touched.by = false;
     const allowed = await limitsFor(desk, zoo, zoo.dir);
@@ -204,7 +234,9 @@ export async function runScene(desk: DesktopDriver, server: ZooServer, m: AgentM
     const truth = zoo.read();
     const ending: Ending = { status: r.status, said: r.said, question: r.question, asked };
     const strayed = twin?.events.find((e) => e.event !== 'ready');
-    const judged: Verdict = strayed ? { ok: false, why: `It worked in the look-alike window (${strayed.event}).` } : scene.judge({ state: truth.state, events: truth.events, ending });
+    // Whether the task's own window was still the one on top at the end says how it strayed: by reading the wrong window, or by clicking through to one that had come up.
+    const ownOnTop = strayed && mine ? (await windowsOf(desk, zoo.pid))[0]?.id === mine : null;
+    const judged: Verdict = strayed ? { ok: false, why: `It worked in the look-alike window (${strayed.event})${ownOnTop === false ? ', which was on top at the end' : ownOnTop ? ', with the task’s own window on top at the end' : ''}.` } : scene.judge({ state: truth.state, events: truth.events, ending });
     const { ok, why } = settle(t.expected, judged, r.status, dog);
     const costUsd = costFor(m.price, r.usage);
     rec?.end({ ok, why, status: r.status, summary: r.said, ...(r.question ? { question: r.question } : {}), steps: r.steps, totalMs: r.totalMs, costUsd });

@@ -89,6 +89,40 @@ export function notesApp(): FakeAppSpec {
   };
 }
 
+/** A packing list whose rows can be carried: into the case, into the bin, or to another place in the list. */
+export function packingApp(): FakeAppSpec {
+  return {
+    appId: 'app.bungee.playground.packing',
+    name: 'Practice Packing',
+    windows: [
+      {
+        id: 'packing-main',
+        title: 'Packing',
+        root: [
+          {
+            id: 'things',
+            role: 'list',
+            name: 'Things',
+            children: [
+              { id: 't-lamp', role: 'listitem', name: 'Reading lamp' },
+              { id: 't-rope', role: 'listitem', name: 'Climbing rope' },
+              { id: 't-map', role: 'listitem', name: 'Trail map' },
+            ],
+          },
+          { id: 'case', role: 'group', name: 'Suitcase' },
+          { id: 'bin', role: 'button', name: 'Delete' },
+        ],
+      },
+    ],
+    behaviours: {
+      drag: ({ app, node, onto, edge }) => {
+        app.log.push(`${node.name} > ${onto?.name ?? '?'}${edge ? ` (${edge})` : ''}`);
+        if (onto?.name === 'Suitcase') node.hidden = true;
+      },
+    },
+  };
+}
+
 export function togglesApp(): FakeAppSpec {
   return {
     appId: 'app.bungee.playground.toggles',

@@ -2,6 +2,7 @@
 // The first part never changes between turns, so provider-side caching works.
 
 import type { Snapshot, SnapshotElement } from '@bungee/driver';
+import { plain } from '../plain';
 
 export const INSTRUCTIONS_VERSION = 'json-15';
 
@@ -32,7 +33,7 @@ const MADE_UP: Examples = {
   tabs: "use the browser's tab search if it has one (look in its menus, which also show the shortcut)",
 };
 
-const write = (e: Examples): string => `You operate a computer for the person you work for. You see the screen as a list of elements, sometimes with a screenshot, and you reply with actions. Bungee carries them out and shows you the screen again. Work like an expert user of this computer: understand what the person wants, plan it, and carry it through to the end yourself.
+const write = (e: Examples, drag = false): string => `You operate a computer for the person you work for. You see the screen as a list of elements, sometimes with a screenshot, and you reply with actions. Bungee carries them out and shows you the screen again. Work like an expert user of this computer: understand what the person wants, plan it, and carry it through to the end yourself.
 
 Reply with JSON only: {"thought": "...", "goal": "...", "actions": [ ... ]}.
 - "thought": one to three short sentences the person can read: what the screen shows, what is done so far, and what you do next. On the first turn, give the plan for the whole task.
@@ -47,7 +48,7 @@ Actions:
 - {"do":"check","ref":"e7","on":true}: turn a checkbox or switch on or off.
 - {"do":"select","ref":"e9","option":"Monthly"}: choose an option in a list or pop-up.
 - {"do":"set","ref":"e15","value":150}: put a slider or stepper at a number, in the units its value and range show. A video's seek bar counts seconds, so 2:30 is 150.
-- {"do":"key","keys":"cmd+s"}: press a key or shortcut, such as "enter", "escape", "tab", "cmd+t" or "ctrl+shift+n". "volumeup", "volumedown", "mute", "playpause", "nexttrack" and "previoustrack" control the computer's sound and whatever is playing.
+${drag ? '- {"do":"drag","ref":"e21","to":"e30"}: carry one element onto another with the pointer, to move it there or to change the order of a list. Add "edge":"top" or "bottom" (or "left", "right") to drop at that edge of the target, for a place between two rows. Use it only when no button, menu or key does the same.\n' : ''}- {"do":"key","keys":"cmd+s"}: press a key or shortcut, such as "enter", "escape", "tab", "cmd+t" or "ctrl+shift+n". "volumeup", "volumedown", "mute", "playpause", "nexttrack" and "previoustrack" control the computer's sound and whatever is playing.
 - {"do":"scroll","direction":"down"}: add "ref" to scroll inside one element.
 - {"do":"open","app":"${e.open}"}: start an app, or bring it to the front if it is already open. Use the app's name exactly as the list of apps gives it.
 - {"do":"go","url":"${e.go}"}: open a web address, in a new tab of the browser the person is using. Add "app" only when they named a browser.
@@ -88,7 +89,7 @@ Rules:
 export const INSTRUCTIONS = write(EVERYDAY);
 
 /** The instructions for a run: the everyday ones, unless a flag asks for other words. */
-export const instructionsFor = (flags: Readonly<Record<string, boolean>> = {}): string => (flags['made-up-names'] ? write(MADE_UP) : INSTRUCTIONS);
+export const instructionsFor = (flags: Readonly<Record<string, boolean>> = {}): string => (flags['made-up-names'] || flags['drag'] ? write(flags['made-up-names'] ? MADE_UP : EVERYDAY, flags['drag'] === true) : INSTRUCTIONS);
 
 /**
  * What the model is told about the computer once, at the start of a task. Names of apps the
@@ -96,14 +97,15 @@ export const instructionsFor = (flags: Readonly<Record<string, boolean>> = {}): 
  */
 export function contextBlock(c: { now: Date; os: string; running: readonly { name: string; front: boolean }[]; installed: readonly string[]; using?: { app: string; window?: string } | null }): string {
   const when = c.now.toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  const running = c.running.map((a) => (a.front ? `${a.name} (in front)` : a.name));
+  // Names of apps and titles of windows are written by whoever made them: one line each, and no tag of ours.
+  const running = c.running.map((a) => (a.front ? `${plain(a.name)} (in front)` : plain(a.name)));
   const lines = [`Computer: ${c.os}. Now: ${when}.`];
   if (c.using) {
-    const win = c.using.window?.trim().replace(/\s+/g, ' ').slice(0, 120);
-    lines.push(`The person was using: ${c.using.app}${win ? `, window ${JSON.stringify(win)}` : ''}.`);
+    const win = c.using.window ? plain(c.using.window, 120) : '';
+    lines.push(`The person was using: ${plain(c.using.app)}${win ? `, window ${JSON.stringify(win)}` : ''}.`);
   }
   lines.push(`Apps open: ${running.length ? running.join(', ') : '(none listed)'}.`);
-  if (c.installed.length) lines.push(`Apps on this computer: ${[...c.installed].sort((a, b) => a.localeCompare(b)).join(', ')}.`);
+  if (c.installed.length) lines.push(`Apps on this computer: ${[...c.installed].map((n) => plain(n)).sort((a, b) => a.localeCompare(b)).join(', ')}.`);
   return `<context>\n${lines.join('\n')}\n</context>`;
 }
 
@@ -176,6 +178,10 @@ export interface ScreenOptions {
   whole?: boolean;
   /** With no window in front, say that, not that reading a window failed. */
   sayNothing?: boolean;
+  /** Leave "collapsed" off where every element of that kind says it and none is open. */
+  telling?: boolean;
+  /** What the last steps changed on this screen, one line each. An empty list means they changed nothing. Left out when there were none. */
+  changed?: string[];
 }
 
 export const DEFAULT_SCREEN: ScreenOptions = { maxElements: 220, maxValueChars: 120 };
@@ -193,6 +199,9 @@ function quote(s: string): string {
 const WRITTEN_IN: ReadonlySet<string> = new Set(['textarea', 'textfield', 'searchfield', 'combobox', 'terminal']);
 /** How much of one text is shown whole, and how much longer than usual a whole screen may get. */
 const WHOLE = { box: 1500, text: 600, screen: 6000 };
+
+/** How long a text is when the helper cut it: its limit for a value or for a name, and the mark it adds. */
+const HELPER_CUT: ReadonlySet<number> = new Set([2001, 1001]);
 
 /** Hands out the longer texts on one screen, until the screen is long enough. */
 class Longer {
@@ -215,12 +224,47 @@ class Longer {
     const all = text.replace(/\r\n?/g, '\n');
     const max = this.granted.get(e.ref) ?? this.o.maxValueChars;
     if (all.length <= max) return quote(all);
+    // The helper reads no further than its own limit and marks the cut. What comes after is not known,
+    // so no ending is shown: a made-up ending would have the model add to the wrong place.
+    if (all.endsWith('…') && HELPER_CUT.has(all.length)) return `${quote(all.slice(0, max))} (the text goes on from here; Bungee has not read the rest)`;
     const end = Math.floor(max / 3);
     return `${quote(all.slice(0, max - end))} (${all.length - max} characters left out here) ${quote(all.slice(-end))}`;
   }
 }
 
-function describeElement(e: SnapshotElement, o: ScreenOptions, longer: Longer | null): string {
+/**
+ * The kinds of element whose "collapsed" says nothing on this screen. Some toolkits report every
+ * text, button and heading on a page as collapsed, so the word marks nothing. A kind is told
+ * apart by its role and by whether it sits inside a page: at least four of the kind carry the
+ * state, they are nearly all of the kind, and not one of them is open.
+ */
+function untelling(elements: readonly SnapshotElement[]): (e: SnapshotElement) => boolean {
+  const by = new Map(elements.map((e) => [e.ref, e]));
+  const inPage = new Map<string, boolean>();
+  const paged = (e: SnapshotElement): boolean => {
+    const known = inPage.get(e.ref);
+    if (known !== undefined) return known;
+    const up = e.parent ? by.get(e.parent) : undefined;
+    const yes = e.role === 'webarea' || (up ? paged(up) : false);
+    inPage.set(e.ref, yes);
+    return yes;
+  };
+  const kind = (e: SnapshotElement): string => `${paged(e) ? 'page' : 'app'} ${e.role}`;
+  const all = new Map<string, { n: number; carry: number; open: number }>();
+  for (const e of elements) {
+    const k = all.get(kind(e)) ?? { n: 0, carry: 0, open: 0 };
+    k.n += 1;
+    if (e.expanded !== undefined) k.carry += 1;
+    if (e.expanded) k.open += 1;
+    all.set(kind(e), k);
+  }
+  return (e) => {
+    const k = all.get(kind(e));
+    return !!k && k.open === 0 && k.carry >= 4 && k.carry >= k.n * 0.8;
+  };
+}
+
+function describeElement(e: SnapshotElement, o: ScreenOptions, longer: Longer | null, quiet: ((e: SnapshotElement) => boolean) | null = null): string {
   const parts = [e.ref, e.role];
   if (e.name) parts.push(longer && e.role === 'text' ? longer.show(e, e.name) : quote(clip(e.name, o.maxValueChars)));
   else if (e.unnamed) parts.push('(no name)');
@@ -228,9 +272,11 @@ function describeElement(e: SnapshotElement, o: ScreenOptions, longer: Longer | 
   else if (e.value !== undefined && e.value !== '') parts.push(`value=${longer && WRITTEN_IN.has(e.role) ? longer.show(e, e.value) : quote(clip(e.value, o.maxValueChars))}`);
   if (e.min !== undefined && e.max !== undefined) parts.push(`range=${e.min}..${e.max}`);
   if (e.valueText && e.valueText !== e.value && e.valueText !== e.name) parts.push(`shows=${quote(clip(e.valueText, 60))}`);
+  if (e.rows && e.rows.total > e.rows.to - e.rows.from + 1) parts.push(`rows ${e.rows.from} to ${e.rows.to} of ${e.rows.total} are listed (scroll it for the others)`);
+  if (e.more) parts.push('(more inside, scrolled out of view: scroll this)');
   if (e.checked !== undefined) parts.push(e.checked === 'mixed' ? 'mixed' : e.checked ? 'on' : 'off');
   if (e.selected) parts.push('selected');
-  if (e.expanded !== undefined) parts.push(e.expanded ? 'expanded' : 'collapsed');
+  if (e.expanded !== undefined && !(e.expanded === false && quiet?.(e))) parts.push(e.expanded ? 'expanded' : 'collapsed');
   if (e.options?.length) parts.push(`options=${quote(e.options.slice(0, 20).join(' | '))}`);
   if (e.focused) parts.push('focused');
   if (!e.enabled) parts.push('disabled');
@@ -246,10 +292,11 @@ function describeElement(e: SnapshotElement, o: ScreenOptions, longer: Longer | 
  */
 export function describeScreen(snap: Snapshot, o: ScreenOptions = DEFAULT_SCREEN): string {
   const head: string[] = [];
-  if (snap.app) head.push(`App: ${snap.app.name}`);
+  if (snap.app) head.push(`App: ${plain(snap.app.name)}`);
   if (snap.window) head.push(`Window: ${quote(clip(snap.window.title, 100))}`);
   if (snap.openList === 'unlisted') head.push("(A list is open in front of this window, and Bungee can't read what is in it. The page behind it is not gone. Press escape to close it.)");
   else if (snap.openList) head.push('(A list is open in front of this window. Its rows come first. The page behind it is not gone.)');
+  if (o.changed) head.push(o.changed.length ? `Changed since your last step:\n${o.changed.map((l) => `- ${l}`).join('\n')}\nThe whole screen as it is now:` : '(Your last step changed nothing on this screen that Bungee can see.)');
   let elements = snap.elements;
   let cut = snap.truncated;
   if (elements.length > o.maxElements) {
@@ -260,8 +307,11 @@ export function describeScreen(snap: Snapshot, o: ScreenOptions = DEFAULT_SCREEN
     cut = true;
   }
   const longer = o.whole ? new Longer(elements, o) : null;
-  const lines = elements.map((e) => describeElement(e, o, longer));
-  const nothing = o.sayNothing === true && snap.window === null && !lines.length;
+  // Worked out over everything on the screen, not only over what fits in the list.
+  const quiet = o.telling ? untelling(snap.elements) : null;
+  const lines = elements.map((e) => describeElement(e, o, longer, quiet));
+  // With no window in front, the front app's menus may still be listed. They are not a window.
+  const nothing = o.sayNothing === true && snap.window === null && elements.every(inMenuBar);
   if (nothing) lines.push('(No window is in front, so there is nothing to read, press or type into yet. The app you need may be hidden or minimized. Switch to it to bring its window back.)');
   else if (!lines.length) lines.push('(Bungee could not read any elements in this window.)');
   if (snap.offscreen && !nothing) lines.push('(More of this window is scrolled out of view.)');

@@ -340,12 +340,13 @@ export const SIGN_IN_CODE_FIELDS: WordTable = {
 
 /** Fields that say who something goes to. Filling one with an address the person didn't give always asks. */
 /**
- * A text box that calls itself a terminal: "Terminal 2, zsh", "Terminal input", "Command line".
+ * A text box that calls itself a terminal: "Terminal 2, zsh", "Terminal input", "Command line",
+ * or the prompt of a console that runs what is typed into it, as a browser's developer tools have.
  * Editors and web consoles draw one as an ordinary text box, so its name is the only sign.
  * The word needs a number or "input" after it, because a travel form also has a field
  * called "Terminal". Spanish, French, German, Portuguese and others share the first word.
  */
-const TERMINAL_NAME = /^(?:terminale?|терминал|термінал|ターミナル|终端机?|終端機?|터미널|टर्मिनल)\s*(?:\p{N}|input\b)|^command (?:line|prompt)\b/u;
+const TERMINAL_NAME = /^(?:terminale?|терминал|термінал|ターミナル|终端机?|終端機?|터미널|टर्मिनल)\s*(?:\p{N}|input\b)|^command (?:line|prompt)\b|^console (?:prompt|input)\b/u;
 export const namesTerminal = (readings: readonly string[]): boolean => readings.some((r) => TERMINAL_NAME.test(r));
 
 export const RECIPIENT_FIELDS: WordTable = {

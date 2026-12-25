@@ -44,6 +44,102 @@ export const FLAGS = {
     says: 'When there is nothing to see, say why, not that seeing failed.',
     on: false, since: 'Round 1',
   },
+  'telling-state': {
+    says: 'A state that everything of a kind shares says nothing, so leave it out.',
+    on: false, since: 'Round 2',
+  },
+  'what-changed': {
+    says: 'After a step, say what it changed; when nothing did, say so in those words.',
+    on: false, since: 'Round 2',
+  },
+  'drag': {
+    says: 'What a person can do with a pointer, the driver can do.',
+    on: false, since: 'Round 2',
+  },
+  'said-no': {
+    says: 'A step that was refused has not been done.',
+    on: false, since: 'Round 2',
+  },
+  'look-harder': {
+    says: 'When the list has nothing to say about a step, look at the picture.',
+    on: false, since: 'Round 2',
+  },
+  'press-only': {
+    says: 'A click ends the task only when a click was all that was asked for.',
+    on: false, since: 'Round 2',
+  },
+  'keep-breaks': {
+    says: 'What is written back keeps the line breaks that were there and not shown.',
+    on: false, since: 'Round 2',
+  },
+  'line-end': {
+    says: 'The end of a text is part of it: Enter on an empty last line is held back once.',
+    on: false, since: 'Round 2',
+  },
+  'caret-moved': {
+    says: 'A key for the start or end of a text is judged by where the caret is afterwards.',
+    on: false, since: 'Round 2',
+  },
+  'grouped-digits': {
+    says: 'A figure with grouped digits is read every way it can be meant before a sum is called wrong.',
+    on: false, since: 'Round 2',
+  },
+  'plus-key': {
+    says: 'The key that carries the plus sign can be named by it.',
+    on: false, since: 'Round 2',
+  },
+  'unknown-state': {
+    says: 'A state Bungee can not read is said to be unknown, and is not pressed twice to find out.',
+    on: false, since: 'Round 2',
+  },
+  'moving-keys': {
+    says: 'A key that moves the focus or the caret is not a repeat of itself.',
+    on: false, since: 'Round 2',
+  },
+  'native-state': {
+    says: 'A switch is read as a switch, with its state, whatever role it borrows.',
+    on: false, since: 'Round 2',
+  },
+  'rows-below': {
+    says: 'A table that has more rows than it shows says how many, and lists the ones it shows.',
+    on: false, since: 'Round 2',
+  },
+  'did-something': {
+    says: 'A request to do something is not answered by doing nothing while part of the window is unseen.',
+    on: false, since: 'Round 2',
+  },
+  'honest-notes': {
+    says: 'A note says only what Bungee knows: not that a save did nothing, that a window closed, or that an app forbids a choice.',
+    on: false, since: 'Round 2',
+  },
+  'still-first': {
+    says: 'Before a pointer press, the target must have stopped moving.',
+    on: false, since: 'Round 2',
+  },
+  'shortcut-looks': {
+    says: 'After a shortcut that may open something, look before typing.',
+    on: false, since: 'Round 2',
+  },
+  'slivers': {
+    says: 'What a box cuts off is not on the screen, and the box is what has to be scrolled.',
+    on: false, since: 'Round 2',
+  },
+  'real-keys': {
+    says: 'A field may only listen to keys, so type as a hand does: one key at a time.',
+    on: false, since: 'Round 2',
+  },
+  'menu-settles': {
+    says: 'What a menu command changed is read after the app has had time to change it.',
+    on: false, since: 'Round 2',
+  },
+  'native-date': {
+    says: 'A value the system knows as more than text is read and set as what it is.',
+    on: false, since: 'Round 2',
+  },
+  'last-look': {
+    says: 'Before saying it can not, or asking the person about the screen, look at the picture.',
+    on: false, since: 'Round 2',
+  },
   'made-up-names': {
     says: 'Teach with made-up examples, so that no real app or site is the expected one.',
     on: false, since: 'Round 1',

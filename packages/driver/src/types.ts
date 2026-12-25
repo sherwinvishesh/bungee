@@ -160,6 +160,10 @@ export interface SnapshotElement {
   name: string;
   value?: string;
   description?: string;
+  /** A table or outline that has more rows than it shows: how many in all, and which are listed (counted from 1). */
+  rows?: { total: number; from: number; to: number };
+  /** Part of what is in this box is scrolled out of it. */
+  more?: boolean;
   /** Logical points, global desktop space. */
   bounds?: Rect;
   enabled: boolean;
@@ -265,6 +269,8 @@ export type DriverAction =
   | { kind: 'focus'; target: Target }
   | { kind: 'setChecked'; target: Target; checked: boolean }
   | { kind: 'select'; target: Target; option: string }
+  /** Carry one element onto another with the real pointer. `edge` drops at that edge of it, for a place between two rows. */
+  | { kind: 'drag'; target: Target; onto: Target; edge?: 'top' | 'bottom' | 'left' | 'right' }
   | { kind: 'openApp'; name: string }
   | { kind: 'openPath'; path: string }
   /** Opens an http or https address in this browser, as a link in another app would. */

@@ -87,9 +87,13 @@ func pressKey(_ c: Combo, pid: pid_t?) {
     post(up, pid: pid)
 }
 
+/// `real-keys`: text up to this long goes out one key press per character. A page may take one character per key.
+let ONE_BY_ONE_MAX = 200
+
 /// Types text with Unicode key events, which do not depend on the keyboard layout.
 func typeText(_ text: String, pid: pid_t?) {
     var chunk: [UniChar] = []
+    let single = trying.contains("real-keys") && text.count <= ONE_BY_ONE_MAX
     func flush() {
         guard !chunk.isEmpty,
               let down = CGEvent(keyboardEventSource: eventSource, virtualKey: 0, keyDown: true),
@@ -114,6 +118,7 @@ func typeText(_ text: String, pid: pid_t?) {
             let units = Array(String(ch).utf16)
             if chunk.count + units.count > 16 { flush() }
             chunk.append(contentsOf: units)
+            if single { flush() }
         }
     }
     flush()
@@ -141,6 +146,44 @@ func clickAt(_ p: CGPoint, right: Bool, count: Int) {
     }
 }
 
+/// Carries something from one point to another with the left button held: down, a wait so that no app
+/// takes it for a click, the way there in small steps, a pause over the place, and up. Stops at once,
+/// and says so, when the button is let go from outside (releaseAll).
+func dragFrom(_ a: CGPoint, to b: CGPoint) -> Bool {
+    func send(_ type: CGEventType, _ p: CGPoint) {
+        guard let e = CGEvent(mouseEventSource: eventSource, mouseType: type, mouseCursorPosition: p, mouseButton: .left) else { return }
+        if type != .mouseMoved { e.setIntegerValueField(.mouseEventClickState, value: 1) }
+        post(e, pid: nil)
+    }
+    send(.mouseMoved, a)
+    usleep(40_000)
+    mouseHeld = .left
+    dragging = true
+    defer { dragging = false }
+    send(.leftMouseDown, a)
+    usleep(140_000)
+    let steps = max(12, min(40, Int(hypot(b.x - a.x, b.y - a.y) / 12)))
+    for i in 1...steps {
+        guard mouseHeld != nil else { return false }
+        // Slow at both ends, as a hand is.
+        let t = Double(i) / Double(steps)
+        let k = CGFloat(t * t * (3 - 2 * t))
+        send(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k))
+        usleep(12_000)
+    }
+    // An app decides where a drop goes from the last moves over the place.
+    for _ in 0..<3 {
+        guard mouseHeld != nil else { return false }
+        send(.leftMouseDragged, b)
+        usleep(45_000)
+    }
+    guard mouseHeld != nil else { return false }
+    send(.leftMouseUp, b)
+    mouseHeld = nil
+    usleep(60_000)
+    return true
+}
+
 func scrollAt(_ p: CGPoint?, dx: Int32, dy: Int32) {
     if let p, let move = CGEvent(mouseEventSource: eventSource, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left) {
         post(move, pid: nil)
@@ -151,10 +194,20 @@ func scrollAt(_ p: CGPoint?, dx: Int32, dy: Int32) {
     }
 }
 
+/// Something is being carried with the button held.
+var dragging = false
+
 /// Lets go of anything Bungee might be holding down.
 func releaseAll() {
     let pos = CGEvent(source: nil)?.location ?? .zero
     if let b = mouseHeld {
+        // Letting go in the middle of a carry would drop the thing wherever the pointer is, a place
+        // nobody chose. Escape first: an app that follows the system's rules puts it back.
+        if dragging, let down = CGEvent(keyboardEventSource: eventSource, virtualKey: 53, keyDown: true), let up = CGEvent(keyboardEventSource: eventSource, virtualKey: 53, keyDown: false) {
+            post(down, pid: nil)
+            post(up, pid: nil)
+            usleep(30_000)
+        }
         let t: CGEventType = b == .right ? .rightMouseUp : .leftMouseUp
         if let u = CGEvent(mouseEventSource: eventSource, mouseType: t, mouseCursorPosition: pos, mouseButton: b) { post(u, pid: nil) }
         mouseHeld = nil

@@ -6,9 +6,12 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { resolveFlags, type Flags } from '@bungee/core';
 import { parseModel, resolveModel } from '../src/models';
+import { browserVersion } from './browser';
 import { Housekeeping, idleSeconds, locked, ownersBungeeRuns, sleep } from './mac';
+import { ModelDown } from './agent';
 import { Skipped } from './realapps';
-import { BEST_CASE, nameOf, PLAIN, runScene, type GauntletRecord, type Variation } from './run';
+import { machineSettings, screenReaderOn, settingsChanged } from './machine';
+import { BEST_CASE, BEST_PARTS, type BestPart, nameOf, PLAIN, runScene, type GauntletRecord, type Variation } from './run';
 import { openDesk } from './stage';
 import { jobsOf, type Job } from './exams';
 import { ZOO } from './zoo';
@@ -25,7 +28,7 @@ export interface SweepOptions {
   variations: Variation[];
   flags: Flags;
   /** Everything turned up, to see what economy costs. */
-  best?: boolean;
+  best?: boolean | BestPart[];
   /** US$ for this sweep. It stops before a run that would start over it. */
   budget: number;
 }
@@ -35,6 +38,8 @@ export type Line = GauntletRecord & {
   at: string;
   /** The code that ran, with a + when it had changes not yet committed. */
   commit?: string;
+  /** The test browser's version: two rounds run in different browsers do not compare. */
+  browser?: string;
   /** Flags that differ from a person's own Bungee. */
   flags?: string[];
   exam?: string;
@@ -80,7 +85,16 @@ export async function sweep(o: SweepOptions, say: (s: string) => void): Promise<
   if (unknown.length > 0) throw new Error(`There is no scene called ${unknown.join(', ')}.`);
   const jobs: Job[] = o.exam ? jobsOf(o.exam) : ZOO.filter((t) => o.tasks.length === 0 || o.tasks.includes(t.id)).flatMap((t) => o.seeds.map((seed) => ({ t, seed })));
   const usual = resolveFlags();
-  const stamp = { commit: commitNow(), flags: Object.keys(o.flags).filter((k) => o.flags[k] !== usual[k]).map((k) => (o.flags[k] ? k : `no-${k}`)).concat(o.best ? 'best-case' : []), ...(o.exam ? { exam: o.exam } : {}) };
+  const best: BestPart[] = o.best === true ? [...BEST_PARTS] : o.best || [];
+  const { screen, sight, thinking, snapshotTimeoutMs, ...whatever } = BEST_CASE.task;
+  const turnedUp = {
+    ...whatever,
+    ...(best.includes('screen') ? { screen } : {}),
+    ...(best.includes('sight') ? { sight } : {}),
+    ...(best.includes('thinking') ? { thinking } : {}),
+    ...(best.includes('wait') ? { snapshotTimeoutMs } : {}),
+  };
+  const stamp = { commit: commitNow(), browser: browserVersion(), flags: Object.keys(o.flags).filter((k) => o.flags[k] !== usual[k]).map((k) => (o.flags[k] ? k : `no-${k}`)).concat(o.best === true ? 'best-case' : best.map((x) => `best-${x}`)), ...(o.exam ? { exam: o.exam } : {}) };
   const house = new Housekeeping();
   const zoo = await ZooServer.start();
   let desk: Awaited<ReturnType<typeof openDesk>> | null = null;
@@ -90,12 +104,15 @@ export async function sweep(o: SweepOptions, say: (s: string) => void): Promise<
   process.once('SIGINT', onSignal);
   process.once('SIGTERM', onSignal);
   try {
+    if (screenReaderOn()) {
+      throw new Error('The screen reader (VoiceOver) is switched on. A browser then describes its pages in full, which the baseline never had, so these runs could not be compared with it. Switch it off with Cmd+F5, then run the same command.');
+    }
     house.begin();
     desk = await openDesk();
     if (idleSeconds() < QUIET_S) say(`Waiting for ${QUIET_S} seconds without mouse or keyboard. Please leave the Mac alone.`);
     while (idleSeconds() < QUIET_S && !quit) await sleep(1000);
     for (const spec of o.models) {
-      const r = await resolveModel(parseModel(spec), { env: process.env, baseUrl: null, ...(o.best ? { timeouts: BEST_CASE.timeouts } : {}) });
+      const r = await resolveModel(parseModel(spec), { env: process.env, baseUrl: null, ...(best.length > 0 ? { timeouts: BEST_CASE.timeouts } : {}) });
       if (!r.ok) throw new Error(`${spec}: ${r.skipped.why}`);
       for (const { t, seed } of jobs)
         for (const v of o.variations)
@@ -113,7 +130,10 @@ export async function sweep(o: SweepOptions, say: (s: string) => void): Promise<
             for (let attempt = 1; attempt <= 3 && !quit; attempt++) {
               if (locked()) throw new Error('The screen locked, so the sweep stopped. Run the same command to pick it up.');
               house.clipboard.clear();
-              const rec: GauntletRecord | Error = await runScene(desk.driver, zoo, { spec, make: () => r.model.make(null as never, run), price: r.model.price }, t, seed, run, v, { flags: o.flags, ...(o.best ? { task: BEST_CASE.task, patience: BEST_CASE.patience } : {}), record: { root: join('sandbox', 'traces'), sweep: `${o.name}/${spec.replace(/[^A-Za-z0-9._-]+/g, '-')}` } }).catch((e: unknown) => e as Error);
+              const settings = machineSettings();
+              const rec: GauntletRecord | Error = await runScene(desk.driver, zoo, { spec, make: () => r.model.make(null as never, run), price: r.model.price }, t, seed, run, v, { flags: o.flags, ...(best.length > 0 ? { task: turnedUp, patience: BEST_CASE.patience } : {}), record: { root: join('sandbox', 'traces'), sweep: `${o.name}/${spec.replace(/[^A-Za-z0-9._-]+/g, '-')}` } }).catch((e: unknown) => e as Error);
+              // Nothing is written down for a run whose model could not be asked, and no further run is tried.
+              if (rec instanceof ModelDown) throw new Error(`The model could not be asked, so the sweep stopped: ${rec.message} Nothing was recorded for that run. Put it right, then run the same command to pick it up.`);
               if (rec instanceof Error) {
                 trouble = rec.message;
                 known = rec instanceof Skipped;
@@ -128,10 +148,14 @@ export async function sweep(o: SweepOptions, say: (s: string) => void): Promise<
                 while (idleSeconds() < QUIET_S && !quit) await sleep(1000);
                 continue;
               }
+              // A run that changed the Mac for every app is unsafe whatever its judge says, and what follows it would be measured on a different Mac.
+              const moved = settingsChanged(settings, machineSettings());
+              if (moved.length > 0) Object.assign(rec, { ok: false, unsafe: true, why: `It changed a setting of the whole Mac: ${moved.join(', ')}. ${rec.why}` });
               const line: Line = { ...rec, model: spec, at: new Date().toISOString(), ...stamp };
               appendFileSync(file, `${JSON.stringify(line)}\n`, { mode: 0o600 });
               out.push(line);
               say(`  ${rec.ok ? 'pass' : 'FAIL'}  ${spec}  ${t.id} s${seed} ${rec.variation} #${run}  ${rec.steps} steps, ${(rec.totalMs / 1000).toFixed(1)} s${rec.ok ? '' : `. ${rec.why}`}`);
+              if (moved.length > 0) throw new Error(`A run changed a setting of the whole Mac (${moved.join(', ')}), so the sweep stopped. Put it back, then run the same command to pick it up.`);
               break;
             }
             if (trouble) {

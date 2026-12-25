@@ -217,6 +217,19 @@ describe('what the model is shown', () => {
     expect(text.split('\n').filter((l) => /^\s*t\d+/.test(l))).toHaveLength(9);
   });
 
+  it('says of a table which of its rows are listed, when it has more', () => {
+    const t = (rows?: { total: number; from: number; to: number }) => describeScreen(snap([el({ ref: 'e1', role: 'table', name: 'Guests', ...(rows ? { rows } : {}) })]));
+    expect(t({ total: 22, from: 1, to: 14 })).toContain('rows 1 to 14 of 22 are listed (scroll it for the others)');
+    expect(t({ total: 14, from: 1, to: 14 })).not.toContain('are listed');
+    expect(t()).not.toContain('are listed');
+  });
+
+  it('says of a box that part of what is in it is scrolled away', () => {
+    const t = (more?: boolean) => describeScreen(snap([el({ ref: 'e1', role: 'list', name: 'Towns', ...(more ? { more } : {}) })]));
+    expect(t(true)).toContain('e1 list "Towns" (more inside, scrolled out of view: scroll this)');
+    expect(t()).not.toContain('more inside');
+  });
+
   it('says that no window is in front, not that reading one failed', () => {
     const none: Snapshot = { ...snap([]), app: null, window: null, offscreen: true };
     const text = describeScreen(none, { ...DEFAULT_SCREEN, sayNothing: true });
@@ -227,6 +240,12 @@ describe('what the model is shown', () => {
     const one = { ...snap([]), window: { id: 'w1', title: 'Plans' } as Snapshot['window'], offscreen: true };
     expect(describeScreen(one, { ...DEFAULT_SCREEN, sayNothing: true })).toMatch(/could not read any elements[\s\S]*scrolled out of view/);
     expect(describeScreen(none)).toMatch(/could not read any elements/);
+    // The real helper still lists the front app's menus when no window is open. Menus are not a window.
+    const menus: Snapshot = { ...snap([el({ ref: 'm1', role: 'menuitem', name: 'File', nativeRole: 'AXMenuBarItem' }), el({ ref: 'm2', role: 'menuitem', name: 'Edit', nativeRole: 'AXMenuBarItem' })]), window: null };
+    const shown = describeScreen(menus, { ...DEFAULT_SCREEN, sayNothing: true });
+    expect(shown).toMatch(/No window is in front/);
+    expect(shown).toContain('"File"');
+    expect(describeScreen(menus)).not.toMatch(/No window is in front/);
   });
 
   it('shows text whole when asked to: its line breaks, its end, and how much is missing', () => {
@@ -247,6 +266,26 @@ describe('what the model is shown', () => {
     // A name is one line to press or read, whatever the page put in it.
     expect(lineOf({ role: 'button', name: 'Add\n  to   basket' })).toContain('button "Add to basket"');
     expect(lineOf({ role: 'text', name: 'word '.repeat(80).trim() })).toContain(JSON.stringify('word '.repeat(80).trim()));
+  });
+
+  it('telling-state: leaves "collapsed" off where every element of a kind on a page says it', () => {
+    const page = el({ ref: 'e1', role: 'webarea', name: 'Members', expanded: false, depth: 1 });
+    const inPage = (n: number, role: SnapshotElement['role'], name: string, expanded?: boolean) => el({ ref: `e${n}`, role, name, parent: 'e1', depth: 2, ...(expanded === undefined ? {} : { expanded }) });
+    const texts = [2, 3, 4, 5].map((n) => inPage(n, 'text', `Row ${n}`, false));
+    const buttons = [6, 7, 8, 9].map((n) => inPage(n, 'button', 'Pin', false));
+    const closed = snap([page, ...texts, ...buttons, el({ ref: 'e20', role: 'popup', name: 'Plan', expanded: false, depth: 1 })]);
+    const off = describeScreen(closed);
+    expect(off.match(/collapsed/g)).toHaveLength(10);
+    const on = describeScreen(closed, { ...DEFAULT_SCREEN, telling: true });
+    // The page itself and the one pop-up keep the word: neither is one of many that all say it.
+    expect(on.match(/collapsed/g)).toHaveLength(2);
+    expect(on).toContain('e20 popup "Plan" collapsed');
+    // One section open, and the word tells the others apart again.
+    const one = snap([page, ...texts, inPage(6, 'button', 'Pin', true), ...buttons.slice(1)]);
+    const told = describeScreen(one, { ...DEFAULT_SCREEN, telling: true });
+    expect(told).toContain('e6 button "Pin" expanded');
+    expect(told).toContain('e7 button "Pin" collapsed');
+    expect(told).not.toMatch(/text "Row 2" collapsed/);
   });
 
   it('keeps a screen of long texts within bounds, and gives the box with the cursor its share first', () => {

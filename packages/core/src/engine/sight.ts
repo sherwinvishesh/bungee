@@ -60,7 +60,7 @@ export interface SightInput {
   canCapture: boolean;
   /** The app is Bungee's own, excluded by the person or by default, or the window is private. */
   hidden: boolean;
-  /** The model needs to see something the list has no name for. */
+  /** Something has no name in the list, or a step left the list as it was. */
   wanted?: boolean;
 }
 
@@ -79,7 +79,7 @@ export function decideFrame(i: SightInput): { send: boolean; why: string } {
   // Fields are painted over from the element list. A list that was cut short may miss one.
   if (snap.truncated) return { send: false, why: 'the element list was cut short, so a password field might not be painted over' };
   if (o.policy === 'every-turn') return { send: true, why: 'screenshots are sent every turn' };
-  if (i.wanted) return { send: true, why: 'the model wants something that has no name in the list' };
+  if (i.wanted) return { send: true, why: 'the list alone is not enough for this step' };
   const thin = thinReason(snap);
   return thin ? { send: true, why: thin } : { send: false, why: 'the element list is enough' };
 }

@@ -100,7 +100,10 @@ let ACTIONABLE: Set<String> = ["button", "link", "textfield", "textarea", "secur
 
 func normRole(_ role: String, _ sub: String?) -> String {
     switch role {
-    case "AXButton", "AXDisclosureTriangle", "AXColorWell": return "button"
+    case "AXButton", "AXDisclosureTriangle", "AXColorWell":
+        // A native switch borrows the button's role and says what it is in the subrole.
+        if role == "AXButton", sub == "AXSwitch" || sub == "AXToggle", trying.contains("native-state") { return "switch" }
+        return "button"
     case "AXPopUpButton", "AXMenuButton": return "popup"
     case "AXLink": return "link"
     case "AXTextField", "AXDateField", "AXTimeField":
@@ -108,6 +111,7 @@ func normRole(_ role: String, _ sub: String?) -> String {
         if sub == "AXSearchField" { return "searchfield" }
         return "textfield"
     case "AXSecureTextField": return "securefield"
+    case "AXDateTimeArea" where trying.contains("native-date"): return "textfield"
     case "AXTextArea": return "textarea"
     case "AXComboBox": return "combobox"
     case "AXCheckBox": return sub == "AXSwitch" || sub == "AXToggle" ? "switch" : "checkbox"
@@ -192,6 +196,13 @@ func innerText(_ el: AXUIElement, depth: Int = 0) -> String? {
 }
 
 func checkedOf(_ v: CFTypeRef?) -> Any? {
+    if let s = v as? String, trying.contains("native-state") {
+        switch s.lowercased() {
+        case "1", "true", "on": return true
+        case "0", "false", "off": return false
+        default: return nil
+        }
+    }
     guard let n = v as? NSNumber else { return nil }
     switch n.intValue {
     case 0: return false
@@ -212,6 +223,9 @@ struct StoredSnapshot {
     var window: String?
     var known: [Known] = []
     var maxElements = 400
+    /// The behaviours being measured when this look was taken. Whatever is done with one of its
+    /// elements later is done the same way, whichever request came in between.
+    var trying = Set<String>()
 }
 
 /// Behaviours that are being measured (packages/core/src/engine/flags.ts), as named in the request
@@ -274,6 +288,10 @@ final class Walker {
     fileprivate var walkingPages = false
     /// The part of the page that shows, while a page is being walked.
     private var pageEdges: [CGRect] = []
+    /// `slivers`: the boxes around what is being walked on a page, outermost first, and where each is in the list.
+    private var boxes: [(frame: CGRect, at: Int?)] = []
+    /// Of a box that cuts things off, by its place in the list: the kinds of thing it cuts off, and where it is.
+    private var cutters: [Int: (kinds: Set<String>, frame: CGRect)] = [:]
     /// The open list in front of the window. It has been read already and is not read twice.
     fileprivate var openOne: AXUIElement?
     /// Controls on pages that a person would press, and how many of them say they can be.
@@ -281,6 +299,8 @@ final class Walker {
     private var pagePressable = 0
     /// The app shows a page with controls, and says of none of them that it can be pressed.
     var pageHalfAwake: Bool { pageControls > 0 && pagePressable == 0 }
+    /// A page was read and at least one of its controls says it can be pressed.
+    var pageAwake: Bool { pagePressable > 0 }
 
     init(deadline: Double, maxElements: Int, clipRect: CGRect?, focused: AXUIElement?, defaultButton: AXUIElement?) {
         self.deadline = deadline
@@ -320,8 +340,13 @@ final class Walker {
         // On a page, what has no area is not on the screen. Its children may still be.
         var unseen = false
         if walkingPages, trying.contains("pages-below"), let f = frame, role != "webarea" {
-            let seen = inView(f, edges: pageEdges)
+            let slivers = trying.contains("slivers")
+            let seen = inView(f, edges: slivers ? pageEdges + boxes.map(\.frame) : pageEdges, sliver: slivers ? 1 : 0)
             unseen = seen != .yes
+            if slivers, seen == .cutOff, let box = boxes.last(where: { cuts($0.frame, f, thin: f.height <= 1) }), let at = box.at {
+                out[at]["more"] = true
+                cutters[at, default: ([], box.frame)].kinds.insert(role)
+            }
             if seen == .cutOff && (ACTIONABLE.contains(role) || role == "text") { offscreen = true }
         }
 
@@ -331,11 +356,24 @@ final class Walker {
         if !secure {
             rawValue = axGet(el, "AXValue")
             if let s = rawValue as? String { value = s }
+            else if axRole == "AXDateTimeArea", role == "textfield" { value = dateValue(el) }
         }
         var name = nameOf(a, role: role, value: value)
         let actionable = ACTIONABLE.contains(role)
         if name.isEmpty && actionable && role != "textfield" && role != "textarea" && role != "searchfield" && role != "securefield" {
             name = innerText(el) ?? ""
+        }
+
+        // `rows-below`: a native table or outline that has more rows than it shows.
+        var shownRows: (rows: [AXUIElement], total: Int, from: Int)?
+        if trying.contains("rows-below"), !walkingPages, axRole == "AXTable" || axRole == "AXOutline" {
+            let all = axEls(el, "AXRows")
+            let seen = axEls(el, "AXVisibleRows")
+            if !seen.isEmpty, seen.count < all.count, all.count <= 5000 {
+                let first = all.firstIndex(where: { CFEqual($0, seen[0]) }) ?? 0
+                shownRows = (seen, all.count, first + 1)
+                offscreen = true
+            }
         }
 
         let include: Bool
@@ -365,6 +403,7 @@ final class Walker {
             if let f = form { d["form"] = f }
             if let db = defaultButton, CFEqual(db, el) { d["isDefault"] = true }
             if let desc = a["AXDescription"] as? String, !desc.isEmpty, desc != name { d["description"] = clip(desc, 200) }
+            if axRole == "AXDateTimeArea", role == "textfield" { d["description"] = "a date field: fill it as \(datePartsOf(el).form)" }
             if let sel = a["AXSelected"] as? Bool { d["selected"] = sel }
             if let ex = a["AXExpanded"] as? Bool { d["expanded"] = ex }
             switch role {
@@ -394,15 +433,39 @@ final class Walker {
                     if acts.contains("press") { pagePressable += 1 }
                 }
             } else { d["actions"] = [] as [String] }
+            if let r = shownRows { d["rows"] = ["total": r.total, "from": r.from, "to": r.from + r.rows.count - 1] }
             out.append(d)
             els.append(el)
             roles.append(role)
             names.append(clip(name, nameMax))
         }
         if dialogHere == false && axRole == "AXSheet" { dialogHere = true }
-        if LEAF_ROLES.contains(role) && !(role == "popup" && (a["AXExpanded"] as? Bool) == true) { return }
+        if LEAF_ROLES.contains(role) && !(role == "popup" && (a["AXExpanded"] as? Bool) == true) {
+            // A menu, a small panel or a sheet may hang under a control. It is on the screen, so it is read.
+            if trying.contains("open-list"), !walkingPages, role == "popup" || role == "button" {
+                for c in axEls(el, "AXChildren") {
+                    switch axStr(c, "AXRole") {
+                    case "AXMenu":
+                        for item in axEls(c, "AXChildren") {
+                            guard let title = axStr(item, "AXTitle"), !title.isEmpty else { continue }
+                            if addMenu(item, title: title, depth: depth + 1, parent: myRef, expanded: nil) == nil { return }
+                        }
+                    case "AXPopover", "AXSheet":
+                        walk(c, depth: depth + 1, parent: myRef, inDialog: true, form: formHere)
+                    default: break
+                    }
+                    if truncated { return }
+                }
+            }
+            return
+        }
         if role == "combobox" && (a["AXExpanded"] as? Bool) != true { return }
+        let boxed = walkingPages && role != "webarea" && frame != nil
+        if boxed, let f = frame { boxes.append((f, include ? out.count - 1 : nil)) }
+        defer { if boxed { boxes.removeLast() } }
         for c in axEls(el, "AXChildren") {
+            // Of a table that shows only some of its rows, only those rows are on the screen.
+            if let r = shownRows, axStr(c, "AXRole") == "AXRow", !r.rows.contains(where: { CFEqual($0, c) }) { continue }
             walk(c, depth: include ? depth + 1 : depth, parent: myRef, inDialog: dialogHere, form: formHere)
             if truncated { return }
         }
@@ -410,6 +473,20 @@ final class Walker {
 }
 
 extension Walker {
+    /// The list without what has left its box. Just after a scroll a browser may still give a row the
+    /// place it moved to, above or below the box that cuts it off, where a press would land on something
+    /// else. Only things of a kind the box is known to cut off, and directly in it: a menu that opens
+    /// from a row lies outside the box as well, and shows.
+    var shown: [[String: Any]] {
+        if cutters.isEmpty { return out }
+        return out.filter { d in
+            guard let p = d["parent"] as? String, let n = Int(p.dropFirst()), let c = cutters[n - 1],
+                  let role = d["role"] as? String, c.kinds.contains(role), let b = d["bounds"] as? [String: Any],
+                  let x = b["x"] as? Double, let y = b["y"] as? Double, let w = b["width"] as? Double, let h = b["height"] as? Double else { return true }
+            return !leftBox(CGRect(x: x, y: y, width: w, height: h), c.frame)
+        }
+    }
+
     /// The pages set aside by `walk`, in the order they were found.
     func walkPages() {
         walkingPages = true
@@ -423,13 +500,20 @@ extension Walker {
         pages = []
     }
 
-    /// What each thing in the list is, what it is called, and the text just before it.
+    /// What each thing in the list is, what it is called, and the texts just before and after it.
     var known: [Known] {
+        let isText: (Int) -> Bool = { !self.names[$0].isEmpty && (self.roles[$0] == "text" || self.roles[$0] == "heading") }
         var beside = ""
-        return zip(roles, names).map { role, name in
-            defer { if !name.isEmpty && (role == "text" || role == "heading") { beside = name } }
-            return Known(role: role, name: name, beside: beside)
+        var all: [Known] = roles.indices.map { i in
+            defer { if isText(i) { beside = names[i] } }
+            return Known(role: roles[i], name: names[i], beside: beside, inDialog: (out[i]["inDialog"] as? Bool) == true, control: ACTIONABLE.contains(roles[i]))
         }
+        var after = ""
+        for i in all.indices.reversed() {
+            all[i].after = after
+            if isText(i) { after = names[i] }
+        }
+        return all
     }
 
     /// The app's menus, read without opening them. A menu's commands are listed only once Bungee
@@ -594,20 +678,44 @@ func readWindow(_ appEl: AXUIElement, pid: pid_t, win: AXUIElement?, menus: Bool
 final class Woken {
     private var pids = Set<pid_t>()
     private let lock = NSLock()
+    private var closing = false
+    /// Which apps were asked, kept on disk: a helper that is killed can't tell them it is done,
+    /// so the next one does.
+    private let note = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("app.bungee.helper.woken")
+
+    private func write() {
+        let lines = pids.compactMap { pid in NSRunningApplication(processIdentifier: pid)?.bundleIdentifier.map { "\(pid) \($0)" } }
+        if lines.isEmpty { try? FileManager.default.removeItem(at: note) } else { try? lines.joined(separator: "\n").write(to: note, atomically: true, encoding: .utf8) }
+    }
+
+    /// Tells the apps an earlier helper asked, and never told it was done. Only an app that is
+    /// still the same one: a process number is used again.
+    func tidyUp() {
+        guard let text = try? String(contentsOf: note, encoding: .utf8) else { return }
+        for line in text.split(separator: "\n") {
+            let parts = line.split(separator: " ", maxSplits: 1)
+            guard parts.count == 2, let pid = pid_t(parts[0]), NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == String(parts[1]) else { continue }
+            _ = AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), "AXEnhancedUserInterface" as CFString, kCFBooleanFalse)
+        }
+        try? FileManager.default.removeItem(at: note)
+    }
 
     /// Asks once per app. False when it was asked before, when something else already asked, or when it won't.
     func wake(_ appEl: AXUIElement, pid: pid_t) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        if pids.contains(pid) || axBoolean(appEl, "AXEnhancedUserInterface") == true { return false }
+        if closing || pids.contains(pid) || axBoolean(appEl, "AXEnhancedUserInterface") == true { return false }
         guard AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) == .success else { return false }
         pids.insert(pid)
+        write()
         return true
     }
 
     func letGo() {
         lock.lock(); defer { lock.unlock() }
+        closing = true
         for pid in pids { _ = AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), "AXEnhancedUserInterface" as CFString, kCFBooleanFalse) }
         pids = []
+        write()
     }
 }
 let woken = Woken()
@@ -616,6 +724,7 @@ let WAKE_MS: Double = 5000
 func snapshot(_ p: Params) throws -> [String: Any] {
     takeTrying(p)
     guard AXIsProcessTrusted() else { throw HelperError(code: "permission", msg: "Accessibility permission is not granted.") }
+    settleMenu()
     let started = nowMs()
     let locked = screenLocked()
     let timeout = max(200, p.num("timeoutMs") ?? 3000)
@@ -636,7 +745,7 @@ func snapshot(_ p: Params) throws -> [String: Any] {
         _ = axStr(appEl, "AXRole")
         if AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success { usleep(150_000) }
     }
-    let focusedEl = axEl(appEl, "AXFocusedUIElement")
+    var focusedEl = axEl(appEl, "AXFocusedUIElement")
     let focusedSecure = focusedEl.map { (axStr($0, "AXSubrole") == "AXSecureTextField") } ?? false
     let secureFocus = focusedSecure || IsSecureEventInputEnabled()
 
@@ -656,16 +765,18 @@ func snapshot(_ p: Params) throws -> [String: Any] {
     var walker = read(started + timeout)
     if trying.contains("full-tree"), walker.pageHalfAwake, woken.wake(appEl, pid: pid) {
         let end = nowMs() + WAKE_MS
+        // While the app builds the full description, a look may find the page empty. That is not the end of it.
         repeat {
             usleep(200_000)
+            focusedEl = axEl(appEl, "AXFocusedUIElement")
             walker = read(nowMs() + timeout)
-        } while walker.pageHalfAwake && nowMs() < end
+        } while !walker.pageAwake && nowMs() < end
     }
     let id = snapshots.put(StoredSnapshot(pid: pid, elements: walker.els, roles: walker.roles, names: walker.names,
-                                          window: win.map { windowIdOf($0, pid: pid) }, known: walker.truncated ? [] : walker.known, maxElements: maxEls))
+                                          window: win.map { windowIdOf($0, pid: pid) }, known: walker.truncated ? [] : walker.known, maxElements: maxEls, trying: trying))
     var d: [String: Any] = [
         "id": id, "takenAt": Date().timeIntervalSince1970 * 1000, "app": appJSON(app),
-        "window": win.map { windowJSON($0, app: app) } ?? NSNull(), "elements": walker.out, "truncated": walker.truncated, "offscreen": walker.offscreen,
+        "window": win.map { windowJSON($0, app: app) } ?? NSNull(), "elements": walker.shown, "truncated": walker.truncated, "offscreen": walker.offscreen,
         "secureFocus": secureFocus, "screenLocked": locked, "elapsedMs": nowMs() - started,
     ]
     switch list {
@@ -701,6 +812,7 @@ func resolve(_ t: Params?) -> Resolved {
     guard let t, let sid = t.str("snapshotId"), let ref = t.str("ref"), let snap = snapshots.get(sid),
           ref.hasPrefix("e"), let idx = Int(ref.dropFirst()), idx >= 1, idx <= snap.elements.count else { return .gone }
     if ownPids.contains(snap.pid) { return .own }
+    trying = snap.trying
     var el = snap.elements[idx - 1]
     var attrs = axMany(el, BASE_ATTRS)
     if attrs?["AXRole"] == nil, let again = findAgain(snap, idx - 1) {
@@ -723,6 +835,14 @@ func resolve(_ t: Params?) -> Resolved {
     return .ok(el, pid: snap.pid, role: role)
 }
 
+func datePartsOf(_ el: AXUIElement) -> DateParts { DateParts(bits: (axGet(el, "AXDateTimeComponents") as? NSNumber)?.intValue) }
+
+/// What a native date field holds, as text. Nil for anything else.
+func dateValue(_ el: AXUIElement) -> String? {
+    guard trying.contains("native-date"), axStr(el, "AXRole") == "AXDateTimeArea", let d = axGet(el, "AXValue") as? Date else { return nil }
+    return dateText(d, datePartsOf(el))
+}
+
 func readState(_ el: AXUIElement, role: String) -> [String: Any] {
     var d: [String: Any] = [:]
     d["enabled"] = axBoolean(el, "AXEnabled") ?? true
@@ -739,7 +859,8 @@ func readState(_ el: AXUIElement, role: String) -> [String: Any] {
     case "slider", "stepper":
         if let n = v as? NSNumber { d["value"] = n.stringValue }
     default:
-        if var s = v as? String {
+        if role == "textfield", let s = dateValue(el) { d["value"] = s }
+        else if var s = v as? String {
             if role == "textfield" || role == "searchfield", s.hasSuffix("\n") { s.removeLast() }
             d["value"] = s
         }

@@ -7,10 +7,11 @@
 import { ACTION_VERBS, RISK_FLAGS, type ModelAction, type RiskFlag } from './types';
 import { webAddress } from './web';
 
-export const ACTION_ITEM_SCHEMA = {
+/** One action. `drag` and its `edge` are offered only while the switch for dragging is on. */
+const itemSchema = (drag: boolean) => ({
   type: 'object',
   properties: {
-    do: { type: 'string', enum: [...ACTION_VERBS] },
+    do: { type: 'string', enum: ACTION_VERBS.filter((v) => drag || v !== 'drag') },
     ref: { type: 'string' },
     name: { type: 'string' },
     x: { type: 'number' },
@@ -36,21 +37,29 @@ export const ACTION_ITEM_SCHEMA = {
     path: { type: 'string' },
     to: { type: 'string' },
     replace: { type: 'boolean' },
+    ...(drag ? { edge: { type: 'string', enum: ['top', 'bottom', 'left', 'right'] } } : {}),
   },
   required: ['do'],
   additionalProperties: false,
-} as const;
+});
 
-export const REPLY_SCHEMA = {
+const reply = (drag: boolean) => ({
   type: 'object',
   properties: {
     thought: { type: 'string' },
     goal: { type: 'string' },
-    actions: { type: 'array', items: ACTION_ITEM_SCHEMA, minItems: 1, maxItems: 8 },
+    actions: { type: 'array', items: itemSchema(drag), minItems: 1, maxItems: 8 },
   },
   required: ['thought', 'actions'],
   additionalProperties: false,
-} as const;
+});
+
+export const ACTION_ITEM_SCHEMA = itemSchema(false);
+export const REPLY_SCHEMA = reply(false);
+const REPLY_SCHEMA_WITH_DRAG = reply(true);
+
+/** The schema for a reply, by the switches that are on. */
+export const replySchema = (flags: Readonly<Record<string, boolean>> = {}): typeof REPLY_SCHEMA => (flags['drag'] ? REPLY_SCHEMA_WITH_DRAG : REPLY_SCHEMA);
 
 export type Validated = { ok: true; action: ModelAction; repaired: string[] } | { ok: false; error: string };
 
@@ -72,6 +81,9 @@ const VERB_ALIASES: Record<string, string> = {
   toggle: 'check',
   tick: 'check',
   choose: 'select',
+  drag_and_drop: 'drag',
+  dragdrop: 'drag',
+  drop: 'drag',
   pick: 'select',
   hotkey: 'key',
   keypress: 'key',
@@ -254,6 +266,15 @@ export function validateAction(raw: unknown): Validated {
       const text = str(o.text) ?? str(o.value);
       if (text !== undefined) return { ok: true, action: withRisk({ do: 'fill', ref, text }), repaired: [...repaired, 'set with text read as fill'] };
       return { ok: false, error: 'set needs "value": a number' };
+    }
+    case 'drag': {
+      const to = normaliseRef(o.to) ?? normaliseRef(o.onto);
+      if (!ref) return { ok: false, error: 'drag needs "ref": the element to carry' };
+      if (!to) return { ok: false, error: 'drag needs "to": the reference of the element to drop it on' };
+      if (to === ref) return { ok: false, error: 'drag needs two different elements' };
+      const edge = str(o.edge)?.toLowerCase();
+      if (edge !== undefined && !['top', 'bottom', 'left', 'right'].includes(edge)) return { ok: false, error: 'drag edge must be top, bottom, left or right' };
+      return { ok: true, action: withRisk({ do: 'drag', ref, to, ...(edge ? { edge: edge as 'top' | 'bottom' | 'left' | 'right' } : {}) }), repaired };
     }
     case 'key': {
       const keys = str(o.keys) ?? str(o.text);

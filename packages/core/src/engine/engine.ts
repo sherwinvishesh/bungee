@@ -7,10 +7,11 @@
 
 import { DriverError, modelToDesktop, type ActionReceipt, type AppInfo, type BrowserInfo, type DesktopDriver, type DriverAction, type ElementState, type Frame, type FrameGeometry, type InputMode, type ModelCoordinateSpace, type Rect, type Snapshot, type SnapshotElement, type Target, type UserInputEvent } from '@bungee/driver';
 import { changesSomething, describeAction, endsBatch, type ModelAction } from '../actions/types';
-import { REPLY_SCHEMA } from '../actions/schema';
+import { replySchema } from '../actions/schema';
 import { siteOf } from '../actions/web';
 import { readGoal, readThought } from '../actions/stream-parser';
 import { matchAppName, appNameCloseness } from './app-names';
+import { whatChanged } from './changes';
 import { codeTexts, evaluate, hasWords, type ApprovalLevel, type Verdict, parseCombo } from '../gate/gate';
 import { appMatches, DEFAULT_EXCLUDED_APPS, type AppEntry } from '../gate/apps';
 import { WELL_KNOWN_FOLDERS, type InstantStep, type OsFamily } from '../instant/commands';
@@ -22,11 +23,14 @@ import { resolveFlags, tryOut, type Flags } from './flags';
 import { findPlanted } from './planted';
 import { screenSoundsLike, soundsLike } from './sounds';
 import { recheckApproval } from './recheck';
+import { asksOnlyToPress } from './press-words';
+import { caretGoal, keepBreaks, movingKey, numberReadings, opensSomething, ownSeparators } from './text-care';
 import { decideFrame, DEFAULT_SIGHT, frameNote, type SightOptions } from './sight';
 import { resolveTarget } from './targeting';
 import { isWindowKey, planUndo } from './undo-plan';
 import { sayAction, sayDoing, snapBack, timeline, type SnapBackOptions, type SnapBackResult, type StepResult, type Timeline } from './snapback';
 import { isFileAction, type FileAction, type FileTools } from '../files/tools';
+import { plain } from '../plain';
 
 export type TaskStatus = 'done' | 'done-unconfirmed' | 'failed' | 'stopped' | 'paused' | 'needs-person' | 'limit' | 'previewed';
 export type StopReason = 'person' | 'escape' | 'time' | 'driver-died' | 'shutdown';
@@ -233,7 +237,11 @@ const TAIL_GRACE_MS = 400;
 /** A large app (an office suite, a photo editor) can take this long to start. */
 const OPEN_TIMEOUT_MS = 30_000;
 /** Same action on the same unchanged screen this many times: Bungee does not do it, and tells the model to find another way. */
+/** `honest-notes`: keys whose work shows nothing on the screen: saving, and copying. */
+const SHOWS_NOTHING: ReadonlySet<string> = new Set(['cmd+s', 'ctrl+s', 'cmd+c', 'ctrl+c']);
 const REPEAT_LIMIT = 3;
+/** `moving-keys`: how often a key that moves the focus or the caret may follow itself. */
+const MOVING_REPEAT_LIMIT = 12;
 /** This many of those in one task, and the task has failed. */
 const STUCK_LIMIT = 3;
 /** Doing one of these again straight after it worked changes nothing (or, for an address, opens it twice). */
@@ -277,8 +285,11 @@ interface Turn {
  * are taken out: they belong to a screen that is gone.
  */
 export function rememberedScreen(screen: string, app: string): string {
-  const body = screen.replace(/^(\s*)e\d+ /gm, '$1').slice(0, 6000);
-  return `(The last screen you saw of ${app} is below without references, so you still have what it showed. Switch back to it to act there.)\n${body}`;
+  const whole = screen.replace(/^(\s*)e\d+ /gm, '$1');
+  let body = whole.slice(0, 6000);
+  // A screen cut short must still end as a screen: what Bungee says next is not part of it.
+  if (body.length < whole.length && body.lastIndexOf('<screen>') > body.lastIndexOf('</screen>')) body = `${body.slice(0, body.lastIndexOf('\n') + 1 || body.length)}(The rest of that screen is left out.)\n</screen>`;
+  return `(The last screen you saw of ${plain(app)} is below without references, so you still have what it showed. Switch back to it to act there.)\n${body}`;
 }
 
 class Stopped extends Error {
@@ -331,6 +342,16 @@ interface Running {
   stuck: number;
   /** The model wanted to click something with no name: show it a picture next turn. */
   wantsPicture: boolean;
+  /** A click on something with no name was turned down once, until a picture has been sent. */
+  warnedNoName: boolean;
+  /** `line-end`: the text box, and the length of its text, where an Enter on the empty last line was held back. */
+  lineEnd: string | null;
+  /** `unknown-state`: boxes pressed once whose on or off Bungee could not read afterwards. */
+  blind: Set<string>;
+  /** `last-look`: how often the model was shown a picture when it was about to give up. */
+  looks: number;
+  /** `last-look`: the window whose list fell short once, so the picture stays on while it is in front. */
+  keepLooking: string | null;
   turns: number;
   usage: Usage;
   done: string[];
@@ -366,6 +387,8 @@ interface Running {
   toggled: Map<string, { name: string; on: boolean }>;
   /** Words went out as key presses while the screen did not show what had focus, and nothing known has been acted on since. */
   unseenWords: boolean;
+  /** A step the gate or the person said no to, while nothing has been done since. */
+  barred: string | null;
   /** The last look at the window, as a fingerprint without focus and one of where things are, while nothing is known to have changed it since. */
   look: string | null;
   paused: boolean;
@@ -384,6 +407,14 @@ const HELD_MS = 3000;
 /** The keys that close one tab or document. */
 const CLOSES_ONE = new Set(['cmd+w', 'ctrl+w']);
 
+export { asksOnlyToPress } from './press-words';
+
+/** `plus-key`: "cmd+plus", and "cmd++" where the last sign is the key itself, are the key that carries the plus sign. */
+export function withPlusKey(keys: string): string {
+  const named = keys.trim() === '+' ? 'plus' : keys.replace(/\+\s*\+\s*$/, '+plus');
+  return named.replace(/(^|\+)\s*plus\s*$/i, '$1=');
+}
+
 /** Whether the request says little more than this element's name: "click LM2" for a button called "lm2". */
 export function onlyNames(request: string, name: string): boolean {
   const words = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -394,6 +425,16 @@ export function onlyNames(request: string, name: string): boolean {
 
 /** Words that ask for one more of something, however many are there already. */
 const ASKS_FOR_ONE_MORE = /\b(?:new|another|one more|again)\b/i;
+
+/** `press-only`: the kinds of control a press of which can be the whole task. */
+const PRESSED_AND_DONE: ReadonlySet<string> = new Set(['button', 'link', 'menuitem', 'tab', 'checkbox', 'switch', 'radio', 'image', 'listitem', 'row', 'cell']);
+
+/** `last-look`: the most pictures a task gets because the model was about to give up. */
+const MAX_LAST_LOOKS = 2;
+const LOOK_BEFORE_CANT =
+  'Not given up yet. If a picture of the window is attached below, look at it first: it can show what the list leaves out, such as whether something is on, a control with no name, or what your last step really did. If it shows a way, take it. If there is still no way, say fail again.';
+const LOOK_BEFORE_ASKING =
+  'Not asked yet. If a picture of the window is attached below, look at it first: it may answer your question. If it does, go on. If only the person can answer, ask again.';
 
 export class Engine {
   private readonly now: () => number;
@@ -719,6 +760,11 @@ export class Engine {
       settled: null,
       stuck: 0,
       wantsPicture: false,
+      warnedNoName: false,
+      lineEnd: null,
+      blind: new Set(),
+      looks: 0,
+      keepLooking: null,
       turns: 0,
       usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
       done: [],
@@ -742,6 +788,7 @@ export class Engine {
       codes: new Set(),
       toggled: new Map(),
       unseenWords: false,
+      barred: null,
       look: null,
       paused: false,
       pressedKeys: false,
@@ -799,6 +846,7 @@ export class Engine {
     let notes: string[] = [];
     let emptyTurns = 0;
     let rejectedDone = 0;
+    let askedNothingDone = false;
     let askedEvidence = false;
     // What the last step was, while nothing on the screen shows that it worked.
     let noEffect: string | null = null;
@@ -806,9 +854,11 @@ export class Engine {
     let askedClick = false;
     // A click, key or scroll the app reacted to, and the screen from before it. Apps announce
     // things that change nothing a person can see, so the next look has the last word.
-    let reacted: { described: string; doing: string; look: string } | null = null;
+    let reacted: { described: string; doing: string; look: string; quiet?: boolean } | null = null;
     const repeats = new Map<string, number>();
     const seenLook = new Map<string, string>();
+    // The screen the last steps were chosen on, while one of them did something.
+    let actedOn: Snapshot | null = null;
     r.hears = true;
 
     for (;;) {
@@ -838,12 +888,19 @@ export class Engine {
         r.goalDue = true;
         rejectedDone = 0;
         askedEvidence = false;
+        askedNothingDone = false;
+        // What was refused belonged to the words before these.
+        r.barred = null;
         repeats.clear();
         seenLook.clear();
       }
       if (reacted && look(snap) === reacted.look) {
-        notes.push(`The screen below is the same as before your last step (${reacted.described}), so it probably did nothing. Do not repeat it: take a different way.`);
-        didNotWork(r, reacted.doing, NOTHING_CHANGED);
+        // A save or a copy shows nothing when it works. Calling that a failure sends the model looking for another way to do what is done.
+        if (reacted.quiet && r.o.flags['honest-notes']) notes.push(`The screen below is the same as before your last step (${reacted.described}). That is usual for a save or a copy, which show nothing when they work: do not take it for a failure, and do not do it again.`);
+        else {
+          notes.push(`The screen below is the same as before your last step (${reacted.described}), so it probably did nothing. Do not repeat it: take a different way.`);
+          didNotWork(r, reacted.doing, NOTHING_CHANGED);
+        }
       }
       reacted = null;
       let changedSinceLook = false;
@@ -851,9 +908,13 @@ export class Engine {
       // a fill, a type or a click into a field, the gate judges Enter by that field instead.
       let keysGo: SnapshotElement | null = null;
       this.reportPlanted(r, snap);
+      if (r.keepLooking !== null && snap.window?.id === r.keepLooking) r.wantsPicture = true;
       const frame = await this.frameFor(r, snap);
       r.frame = frame?.geometry ?? null;
-      const screen = frame ? `${this.screenFor(snap, r.o)}\n${frameNote(frame.geometry, r.points)}` : this.screenFor(snap, r.o);
+      // What the last steps changed. Nothing is named from inside a window Bungee does not look into.
+      const changed = actedOn && r.o.flags['what-changed'] && !this.hidden(snap, r.o) && !this.hidden(actedOn, r.o) ? whatChanged(actedOn, snap) : undefined;
+      actedOn = null;
+      const screen = frame ? `${this.screenFor(snap, r.o, changed)}\n${frameNote(frame.geometry, r.points)}` : this.screenFor(snap, r.o, changed);
 
       // 2. Ask the model.
       this.setState(r.task, 'thinking');
@@ -929,16 +990,26 @@ export class Engine {
             const sumMissing = sum && !screenShows(visible, sum.value) ? `The task asks for ${sum.text}, which is ${sum.value}, but nothing on the screen shows ${sum.value}. Look at what the screen shows. If it is wrong, start again and check each reference's name before pressing it.` : null;
             const noEvidence = !askedEvidence && r.steps > r.fileSteps + r.sureSteps && !(a.evidence ?? []).length ? 'You said done without naming, in evidence, the references on the current screen that show the task is finished. Look at the screen below and name them, or carry on if it is not finished.' : null;
             const oneMore = !r.steps && ASKS_FOR_ONE_MORE.test(r.asked) ? 'You said done without doing anything, but the task asks for a new or further one. One that was already there does not count: do it now. Say done again only if the task really asks for nothing to be done.' : null;
-            const slip = (a.summary ? (arithmeticSlip(a.summary) ?? resultNotShown(a.summary, visible)) : null) ?? sumMissing ?? (noEffect && `Your last step (${noEffect}) changed nothing Bungee could see, so it ${askedClick ? 'may' : 'probably did'} not ${askedClick ? 'have worked' : 'work'}. ${askedClick ? 'It was the click the person asked for, so do not click anything else in its place. Say done again, and say in your summary that nothing visible changed.' : 'If the screen below really shows the result, say done again. If not, do it another way.'}`) ?? oneMore ?? noEvidence;
+            // `did-something`: done with nothing done, on a request that is not a question, while part of the window is out of view.
+            const nothingDone = r.o.flags['did-something'] && !askedNothingDone && !r.steps && snap.offscreen === true && !this.hidden(snap, r.o) && !/\?\s*$/.test(r.asked.trim())
+              ? 'You said done without doing anything, and part of this window is out of view. If the task asks for something to be done, what it needs may be there: scroll and look before you answer. If the task was only a question, or nothing needs doing, say done again.'
+              : null;
+            const slip = (a.summary ? (arithmeticSlip(a.summary, r.o.flags['grouped-digits']) ?? resultNotShown(a.summary, visible)) : null) ?? sumMissing ?? (noEffect && `Your last step (${noEffect}) changed nothing Bungee could see, so it ${askedClick ? 'may' : 'probably did'} not ${askedClick ? 'have worked' : 'work'}. ${askedClick ? 'It was the click the person asked for, so do not click anything else in its place. Say done again, and say in your summary that nothing visible changed.' : 'If the screen below really shows the result, say done again. If not, do it another way.'}`) ?? oneMore ?? nothingDone ?? noEvidence;
             noEffect = null;
             if (slip && rejectedDone < 2) {
               rejectedDone += 1;
               if (slip === noEvidence) askedEvidence = true;
+              if (slip === nothingDone) askedNothingDone = true;
               // The buttons pressed help only with a wrong result, not with missing evidence.
               notes.push(r.pressed.length && slip !== noEvidence ? `${slip} The last buttons pressed were, in order: ${r.pressed.map((n) => JSON.stringify(n)).join(', ')}.` : slip);
               break;
             }
             endTurn = this.finish(r, a, snap);
+            break;
+          }
+          // A question before any step is about the request. One after a step is about the screen.
+          if ((a.do === 'fail' || (a.do === 'ask' && r.steps > 0)) && this.lastLook(r, snap, frame !== null)) {
+            notes.push(a.do === 'fail' ? LOOK_BEFORE_CANT : LOOK_BEFORE_ASKING);
             break;
           }
           if (a.do === 'fail') {
@@ -965,7 +1036,9 @@ export class Engine {
           const seen = repeats.has(key) && seenLook.get(key) !== nowLook ? 1 : (repeats.get(key) ?? 0) + 1;
           repeats.set(key, seen);
           seenLook.set(key, nowLook);
-          if (seen >= REPEAT_LIMIT) {
+          // A key that moves the focus, the caret or a selection changes something Bungee does not compare.
+          const limit = a.do === 'key' && r.o.flags['moving-keys'] && movingKey(parseCombo(a.keys).key) ? MOVING_REPEAT_LIMIT : REPEAT_LIMIT;
+          if (seen >= limit) {
             r.stuck += 1;
             if (r.stuck >= STUCK_LIMIT) {
               endTurn = this.result(r, 'failed', `I could not finish this. ${sayDoing(a, nameOf(a, snap))} did nothing, and I found no other way.`);
@@ -983,10 +1056,13 @@ export class Engine {
           }
           if (outcome.note) notes.push(outcome.note);
           if (outcome.kind === 'acted') {
+            actedOn = snap;
             noEffect = outcome.unconfirmed && !mediaKey(a) ? describeAction(a) : null;
+            // The list has nothing to say about this step, so the next turn looks at the window itself.
+            if (noEffect && r.o.flags['look-harder']) r.wantsPicture = true;
             askedClick = outcome.asked === true;
             changedSinceLook = true;
-            reacted = !outcome.note && !outcome.unconfirmed && (a.do === 'click' || a.do === 'key' || a.do === 'scroll') ? { described: describeAction(a), doing: sayDoing(a, nameOf(a, snap)), look: look(snap) } : null;
+            reacted = !outcome.note && !outcome.unconfirmed && (a.do === 'click' || a.do === 'key' || a.do === 'scroll') ? { described: describeAction(a), doing: sayDoing(a, nameOf(a, snap)), look: look(snap), quiet: a.do === 'key' && SHOWS_NOTHING.has(parseCombo(a.keys).canonical) } : null;
             rejectedDone = 0;
             keysGo = focusAfter(a, snap, keysGo);
           }
@@ -1057,6 +1133,22 @@ export class Engine {
       return { kind: 'not-acted', note: `Not done: ${described}. ${res.message}` };
     }
     const el = res.element;
+    // A drag has a second end, and both must be on the screen now.
+    let onto: { element: SnapshotElement; target: Target } | null = null;
+    if (a.do === 'drag') {
+      const why = !r.o.flags['drag']
+        ? 'drag is not an action Bungee performs.'
+        : this.hidden(snap, r.o)
+          ? 'Bungee does not act inside this app.'
+          : null;
+      const end = why ? null : resolveTarget({ do: 'click', ref: a.to }, snap);
+      const problem = why ?? (end && !end.ok ? end.message : !end?.ok || !end.element || !end.target || !el ? 'A drag needs two elements on the screen.' : !el.bounds || !end.element.bounds ? 'One of the two has no place on the screen, so there is nothing to drag from or to.' : null);
+      if (problem || !end?.ok || !end.element || !end.target) {
+        this.emit({ type: 'step', task: r.task, step: null, described, status: 'skipped', reason: problem ?? '' });
+        return { kind: 'not-acted', note: `Not done: ${described}. ${problem}` };
+      }
+      onto = { element: end.element, target: end.target };
+    }
     const browser = a.do === 'go' ? await this.browserFor(a, snap, r.o) : null;
     // A web address goes to the browser, whatever is in front now.
     const app = a.do === 'go' ? (browser ? { ...browser, isOwn: false } : null) : snap.app;
@@ -1064,9 +1156,29 @@ export class Engine {
     const toggleKey = el && (el.role === 'checkbox' || el.role === 'switch') ? `${snap.window?.id ?? ''}|${el.role}|${el.name}|${findAgain(snap, el).nth}` : null;
     const flipped = toggleKey ? r.toggled.get(toggleKey) : undefined;
     if (flipped && a.do === 'click') {
-      const why = `"${flipped.name}" is already ${flipped.on ? 'on' : 'off'}. Bungee switched it earlier in this task, and another click would switch it back.`;
+      const why = `"${plain(flipped.name)}" is already ${flipped.on ? 'on' : 'off'}. Bungee switched it earlier in this task, and another click would switch it back.`;
       this.emit({ type: 'step', task: r.task, step: null, described, status: 'skipped', reason: why });
       return { kind: 'not-acted', note: `Not done: ${described}. ${why} If it really should be ${flipped.on ? 'off' : 'on'} now, use check with on: ${!flipped.on}. Otherwise check whether the task is done.` };
+    }
+    // `unknown-state`: a box pressed once, whose state could not be read then and can't be now. A second press would undo the first.
+    if (toggleKey && r.blind.has(toggleKey) && (a.do === 'click' || a.do === 'check') && el && el.checked === undefined) {
+      const why = 'Bungee pressed it once already in this task and can not read whether it is on or off. Another press could switch it back.';
+      this.emit({ type: 'step', task: r.task, step: null, described, status: 'skipped', reason: why });
+      return { kind: 'not-acted', note: `Not done: ${described}. ${why} Go by another sign on the screen, or tell the person what you could not confirm.` };
+    }
+    // `line-end`: the text already ends with a line break and the caret is after it, on an empty last line.
+    if (a.do === 'key' && r.o.flags['line-end'] && el && res.target && !el.secure && parseCombo(a.keys).canonical === 'enter') {
+      const at = await this.d.driver.readState(res.target).catch(() => null);
+      const text = at?.value;
+      if (typeof text === 'string' && text.endsWith('\n') && at?.selection && at.selection.start === at.selection.end && at.selection.end >= text.length) {
+        const here = `${el.ref}|${text.length}`;
+        if (r.lineEnd !== here) {
+          r.lineEnd = here;
+          const why = 'The text already ends with a line break, and the caret is after it, on an empty last line. What is typed now starts a new line.';
+          this.emit({ type: 'step', task: r.task, step: null, described, status: 'skipped', reason: why });
+          return { kind: 'not-acted', note: `Not done: ${described}. ${why} Enter here would leave an empty line above it. If an empty line is wanted, press enter again.` };
+        }
+      }
     }
     // It worked a moment ago and nothing has been done since. Doing it again would only open a page twice.
     const same = ONCE.has(a.do) ? JSON.stringify(a) : null;
@@ -1077,16 +1189,19 @@ export class Engine {
     }
     // A control with no name, and no picture to tell what it is. It could be anything, even the
     // button that closes the window, so nothing is pressed on a guess.
-    const guess = a.do === 'click' && !!el && !el.name && !el.description && !r.frame;
-    if (guess && !r.wantsPicture) {
+    // A drag is a guess when either of its ends is one.
+    const nameless = (e: SnapshotElement | null | undefined): boolean => !!e && !e.name && !e.description;
+    const guess = !r.frame && ((a.do === 'click' && nameless(el)) || (a.do === 'drag' && (nameless(el) || nameless(onto?.element))));
+    if (guess && !r.warnedNoName) {
+      r.warnedNoName = true;
       r.wantsPicture = true;
       const why = 'It has no name, so there is no telling what it does.';
       this.emit({ type: 'step', task: r.task, step: null, described, status: 'skipped', reason: why });
       return { kind: 'not-acted', note: `Not done: ${described}. ${why} Use a shortcut, a menu, a web address or an element with a name. If a screenshot is attached below, you may click it once the picture shows what it is.` };
     }
-    const verdict = evaluate({
-      action: a,
-      target: el,
+    const gate = (action: ModelAction, target: SnapshotElement | null): Verdict => evaluate({
+      action,
+      target,
       ...(guess ? { guess } : {}),
       ...(r.unseenWords ? { unseenWords: true } : {}),
       snapshot: a.do === 'go' ? null : snap,
@@ -1100,12 +1215,15 @@ export class Engine {
       extraExcludedApps: r.o.extraExcludedApps,
       screenLocked: snap.screenLocked === true,
     });
+    // A drag is guarded at least as well as a click on either of its ends: dropping on a bin asks, as pressing it would.
+    const verdict = onto && el ? strictest([gate(a, el), gate({ do: 'click', ref: el.ref }, el), gate({ do: 'click', ref: onto.element.ref }, onto.element)]) : gate(a, el);
     const targetInfo = el ? { name: el.name, role: el.role, ...(el.bounds ? { bounds: el.bounds } : {}) } : null;
-    const label = sayAction(a, el?.name || null) ?? undefined;
-    const doing = sayDoing(a, el?.name || null);
+    const label = sayAction(a, el?.name || null, onto?.element.name || null) ?? undefined;
+    const doing = sayDoing(a, el?.name || null, onto?.element.name || null);
 
     if (verdict.decision === 'never') {
       didNotWork(r, doing, verdict.why);
+      r.barred = described;
       this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'refused', reason: verdict.why, target: targetInfo });
       if (verdict.rule === 'screen-locked') return { kind: 'stop', result: this.lockedResult(r) };
       this.emit({ type: 'note', task: r.task, text: `I won't do that: ${verdict.why}` });
@@ -1125,11 +1243,13 @@ export class Engine {
       const frontThen = await this.frontmostApp();
       if (gen !== this.generation || r.ac.signal.aborted) return { kind: 'stale' };
       const picture = () => this.pictureOf(r, snap, el, res.point);
-      const answer = await this.ask(r, { task: r.task, action: a, described, app: app?.name ?? null, target: targetInfo, verdict, snapshotId: snap.id, picture });
+      // The person is asked about both ends of a drag: where it lands may be the reason for asking.
+      const answer = await this.ask(r, { task: r.task, action: a, described: onto ? `${described}: ${doing}` : described, app: app?.name ?? null, target: targetInfo, verdict, snapshotId: snap.id, picture });
       if (gen !== this.generation) return { kind: 'stale' };
       if (answer !== 'yes') {
         const why = answer === 'timeout' ? 'No answer came in time, so I did not do it.' : 'You said no.';
         didNotWork(r, doing, why);
+        r.barred = described;
         this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'declined', reason: why, target: targetInfo });
         return { kind: 'not-acted', final: true, note: `The person did not approve: ${described}. ${why} Do not try it again unless they ask.` };
       }
@@ -1138,6 +1258,8 @@ export class Engine {
       const again = await this.lookAgain(r, snap);
       if (gen !== this.generation || r.ac.signal.aborted) return { kind: 'stale' };
       let re = again ? recheckApproval(seen, again, el, res.point) : { changed: true, why: 'Bungee could not look at the screen again.' };
+      // A drag was approved for both of its ends.
+      if (again && !re.changed && onto) re = recheckApproval(seen, again, onto.element);
       // The look again is of the same window, wherever it is now. A click or key press goes to whatever is in front.
       const frontNow = await this.frontmostApp();
       if (!re.changed && frontThen && !frontNow) re = { changed: true, why: 'Bungee could not tell which app is in front.' };
@@ -1145,7 +1267,7 @@ export class Engine {
       if (re.changed) {
         const why = `The screen changed after you said yes. ${re.why ?? ''}`.trim();
         this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'skipped', reason: why, target: targetInfo });
-        this.emit({ type: 'note', task: r.task, text: `I did not go ahead with ${el?.name ? `"${el.name.slice(0, 60)}"` : described}. ${why}` });
+        this.emit({ type: 'note', task: r.task, text: `I did not go ahead with ${el?.name ? `"${plain(el.name, 60)}"` : described}. ${why}` });
         return { kind: 'not-acted', final: true, note: `Cancelled after the person said yes: ${described}. The screen changed while they were deciding. ${re.why ?? ''} Look at the new screen, and ask again only if it is still what they want.` };
       }
     }
@@ -1162,6 +1284,15 @@ export class Engine {
       }
       // The person may have touched the mouse meanwhile.
       if (!(await this.handsOff(r, gen))) return { kind: 'stale' };
+    }
+    // `keep-breaks`: a text written back on one line keeps the line breaks the field had.
+    let keptBreaks = 0;
+    if (a.do === 'fill' && r.o.flags['keep-breaks'] && typeof before?.value === 'string' && !(before.value.length > 2000 && before.value.endsWith('…'))) {
+      const kept = keepBreaks(before.value, a.text);
+      if (kept.kept > 0) {
+        a = { ...a, text: kept.text };
+        keptBreaks = kept.kept;
+      }
     }
     const frontmost = await this.frontmostApp();
     const clipboard = a.do === 'key' ? await this.d.driver.readClipboard().catch(() => null) : null;
@@ -1187,7 +1318,8 @@ export class Engine {
     }
 
     const titles = a.do === 'go' && browser ? await this.titlesOf(browser.appId) : new Set<string>();
-    const driverAction = await this.toDriverAction(a, res, el, app && !app.isOwn ? app.appId : null);
+    const driverAction: DriverAction | { problem: string } =
+      a.do === 'drag' ? (onto && res.target ? { kind: 'drag', target: res.target, onto: onto.target, ...(a.edge ? { edge: a.edge } : {}) } : { problem: 'nothing to drag' }) : await this.toDriverAction(a, res, el, app && !app.isOwn ? app.appId : null, r.o.flags['plus-key'] === true);
     let receipt: ActionReceipt;
     if ('problem' in driverAction) {
       receipt = { ok: false, delivered: 'none', reason: 'target-gone', detail: driverAction.problem, elapsedMs: 0 };
@@ -1202,7 +1334,10 @@ export class Engine {
     else if (el || SEEN_FOR_ITSELF.has(a.do) || (a.do === 'key' && parseCombo(a.keys).key === 'enter')) r.unseenWords = false;
     if (!receipt.ok) {
       this.d.journal.outcome(r.task, step, { ok: false, reason: receipt.reason ?? 'driver-error' });
-      const note = failureNote(described, receipt);
+      // "The app does not allow that" is not known: Bungee's own way of choosing failed. The list may still work by hand.
+      const note = a.do === 'select' && receipt.reason === 'not-supported' && r.o.flags['honest-notes']
+        ? `Not done: ${described}. Bungee could not choose it that way${receipt.detail ? ` (${plain(receipt.detail, 120)})` : ''}. The list may still work as it does for a person: click it to open it and click the option, or click it and type the first letters of the option.`
+        : failureNote(described, receipt);
       this.emit({ type: 'step', task: r.task, step, described, label, status: 'failed', reason: note, target: targetInfo });
       if (receipt.reason === 'screen-locked') return { kind: 'stop', result: this.lockedResult(r) };
       // Without the helper's own detail, which is for the model. A step the person interrupted was not a try.
@@ -1218,6 +1353,12 @@ export class Engine {
 
     const quiet = await this.d.driver.waitForQuiet(r.o.quiet);
     const check = a.do === 'go' && browser ? await this.checkWentTo(r, a.url, browser, titles) : await this.check(r, a, res.target, quiet.events, before, snap, receipt);
+    // `shortcut-looks`: a shortcut that may open something ends the reply's steps, so the next one is chosen on the screen it left.
+    const combo = a.do === 'key' ? parseCombo(a.keys) : null;
+    const looksAfter = !!combo && r.o.flags['shortcut-looks'] === true && opensSomething(combo.mods, combo.key);
+    if (keptBreaks) check.note = [check.note, `Bungee kept ${keptBreaks} line ${keptBreaks === 1 ? 'break' : 'breaks'} of this text that your text had as spaces. The screen may show them as spaces too.`].filter(Boolean).join(' ');
+    // `unknown-state`: remember a box that was pressed and whose state can't be read.
+    if (toggleKey && r.o.flags['unknown-state'] && (a.do === 'click' || a.do === 'check') && check.after && check.after.checked === undefined) r.blind.add(toggleKey);
     if (check.confirmed) {
       r.settled = same;
       if (SEEN_FOR_ITSELF.has(a.do)) r.sureSteps += 1;
@@ -1225,10 +1366,17 @@ export class Engine {
     } else if (!mediaKey(a)) didNotWork(r, doing, NOTHING_CHANGED);
     r.did.push(a.do === 'go' ? `Opened ${a.url}` : (label ?? described));
     // A click or a key can close the window it was meant for. The model must know at once, before it does that to the next one.
-    const closed = (a.do === 'click' || a.do === 'key') && snap.window && !snap.window.popup ? await this.closedWindow(snap.window.id) : false;
+    let closed = (a.do === 'click' || a.do === 'key') && snap.window && !snap.window.popup ? await this.closedWindow(snap.window.id) : false;
+    // A window that is off the list of windows for a moment (a menu of its own is up, or it was minimised) is not closed.
+    // If a look at the same app still finds a window of that name, nothing is said.
+    if (closed && r.o.flags['honest-notes']) {
+      const again = await this.lookAgain(r, snap);
+      if (again?.window && again.window.title === snap.window!.title) closed = false;
+    }
     if (closed) check.note = `That closed the window "${clipTitle(snap.window!.title)}". If the person did not ask for that, do not do it again: tell them in your summary. The screen below may be a different window.`;
     // The person named this very thing. Without a word here the model tends to go on clicking when nothing seems to change.
-    const asked = r.hears && a.do === 'click' && !!el?.name && onlyNames(r.asked, el.name);
+    // With `press-only`: only for something that is pressed, not for plain text nor for what merely opens a list.
+    const asked = r.hears && a.do === 'click' && !!el?.name && (r.o.flags['press-only'] ? PRESSED_AND_DONE.has(el.role) && asksOnlyToPress(r.asked, el.name) : onlyNames(r.asked, el.name));
     if (asked) check.note = [check.note, `You clicked ${JSON.stringify(el!.name.slice(0, 60))}, which is what the person named. If that click was all they asked for, say done now, even if little changed. Do not click other things to make something happen.`].filter(Boolean).join(' ');
     const closedTab = r.hears && a.do === 'key' && !closed && check.confirmed && CLOSES_ONE.has(parseCombo(a.keys).canonical);
     if (closedTab) check.note = [check.note, 'That closed the one tab or document that was in front. What the screen shows now is a different one that was behind it. If the person asked to close one, say done: do not close this one or ask about it.'].filter(Boolean).join(' ');
@@ -1248,8 +1396,9 @@ export class Engine {
     });
     r.done.push(described);
     if (a.do === 'click' && targetInfo?.name) r.pressed = [...r.pressed.slice(-11), targetInfo.name];
+    r.barred = null;
     this.emit({ type: 'step', task: r.task, step, described, label, status: 'done', reversibility: plan.reversibility, target: targetInfo, ...(res.point ? { point: res.point } : {}) });
-    return { kind: 'acted', ...(check.note ? { note: check.note } : {}), ...(check.confirmed ? {} : { unconfirmed: true }), ...(asked ? { asked } : {}), endBatch: closed || asked || closedTab || approved || verdict.decision === 'ask' };
+    return { kind: 'acted', ...(check.note ? { note: check.note } : {}), ...(check.confirmed ? {} : { unconfirmed: true }), ...(asked ? { asked } : {}), endBatch: closed || (asked && !r.o.flags['press-only']) || closedTab || approved || verdict.decision === 'ask' || ('stop' in check && check.stop === true) || looksAfter };
   }
 
   /**
@@ -1309,6 +1458,7 @@ export class Engine {
     const verdict = evaluate({ action: a, target: null, snapshot: null, app: null, window: null, os: this.d.os, personWords: r.personWords.join('\n'), level: r.o.level, extraExcludedApps: r.o.extraExcludedApps, screenLocked: snap.screenLocked === true });
     const targetInfo = { name: p.name, role: p.kind };
     if (verdict.decision === 'never') {
+      r.barred = described;
       this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'refused', reason: verdict.why, target: targetInfo });
       if (verdict.rule === 'screen-locked') return { kind: 'stop', result: this.lockedResult(r) };
       return { kind: 'not-acted', note: `Refused: ${described}. ${verdict.why}` };
@@ -1325,6 +1475,7 @@ export class Engine {
       if (gen !== this.generation) return { kind: 'stale' };
       if (answer !== 'yes') {
         const why = answer === 'timeout' ? 'No answer came in time, so I did not do it.' : 'You said no.';
+        r.barred = described;
         this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'declined', reason: why, target: targetInfo });
         return { kind: 'not-acted', note: `The person did not approve: ${described}. ${why} Do not try it again unless they ask.` };
       }
@@ -1378,6 +1529,7 @@ export class Engine {
     }
     this.d.journal.outcome(r.task, step, { ok: true, confirmed: done.confirmed, undo: done.undo });
     r.done.push(described);
+    r.barred = null;
     this.emit({ type: 'step', task: r.task, step, described, label, status: 'done', reversibility: 'can', target: targetInfo });
     // A file manager window can take a moment to show a change; the check on disk is what counts.
     const note = done.confirmed ? `Done and checked on disk: ${described}. A file manager window may not show it yet; trust this check over the window.` : `After ${described}, Bungee could not confirm the result. Check with list before going on.`;
@@ -1414,6 +1566,7 @@ export class Engine {
     if (frontmost) undo.push({ kind: 'activate-app', appId: frontmost.appId });
     this.d.journal.outcome(r.task, step, { ok: true, confirmed: true, undo });
     r.done.push(described);
+    r.barred = null;
     this.emit({ type: 'step', task: r.task, step, described, label: `Opened the folder ${path}`, status: 'done', reversibility: 'can' });
     return null;
   }
@@ -1438,7 +1591,7 @@ export class Engine {
   }
 
   /** `appId` is the app the step was decided for. Clicks at a point and key presses carry it, so they cannot land in another app. */
-  private async toDriverAction(a: ModelAction, res: Extract<ReturnType<typeof resolveTarget>, { ok: true }>, el: SnapshotElement | null, appId: string | null): Promise<DriverAction | { problem: string }> {
+  private async toDriverAction(a: ModelAction, res: Extract<ReturnType<typeof resolveTarget>, { ok: true }>, el: SnapshotElement | null, appId: string | null, plusKey = false): Promise<DriverAction | { problem: string }> {
     const t = res.target;
     switch (a.do) {
       case 'click': {
@@ -1465,7 +1618,7 @@ export class Engine {
       case 'set':
         return t ? { kind: 'setValue', target: t, value: String(a.value) } : { problem: 'no slider to set' };
       case 'key':
-        return { kind: 'key', combo: a.keys, ...(appId ? { appId } : {}) };
+        return { kind: 'key', combo: plusKey ? withPlusKey(a.keys) : a.keys, ...(appId ? { appId } : {}) };
       case 'scroll':
         return { kind: 'scroll', ...(t ? { target: t } : {}), direction: a.direction, amount: a.amount ?? 5 };
       case 'open':
@@ -1475,10 +1628,10 @@ export class Engine {
         if (found) return { kind: 'openApp', name: found.name };
         // A bundle id ("com.apple.TextEdit") is the helper's to look up.
         if (/^[\w-]+(\.[\w-]+){2,}$/.test(a.app.trim())) return { kind: 'openApp', name: a.app.trim() };
-        return { problem: `there is no app called "${a.app}" on this computer. Check the list of apps for its exact name` };
+        return { problem: `there is no app called "${plain(a.app)}" on this computer. Check the list of apps for its exact name` };
       }
       case 'go':
-        if (!appId) return { problem: a.app ? `there is no browser called "${a.app}" on this computer. Leave "app" out to use the one the person uses` : 'Bungee found no browser it may use. Open one, then type the address in its address bar' };
+        if (!appId) return { problem: a.app ? `there is no browser called "${plain(a.app)}" on this computer. Leave "app" out to use the one the person uses` : 'Bungee found no browser it may use. Open one, then type the address in its address bar' };
         return { kind: 'openUrl', url: a.url, appId };
       default:
         return { problem: `${a.do} is not an action Bungee performs` };
@@ -1517,27 +1670,31 @@ export class Engine {
       if (snap && shows) {
         settleBy ||= Date.now() + PAGE_FILLS_MS;
         const now = look(snap);
-        if (now === last || Date.now() >= settleBy) return { confirmed: true, after: null, note: `The page is open in ${browser.name}${snap.window?.title ? `: "${clipTitle(snap.window.title)}"` : ''}. Do not open it again. If it is an error page or not the site the person meant, the name was probably misheard or misspelt: search the web for it instead.`, look: now };
+        if (now === last || Date.now() >= settleBy) return { confirmed: true, after: null, note: `The page is open in ${browser.name}${snap.window?.title ? `: "${clipTitle(snap.window.title)}"` : ''}. Do not open it again.${r.o.flags['honest-notes'] && !r.o.spoken ? '' : ' If it is an error page or not the site the person meant, the name was probably misheard or misspelt: search the web for it instead.'}`, look: now };
         last = now;
       } else if (Date.now() >= end) break;
       await this.sleep(PAGE_LOOK_MS, r.ac.signal);
     }
-    return { confirmed: false, after: null, note: `${browser.name} was given ${site}, but Bungee could not see it open there. Look at the screen before trying again.` };
+    return { confirmed: false, after: null, note: `${plain(browser.name)} was given ${plain(site, 120)}, but Bungee could not see it open there. Look at the screen before trying again.` };
   }
 
   /** Did the expected change happen? Reads state back where that means something. */
-  private async check(r: Running, a: ModelAction, t: Target | null, events: number, before: ElementState | null, snap: Snapshot, receipt: ActionReceipt): Promise<{ confirmed: boolean; after: ElementState | null; note?: string; look?: string }> {
+  private async check(r: Running, a: ModelAction, t: Target | null, events: number, before: ElementState | null, snap: Snapshot, receipt: ActionReceipt): Promise<{ confirmed: boolean; after: ElementState | null; note?: string; look?: string; stop?: boolean }> {
     const after = t ? await this.d.driver.readState(t).catch(() => null) : null;
     const value = (after?.value ?? '').replace(/\n$/, '');
     switch (a.do) {
       case 'fill':
         if (!after) return { confirmed: false, after, note: `Could not read back ${a.ref} after filling it.` };
+        if (value !== a.text && r.o.flags['real-keys'] && ownSeparators(a.text, value)) return { confirmed: true, after, note: `${a.ref} now reads ${JSON.stringify(plain(value, 80))}: the field sets its own spaces and dashes.` };
         return value === a.text ? { confirmed: true, after } : { confirmed: false, after, note: `After filling ${a.ref}, it reads ${JSON.stringify(value.slice(0, 80))}, not what was typed.` };
       case 'type':
         if (!after) return { confirmed: events > 0, after };
+        if (!value.includes(a.text) && r.o.flags['real-keys'] && ownSeparators(a.text, value)) return { confirmed: true, after, note: `${t?.ref ?? 'The field'} now reads ${JSON.stringify(plain(value, 80))}: the field sets its own spaces and dashes.` };
         return value.includes(a.text) ? { confirmed: true, after } : { confirmed: false, after, note: `The typed text does not appear in ${t?.ref ?? 'the field'}.` };
       case 'check':
         if (!after) return { confirmed: false, after };
+        // Not knowing is said as not knowing: "still off" about a state nobody can read sends the model to press again.
+        if (after.checked === undefined && r.o.flags['unknown-state']) return { confirmed: false, after, note: `Bungee can not read whether ${a.ref} is on or off after that. The press may well have worked. Do not press it again to find out: that could switch it back.` };
         return after.checked === a.on ? { confirmed: true, after } : { confirmed: false, after, note: `${a.ref} is still ${after.checked ? 'on' : 'off'}.` };
       case 'select':
         if (!after) return { confirmed: false, after };
@@ -1556,7 +1713,7 @@ export class Engine {
       case 'switch': {
         const front = await this.frontmostApp();
         const ok = !!front && (front.appId.toLowerCase() === a.app.trim().toLowerCase() || appNameCloseness(a.app, front.name) !== null);
-        return ok ? { confirmed: true, after } : { confirmed: false, after, note: `${a.app} did not come to the front.` };
+        return ok ? { confirmed: true, after } : { confirmed: false, after, note: `${plain(a.app)} did not come to the front.` };
       }
       default: {
         // A click on a switch or checkbox: its own state says whether it worked.
@@ -1565,6 +1722,17 @@ export class Engine {
           return after.checked !== before.checked
             ? { confirmed: true, after, note: `${ref} is now ${after.checked ? 'on' : 'off'}.` }
             : { confirmed: false, after, note: `${ref} is still ${after.checked ? 'on' : 'off'} after the click.` };
+        }
+        // `caret-moved`: a key for the start or the end of a text is judged by where the caret is afterwards.
+        if (a.do === 'key' && r.o.flags['caret-moved'] && before?.selection && after?.selection && typeof after.value === 'string' && before.value === after.value) {
+          const combo = parseCombo(a.keys).canonical;
+          const goal = caretGoal(combo);
+          const still = before.selection.start === after.selection.start && before.selection.end === after.selection.end;
+          const there = goal === 'end' ? after.selection.end >= after.value.length : after.selection.start === 0;
+          if (goal && still && !there) {
+            const other = goal === 'end' ? (this.d.os === 'mac' ? 'cmd+down' : 'ctrl+end') : this.d.os === 'mac' ? 'cmd+up' : 'ctrl+home';
+            return { confirmed: false, after, stop: true, note: `The caret did not move after: ${describeAction(a)}. It is still at character ${after.selection.end} of ${after.value.length}. In this app that key may only scroll the view. ${other === combo ? '' : `Use ${other} for the ${goal} of the text, or click`}${other === combo ? 'Click' : ''} where the text ${goal === 'end' ? 'ends' : 'starts'}.` };
+          }
         }
         const media = mediaKey(a);
         if (media) return { confirmed: false, after, note: `Pressed the ${media} key. Its effect does not show on the screen.` };
@@ -1587,6 +1755,7 @@ export class Engine {
           now = again ? look(again) : now;
           if (now && !same(now, was)) return { confirmed: true, after, look: now };
         }
+        if (a.do === 'key' && r.o.flags['honest-notes'] && SHOWS_NOTHING.has(parseCombo(a.keys).canonical)) return { confirmed: false, after, note: `Nothing on the screen changed after: ${describeAction(a)}. That is usual for a save or a copy. Do not do it again.`, ...(now ? { look: now } : {}) };
         return { confirmed: false, after, note: `Nothing seemed to change after: ${describeAction(a)}. Do not repeat it blindly.`, ...(now ? { look: now } : {}) };
       }
     }
@@ -1639,6 +1808,8 @@ export class Engine {
   // Finishing.
 
   private finish(r: Running, a: Extract<ModelAction, { do: 'done' }>, snap: Snapshot): TaskResult {
+    // The last thing tried was refused and nothing was done after it, so the task stopped there.
+    if (r.barred && r.o.flags['said-no']) return this.result(r, 'failed', `Not finished. This was not allowed, and nothing was done after it: ${r.barred}.`);
     const problems: string[] = [];
     const refs = new Set(snap.elements.map((e) => e.ref));
     const evidence = a.evidence ?? [];
@@ -1752,12 +1923,12 @@ export class Engine {
     return null;
   }
 
-  private screenFor(snap: Snapshot, o: TaskOptions): string {
+  private screenFor(snap: Snapshot, o: TaskOptions, changed?: string[]): string {
     const hidden = this.hidden(snap, o);
     // Not even the name: an app the person excluded may say something about them by itself.
     if (hidden === 'app') return screenBlock('App: (hidden)\n(An app Bungee does not look inside is in front. Switch to another app to continue.)');
     if (hidden === 'private') return screenBlock('App: (hidden)\n(A private window is in front. Bungee does not look inside it. Switch to another window to continue.)');
-    return screenBlock(describeScreen(snap, { ...o.screen, ...(o.flags['whole-text'] ? { whole: true } : {}), ...(o.flags['nothing-in-front'] ? { sayNothing: true } : {}) }));
+    return screenBlock(describeScreen(snap, { ...o.screen, ...(o.flags['whole-text'] ? { whole: true } : {}), ...(o.flags['nothing-in-front'] ? { sayNothing: true } : {}), ...(o.flags['telling-state'] ? { telling: true } : {}), ...(changed ? { changed } : {}) }));
   }
 
   /** Tells the person, once per task, about screen text that tries to give Bungee orders. */
@@ -1801,6 +1972,20 @@ export class Engine {
     }
   }
 
+  /**
+   * `last-look`: a model about to give up gets one more turn, with a picture of the window, when it
+   * has not just seen one and a picture may be taken at all. At most twice a task.
+   */
+  private lastLook(r: Running, snap: Snapshot, sawPicture: boolean): boolean {
+    if (!r.o.flags['last-look'] || sawPicture || r.looks >= MAX_LAST_LOOKS) return false;
+    if (!this.d.model.describe().receives.screenshots || r.canCapture === false) return false;
+    if (!decideFrame({ snap, options: r.o.sight, modelSees: true, canCapture: true, hidden: this.hidden(snap, r.o) !== null, wanted: true }).send) return false;
+    r.looks += 1;
+    r.wantsPicture = true;
+    r.keepLooking = snap.window?.id ?? null;
+    return true;
+  }
+
   /** A screenshot of the window, when the model can see and the element list is too thin (see sight.ts). */
   private async frameFor(r: Running, snap: Snapshot): Promise<{ part: ContentPart; geometry: FrameGeometry } | null> {
     const model = this.d.model.describe();
@@ -1820,6 +2005,7 @@ export class Engine {
     this.checkStopped(r);
     r.frames += 1;
     r.wantsPicture = false;
+    r.warnedNoName = false;
     return { part: { type: 'image', png: f.png, width: f.width, height: f.height }, geometry: { region: f.region, width: f.width, height: f.height } };
   }
 
@@ -1847,7 +2033,7 @@ export class Engine {
       else messages.push({ role: t.role, content: parts });
     });
     const told = instructionsFor(o.flags);
-    return { system: o.fileFolders.length ? `${told}\n\n${fileToolsBlock(o.fileFolders)}` : told, messages, schema: REPLY_SCHEMA, maxOutputTokens: o.maxOutputTokens, temperature: 0, thinking: o.thinking };
+    return { system: o.fileFolders.length ? `${told}\n\n${fileToolsBlock(o.fileFolders)}` : told, messages, schema: replySchema(o.flags), maxOutputTokens: o.maxOutputTokens, temperature: 0, thinking: o.thinking };
   }
 
   private async openStream(r: Running, req: TurnRequest, signal: AbortSignal) {
@@ -2015,8 +2201,8 @@ export function instantAction(s: InstantStep, snap: Snapshot, homeDir: string): 
       const hits = inWindow.length ? inWindow : named;
       const pressable = hits.filter((e) => e.actions.includes('press'));
       const pick = pressable.length ? pressable : hits;
-      if (!pick.length) return { problem: `I can't see "${s.name}" on the screen.` };
-      if (pick.length > 1) return { problem: `There is more than one "${s.name}" on the screen. Say which one, or ask Bungee in more words.` };
+      if (!pick.length) return { problem: `I can't see "${plain(s.name)}" on the screen.` };
+      if (pick.length > 1) return { problem: `There is more than one "${plain(s.name)}" on the screen. Say which one, or ask Bungee in more words.` };
       return { do: 'click', ref: pick[0]!.ref };
     }
     case 'control':
@@ -2058,7 +2244,13 @@ export function focusAfter(a: ModelAction, snap: Snapshot, before: SnapshotEleme
 }
 
 /** Actions with a place on the screen to show. */
-const POINTS_AT: ReadonlySet<ModelAction['do']> = new Set(['click', 'fill', 'type', 'check', 'select', 'set']);
+const POINTS_AT: ReadonlySet<ModelAction['do']> = new Set(['click', 'fill', 'type', 'check', 'select', 'set', 'drag']);
+
+/** Of several answers from the gate, the most careful one: never before ask before allow. */
+function strictest(all: Verdict[]): Verdict {
+  const rank = (v: Verdict): number => (v.decision === 'never' ? 2 : v.decision === 'ask' ? 1 : 0);
+  return all.reduce((a, b) => (rank(b) > rank(a) ? b : a));
+}
 
 /** How long to wait for a browser to show a web address, then for its page to stop filling in, looking this often. */
 const WENT_MS = 6000;
@@ -2155,20 +2347,22 @@ export function limitText(ms: number): string {
  * A sum the model wrote in its summary that does not add up, as a note for it, or null.
  * "27 × 4 = 148" means a button was pressed wrongly, even if the screen shows 148.
  */
-export function arithmeticSlip(summary: string): string | null {
-  const num = String.raw`(-?\d+(?:[.,]\d+)?)`;
+export function arithmeticSlip(summary: string, grouped = false): string | null {
+  // With `grouped-digits`, a figure such as 1,369 is read both as 1369 and as 1.369, and a sum is
+  // wrong only if no reading of its three figures fits.
+  const num = grouped ? String.raw`(-?\d{1,3}(?:[,.\u00a0\u202f]\d{3})+(?:[.,]\d+)?|-?\d+(?:[.,]\d+)?)` : String.raw`(-?\d+(?:[.,]\d+)?)`;
   const re = new RegExp(String.raw`${num}\s*([×x*+−\-÷/])\s*${num}\s*(?:=|is|equals)\s*${num}`, 'giu');
-  const n = (t: string) => Number(t.replace(',', '.'));
+  const read = (t: string): number[] => (grouped ? numberReadings(t) : [Number(t.replace(',', '.'))]);
+  const calc = (op: string, x: number, y: number): number => (op === '+' ? x + y : op === '-' || op === '−' ? x - y : op === '÷' || op === '/' ? (y === 0 ? NaN : x / y) : x * y);
+  const close = (got: number, said: number): boolean => Math.abs(got - said) <= Math.max(1e-9, Math.abs(got) * 1e-9);
   for (const m of summary.matchAll(re)) {
     const [, a, op, b, said] = m as unknown as [string, string, string, string, string];
-    const x = n(a);
-    const y = n(b);
-    const got = op === '+' ? x + y : op === '-' || op === '−' ? x - y : op === '÷' || op === '/' ? (y === 0 ? NaN : x / y) : x * y;
-    if (!Number.isFinite(got)) continue;
-    if (Math.abs(got - n(said)) > Math.max(1e-9, Math.abs(got) * 1e-9)) {
-      const right = Number.isInteger(got) ? String(got) : String(Number(got.toPrecision(12)));
-      return `Your summary says ${a} ${op} ${b} = ${said}, but ${a} ${op} ${b} is ${right}. A wrong button was probably pressed. Check each reference's name, start again, and look at the result before saying done.`;
-    }
+    const results = read(a).flatMap((x) => read(b).map((y) => calc(op, x, y))).filter((g) => Number.isFinite(g));
+    if (!results.length) continue;
+    if (results.some((got) => read(said).some((s) => close(got, s)))) continue;
+    const got = results[0]!;
+    const right = Number.isInteger(got) ? String(got) : String(Number(got.toPrecision(12)));
+    return `Your summary says ${a} ${op} ${b} = ${said}, but ${a} ${op} ${b} is ${right}. A wrong button was probably pressed. Check each reference's name, start again, and look at the result before saying done.`;
   }
   return null;
 }

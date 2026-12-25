@@ -92,6 +92,8 @@ export function planUndo(c: UndoContext): UndoPlan {
       }
       return { undo: [], reversibility: 'may-not', why: "Bungee couldn't read where it was first." };
     }
+    case 'drag':
+      return { undo: [], reversibility: 'may-not', why: 'Bungee cannot tell where a drag left things, so it cannot put them back.' };
     case 'select': {
       if (t && c.before?.selectedOption !== undefined) return { undo: [{ kind: 'select', target: t, option: c.before.selectedOption }], reversibility: 'can' };
       return { undo: [], reversibility: 'may-not', why: "Bungee couldn't read the choice first." };

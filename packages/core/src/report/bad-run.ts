@@ -127,6 +127,8 @@ function given(a: ModelAction, told: (s: string) => string): string | undefined 
       return sized(a.text);
     case 'check':
       return a.on ? 'on' : 'off';
+    case 'drag':
+      return a.edge ? `to the ${a.edge} edge` : undefined;
     case 'select':
       return label('menuitem', a.option);
     case 'set':

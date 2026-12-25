@@ -12,6 +12,7 @@ import type { ModelAction } from '../actions/types';
 import { siteOf } from '../actions/web';
 import { placeOf, samePlace, SETTLED, type Journal, type ReversalResult, type Reversibility, type StepView, type Undo } from './journal';
 import type { FileUndo } from '../files/tools';
+import { plain } from '../plain';
 
 /** What snap back needs from the file tools. */
 export interface FileReverser {
@@ -364,7 +365,7 @@ export function say(s: StepView): string {
 }
 
 /** What Bungee is doing now, for the bar: 'Clicking "Search"'. Never an order, which reads as one for the person ("Press enter"). */
-export function sayDoing(a: ModelAction, targetName: string | null): string {
+export function sayDoing(a: ModelAction, targetName: string | null, ontoName: string | null = null): string {
   const name = targetName ? `"${clip(targetName)}"` : null;
   switch (a.do) {
     case 'fill':
@@ -377,6 +378,8 @@ export function sayDoing(a: ModelAction, targetName: string | null): string {
       return `Choosing "${clip(a.option)}"${name ? ` in ${name}` : ''}`;
     case 'set':
       return `Setting ${name ?? 'a slider'} to ${a.value}`;
+    case 'drag':
+      return `${name ? `Dragging ${name}` : 'Dragging something'}${ontoName ? ` onto "${clip(ontoName)}"` : ''}`;
     case 'click':
       return name ? `Clicking ${name}` : 'name' in a && a.name ? `Clicking "${clip(a.name)}"` : 'Clicking';
     case 'key':
@@ -407,7 +410,7 @@ export function sayDoing(a: ModelAction, targetName: string | null): string {
 }
 
 /** An action in plain words, past tense, for the timeline: 'Filled in "Email"'. */
-export function sayAction(a: ModelAction, targetName: string | null): string | null {
+export function sayAction(a: ModelAction, targetName: string | null, ontoName: string | null = null): string | null {
   const name = targetName ? `"${clip(targetName)}"` : null;
   switch (a.do) {
     case 'fill':
@@ -420,16 +423,18 @@ export function sayAction(a: ModelAction, targetName: string | null): string | n
       return `Chose "${clip(a.option)}"${name ? ` in ${name}` : ''}`;
     case 'set':
       return `Set ${name ?? 'a slider'} to ${a.value}`;
+    case 'drag':
+      return `${name ? `Dragged ${name}` : 'Dragged something'}${ontoName ? ` onto "${clip(ontoName)}"` : ''}`;
     case 'click':
       return name ? `Clicked ${name}` : 'name' in a && a.name ? `Clicked "${clip(a.name)}"` : 'Clicked';
     case 'key':
       return `Pressed ${a.keys}`;
     case 'open':
-      return a.app.includes('/') ? `Opened the folder ${a.app}` : `Opened ${a.app}`;
+      return a.app.includes('/') ? `Opened the folder ${plain(a.app, 200)}` : `Opened ${plain(a.app)}`;
     case 'go':
       return `Opened ${clip(siteOf(a.url))}`;
     case 'switch':
-      return `Switched to ${a.app}`;
+      return `Switched to ${plain(a.app)}`;
     case 'scroll':
       return `Scrolled ${a.direction}`;
     case 'rename':
@@ -447,7 +452,8 @@ export function sayAction(a: ModelAction, targetName: string | null): string | n
   }
 }
 
-const clip = (s: string) => (s.length > 60 ? `${s.slice(0, 59)}…` : s);
+/** A name from the screen or from the model, for Bungee's own words: one line, and short. */
+const clip = (s: string) => plain(s, 60);
 /** The last part of a path, for the timeline. */
 const leaf = (p: string) => p.replace(/[/\\]+$/, '').split(/[/\\]/).pop() || p;
 

@@ -35,6 +35,26 @@ func showMenu(_ el: AXUIElement, pid: pid_t) -> Receipt? {
     return nil
 }
 
+/// `menu-settles`: the menu command chosen last, the tick it had then, and when that was.
+private var chosen: (el: AXUIElement, pid: pid_t, mark: String, at: Double)?
+private let TICK_MS = 1500.0
+
+private func markOf(_ el: AXUIElement) -> String { axStr(el, "AXMenuItemMarkChar") ?? "" }
+
+/// Called before a control is pressed. Only a command of a menu bar is of interest.
+func willChoose(_ el: AXUIElement, pid: pid_t) {
+    guard trying.contains("menu-settles"), axStr(el, "AXRole") == "AXMenuItem" else { return }
+    chosen = (el, pid, markOf(el), nowMs())
+}
+
+/// The menus are about to be listed. If the command chosen a moment ago is in one of them, its tick may still be
+/// the old one: wait until it changes, or until an app has had time enough to change it.
+func settleMenu() {
+    guard trying.contains("menu-settles"), let c = chosen, let shown = menuShown, shown.pid == c.pid else { return }
+    while nowMs() - c.at < TICK_MS, markOf(c.el) == c.mark { usleep(60_000) }
+    chosen = nil
+}
+
 enum MenuShortcut {
     case pressed(String)
     case unavailable(String)

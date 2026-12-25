@@ -30,6 +30,22 @@ func center(_ el: AXUIElement) -> CGPoint? {
     return CGPoint(x: f.midX, y: f.midY)
 }
 
+/// Where to click something that may still be moving: a panel sliding into place, a list settling
+/// after a scroll. Its place is read until two readings a moment apart agree, for at most 0.6 s.
+/// Without the switch, its place right now.
+func restingCenter(_ el: AXUIElement) -> CGPoint? {
+    guard var c = center(el) else { return nil }
+    guard trying.contains("still-first") else { return c }
+    let end = nowMs() + 600
+    while nowMs() < end {
+        usleep(60_000)
+        guard let next = center(el) else { return nil }
+        if abs(next.x - c.x) <= 1 && abs(next.y - c.y) <= 1 { return next }
+        c = next
+    }
+    return c
+}
+
 func isOwnAt(_ p: CGPoint) -> Bool {
     var hit: AXUIElement?
     guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &hit) == .success,
@@ -116,10 +132,13 @@ func offersPress(_ el: AXUIElement) -> Bool { !trying.contains("true-press") || 
 
 /// Presses with the real pointer what can't be pressed through accessibility.
 func pointerPress(_ el: AXUIElement, pid: pid_t, drive: Bool) -> Receipt {
+    // A control that has gone has no place. Saying so comes before asking for the real pointer.
+    guard let c = restingCenter(el) else { return .bad("target-gone", "The control has no place on the screen to click.") }
     guard drive else { return .bad("background-not-possible", "This control needs the real pointer.") }
-    guard let c = center(el) else { return .bad("target-gone", "The control has no place on the screen to click.") }
     if isOwnAt(c) { return .bad("own-window", "A Bungee window is in the way.") }
     _ = activate(pid: pid)
+    // Nothing is clicked where another app's window lies on top.
+    if let covered = pointBelongs(c, to: pid) { return covered }
     clickAt(c, right: false, count: 1)
     return .good("event-global")
 }
@@ -187,6 +206,7 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
     case "press":
         return withTarget(a) { el, pid, _ in
             if let listed = showMenu(el, pid: pid) { return listed }
+            willChoose(el, pid: pid)
             if offersPress(el) && pressed(el) { return .good("accessibility") }
             return pointerPress(el, pid: pid, drive: drive)
         }
@@ -198,11 +218,12 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
             return withTarget(a) { el, pid, _ in
                 if !right, let listed = showMenu(el, pid: pid) { return listed }
                 if count == 1 {
+                    if !right { willChoose(el, pid: pid) }
                     if !right && axActions(el).contains("AXPress") && pressed(el) { return .good("accessibility") }
                     if right && axActions(el).contains("AXShowMenu") && perform(el, "AXShowMenu") == .success { return .good("accessibility") }
                 }
                 guard drive else { return .bad("background-not-possible", "This click needs the real pointer. Switch to Drive mode.") }
-                guard let c = center(el) else { return .bad("target-gone", "The element has no position on screen.") }
+                guard let c = restingCenter(el) else { return .bad("target-gone", "The element has no position on screen.") }
                 if isOwnAt(c) { return .bad("own-window", "A Bungee window is in the way.") }
                 _ = activate(pid: pid)
                 clickAt(c, right: right, count: count)
@@ -245,7 +266,10 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
             // Focus first, as a click would, so a key pressed next (Enter in an address bar) reaches this field.
             // In a background app this moves that app's own focus only; nothing comes to the front.
             if axSettable(el, "AXFocused") { _ = AXUIElementSetAttributeValue(el, "AXFocused" as CFString, kCFBooleanTrue) }
+            if let r = setDate(el, to: value) { return r }
+            let before = trying.contains("real-keys") ? axStr(el, "AXValue") : nil
             if axSettable(el, "AXValue") && AXUIElementSetAttributeValue(el, "AXValue" as CFString, value as CFString) == .success {
+                if drive, let before, ignoredValue(el, value, before: before), typeInstead(el, value, pid: pid) { return .good("event-global") }
                 return .good("accessibility")
             }
             guard drive else { return .bad("background-not-possible", "This field only takes typed keys. Switch to Drive mode.") }
@@ -296,6 +320,7 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
             return withTarget(a) { el, pid, role in
                 if role == "securefield" { return .bad("secure-field", "Bungee does not type into password fields.") }
                 _ = AXUIElementSetAttributeValue(el, "AXFocused" as CFString, kCFBooleanTrue)
+                if let r = setDate(el, to: text) { return r }
                 return typeInto(el, pid: pid)
             }
         }
@@ -402,6 +427,36 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
             return pressed(el) ? .good("accessibility") : .bad("not-supported", "This switch cannot be pressed through accessibility.")
         }
 
+    case "drag":
+        guard drive else { return .bad("background-not-possible", "A drag needs the real pointer.") }
+        let end: (AXUIElement, pid_t)
+        switch resolve(a.obj("onto")) {
+        case .gone: return .bad("target-gone", "The place to drop it is no longer on the screen.")
+        case .changed(let why): return .bad("target-changed", why)
+        case .own: return .bad("own-window", "Bungee does not act on its own windows.")
+        case .ok(let el, let pid, _): end = (el, pid)
+        }
+        let edge = a.str("edge") ?? ""
+        return withTarget(a) { el, pid, _ in
+            guard end.1 == pid else { return .bad("not-supported", "Both ends of a drag must be in the same app.") }
+            guard let from = restingCenter(el), let f = axFrame(end.0), f.width > 0, f.height > 0 else { return .bad("target-gone", "One end of the drag has no place on the screen.") }
+            // An edge is a place between two things: just inside the target, on that side.
+            let inX = min(4, f.width / 5), inY = min(4, f.height / 5)
+            var to = CGPoint(x: f.midX, y: f.midY)
+            switch edge {
+            case "top": to.y = f.minY + inY
+            case "bottom": to.y = f.maxY - inY
+            case "left": to.x = f.minX + inX
+            case "right": to.x = f.maxX - inX
+            default: break
+            }
+            if isOwnAt(from) || isOwnAt(to) { return .bad("own-window", "A Bungee window is in the way.") }
+            _ = activate(pid: pid)
+            // Nothing is picked up or dropped where another app's window lies on top.
+            if let covered = pointBelongs(from, to: pid) ?? pointBelongs(to, to: pid) { return covered }
+            return dragFrom(from, to: to) ? .good("event-global") : .bad("driver-error", "The drag was stopped on the way. What was being carried may have been let go where the pointer was: look before doing anything else.")
+        }
+
     case "select":
         let option = (a.str("option") ?? "").trimmingCharacters(in: .whitespaces)
         return withTarget(a) { el, pid, role in selectOption(el, pid: pid, role: role, option: option, drive: drive) }
@@ -499,7 +554,8 @@ func selectOption(_ el: AXUIElement, pid: pid_t, role: String, option: String, d
             }
         }
         var unread = false
-        for _ in 0..<25 where menu == nil {
+        let waitUntil = nowMs() + 800
+        while menu == nil && nowMs() < waitUntil {
             menu = menuOf(el)
             if menu == nil, trying.contains("open-list") {
                 switch openList(appEl, pid: pid) {
@@ -512,11 +568,30 @@ func selectOption(_ el: AXUIElement, pid: pid_t, role: String, option: String, d
             usleep(20_000)
         }
         guard let menu else {
+            // A press that is really heard can bring up a list this way of looking does not find. It must
+            // not stay up: it hides the page from the next look. Only with the switches that make it happen.
+            if trying.contains("true-press") || trying.contains("full-tree"), !openListFrames(pid: pid).isEmpty {
+                if case .listed(let l, _) = openList(appEl, pid: pid) { _ = perform(l, "AXCancel") }
+                return .bad("not-supported", "A list opened, but what is in it can't be read.")
+            }
             return .bad("not-supported", unread ? "The list is open, but what is in it can't be read." : "The menu did not open.")
         }
-        if let item = axEls(menu, "AXChildren").first(where: { same(axStr($0, "AXTitle")) }) {
-            return pressed(item) ? .good("accessibility") : .bad("not-supported", "The option could not be chosen.")
-        }
+        // A list may be on the screen a moment before its rows are.
+        let rowsBy = nowMs() + 400
+        repeat {
+            let rows = axEls(menu, "AXChildren")
+            if let item = rows.first(where: { same(axStr($0, "AXTitle")) || same(axStr($0, "AXValue")) || same(axStr($0, "AXDescription")) }) {
+                guard pressed(item) else { return .bad("not-supported", "The option could not be chosen.") }
+                // A list that is still closing swallows the next press. Wait until it has gone.
+                if trying.contains("open-list") {
+                    let gone = nowMs() + 600
+                    while nowMs() < gone, menuOf(el) != nil || !openListFrames(pid: pid).isEmpty { usleep(20_000) }
+                }
+                return .good("accessibility")
+            }
+            if !rows.isEmpty && rows.contains(where: { !(axStr($0, "AXTitle") ?? "").isEmpty }) { break }
+            usleep(40_000)
+        } while nowMs() < rowsBy
         _ = perform(menu, "AXCancel")
         return .bad("target-changed", "There is no option called \"\(clip(option, 60))\".")
     case "combobox":
@@ -600,6 +675,35 @@ func openApp(_ name: String, activate: Bool) -> Receipt {
 
 /// Waits briefly for a field's value to differ from what it was. Apps update their accessibility
 /// values a little after the change, so one read straight away is not enough.
+/// `native-date`: sets a native date field to the date `text` stands for. Nil when `el` is no such field.
+func setDate(_ el: AXUIElement, to text: String) -> Receipt? {
+    guard dateValue(el) != nil, let now = axGet(el, "AXValue") as? Date else { return nil }
+    let parts = datePartsOf(el)
+    guard let want = dateFrom(text, now: now, parts) else { return .bad("not-supported", "This is a date field. Write it as \(parts.form).") }
+    if let lo = axGet(el, "AXMinValue") as? Date, want < lo { return .bad("not-supported", "The earliest this field takes is \(dateText(lo, parts)).") }
+    if let hi = axGet(el, "AXMaxValue") as? Date, want > hi { return .bad("not-supported", "The latest this field takes is \(dateText(hi, parts)).") }
+    guard AXUIElementSetAttributeValue(el, "AXValue" as CFString, want as CFDate) == .success else { return .bad("not-supported", "This date could not be set.") }
+    return .good("accessibility")
+}
+
+/// `real-keys`: the field was given a value and still reads as it did. It may only listen to keys.
+func ignoredValue(_ el: AXUIElement, _ value: String, before: String) -> Bool {
+    guard !value.isEmpty, value != before, value.count <= ONE_BY_ONE_MAX, !value.contains(where: { $0.isNewline || $0 == "\t" }) else { return false }
+    return !valueChanged(el, from: before)
+}
+
+/// Types `value` over what the field holds, if the keys are sure to reach that field.
+func typeInstead(_ el: AXUIElement, _ value: String, pid: pid_t) -> Bool {
+    guard !typingBlocked(el) else { return false }
+    _ = activate(pid: pid)
+    _ = AXUIElementSetAttributeValue(el, "AXFocused" as CFString, kCFBooleanTrue)
+    usleep(40_000)
+    guard axBoolean(el, "AXFocused") == true, frontApp()?.processIdentifier == pid else { return false }
+    pressKey(parseKeys("cmd+a")!, pid: nil)
+    typeText(value, pid: nil)
+    return true
+}
+
 func valueChanged(_ el: AXUIElement, from before: String?) -> Bool {
     guard let before else { return true }
     for _ in 0..<20 {

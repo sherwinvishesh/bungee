@@ -113,6 +113,9 @@ func handle(_ line: String) {
     }
 }
 
+// An earlier helper that was killed could not tell the apps it had asked that it was done.
+woken.tidyUp()
+
 /// Asked to stop: what was held or muted is let go first.
 let termination = DispatchSource.makeSignalSource(signal: SIGTERM, queue: urgentQueue)
 signal(SIGTERM, SIG_IGN)
