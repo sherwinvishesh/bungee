@@ -163,6 +163,31 @@ func TestNothingIsTypedIntoAPasswordField(t *testing.T) {
 	}
 }
 
+func TestTypingNeverRunsOnIntoAPasswordField(t *testing.T) {
+	// A Tab or a Return in the text moves on to the password, and so does a form that moves on by itself.
+	for _, c := range []struct {
+		text  string
+		moves func(sent string) bool
+		most  string
+	}{
+		{"x\ty", func(s string) bool { return strings.HasSuffix(s, "<tab>") }, "Adax"},
+		{"x\ny", func(s string) bool { return strings.HasSuffix(s, "<enter>") }, "Adax"},
+		{strings.Repeat("ab", 150), func(string) bool { return true }, "Ada" + strings.Repeat("ab", 8)},
+	} {
+		r := setup(t)
+		r.look(nil)
+		r.d.onKeys = func() {
+			if n := r.d.notes(); c.moves(n[len(n)-1]) {
+				r.d.focus = r.at["password"]
+			}
+		}
+		r.refused(r.do("drive", Obj{"kind": "type", "text": c.text}), "secure-field")
+		if r.at["password"].text != secret || r.at["name"].text != c.most {
+			t.Fatalf("%.5q: the password field holds %d characters, the name %q", c.text, len(r.at["password"].text), r.at["name"].text)
+		}
+	}
+}
+
 func TestNothingIsTypedWhenTheFocusCannotBeRead(t *testing.T) {
 	r := setup(t)
 	r.look(nil)

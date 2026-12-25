@@ -551,8 +551,12 @@ func (d *doing) blocked() *Receipt {
 	return nil
 }
 
+// write sends text. A Tab, a Return or the app itself can move on to a password field half way, so what has
+// the keyboard is looked at again before every batch, and a batch ends with a key that may move it.
+func (d *doing) write(pid int, groups [][]Key) Receipt { return d.send(pid, groups, true) }
+
 // send sends keys group by group and looks before each one that the app is still in front.
-func (d *doing) send(pid int, groups [][]Key) Receipt {
+func (d *doing) send(pid int, groups [][]Key, text bool) Receipt {
 	via := viaApp
 	if d.drive {
 		via = viaScreen
@@ -570,14 +574,28 @@ func (d *doing) send(pid int, groups [][]Key) Receipt {
 		if !d.trying["real-keys"] || len(groups) > 200 {
 			n = min(most, len(groups))
 		}
+		if text {
+			if no := d.blocked(); no != nil {
+				no.detail += " What was typed before that is still there."
+				return *no
+			}
+		}
 		var batch []Key
-		for _, g := range groups[:n] {
+		moves := false
+		for i, g := range groups[:n] {
 			batch = append(batch, g...)
+			if moves = text && (g[0].VK == vkTab || g[0].VK == vkReturn); moves {
+				n = i + 1
+				break
+			}
 		}
 		if !d.desk.Keys(batch) {
 			return bad("driver-error", "Windows did not take the keys.")
 		}
 		groups = groups[n:]
+		if moves && len(groups) > 0 {
+			sleepMs(60)
+		}
 		sleepMs(4)
 	}
 	return good(via)
@@ -669,7 +687,7 @@ func (d *doing) setValue(f found, value string) Receipt {
 	if value == "" {
 		keys = append(keys, press(keyCodes["delete"]))
 	}
-	return d.send(f.pid, append(keys, lettersOf(value)...))
+	return d.write(f.pid, append(keys, lettersOf(value)...))
 }
 
 func (d *doing) typing(text string) Receipt {
@@ -695,7 +713,7 @@ func (d *doing) typing(text string) Receipt {
 	if no := d.ready(w.PID, w.ID, nil); no != nil {
 		return *no
 	}
-	return d.send(w.PID, lettersOf(text))
+	return d.write(w.PID, lettersOf(text))
 }
 
 func (d *doing) typeInto(f found, text string) Receipt {
@@ -722,7 +740,7 @@ func (d *doing) typeInto(f found, text string) Receipt {
 	if no := d.ready(f.pid, f.win, n); no != nil {
 		return *no
 	}
-	return d.send(f.pid, lettersOf(text))
+	return d.write(f.pid, lettersOf(text))
 }
 
 func (d *doing) key() Receipt {
@@ -761,7 +779,7 @@ func (d *doing) key() Receipt {
 			return *no
 		}
 	}
-	return d.send(w.PID, [][]Key{chord(c)})
+	return d.send(w.PID, [][]Key{chord(c)}, false)
 }
 
 // ---------------------------------------------------------------------------

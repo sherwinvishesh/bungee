@@ -90,6 +90,9 @@ describe('doctor', () => {
     );
     expect(cs.system!.state).toBe('warn');
     expect(cs.system!.detail).toMatch(/not built yet/);
+    const win = byId(await doctor(probes({ os: 'win' })));
+    expect(win.system!.state).toBe('warn');
+    expect(win.system!.detail).toMatch(/built for Windows and has not been tested/);
     expect(cs.helper!.detail).toMatch(/it exited/);
     expect(cs.model!.detail).toMatch(/The key was refused/);
     expect(cs.keys!.fix).toMatch(/keyring/);

@@ -90,7 +90,9 @@ export async function doctor(p: DoctorProbes): Promise<DoctorCheck[]> {
   add(
     p.os === 'mac'
       ? { id: 'system', title: 'System', state: 'ok', detail: `${sys} ${p.osVersion} (${p.arch})` }
-      : { id: 'system', title: 'System', state: 'warn', detail: `${sys} ${p.osVersion} (${p.arch}). Bungee’s desktop driver for ${sys} is not built yet, so it cannot see or act here.` },
+      : p.os === 'win'
+        ? { id: 'system', title: 'System', state: 'warn', detail: `${sys} ${p.osVersion} (${p.arch}). Bungee is built for Windows and has not been tested on it. Watch what it does, and please report what goes wrong.` }
+        : { id: 'system', title: 'System', state: 'warn', detail: `${sys} ${p.osVersion} (${p.arch}). Bungee’s desktop driver for ${sys} is not built yet, so it cannot see or act here.` },
   );
 
   const mode = p.dataDirMode();

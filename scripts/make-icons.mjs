@@ -168,6 +168,29 @@ for (const [size, name] of [[16, 'tray.png'], [32, 'tray@2x.png']]) {
     [t.arrow, SIGNAL],
   ];
   writeFileSync(join(out, 'icon.png'), png(size, render(size, layers)));
+
+  // Windows keeps every size in one file, a short table in front of the pictures. Its icons have no
+  // margin around them, and at small sizes the measuring grid is only noise.
+  const whole = (shape) => (x, y) => shape(t0 + x * (t1 - t0), t0 + y * (t1 - t0));
+  const pictures = [16, 20, 24, 32, 40, 48, 64, 128, 256].map((s) => {
+    const shown = s < 64 ? layers.filter(([shape]) => shape !== grid && shape !== rim) : layers;
+    return [s, png(s, render(s, shown.map(([shape, colour]) => [whole(shape), colour])))];
+  });
+  const head = Buffer.alloc(6 + pictures.length * 16);
+  head.writeUInt16LE(1, 2);
+  head.writeUInt16LE(pictures.length, 4);
+  let from = head.length;
+  pictures.forEach(([s, body], i) => {
+    const at = 6 + i * 16;
+    head[at] = s % 256; // 256 is written as 0
+    head[at + 1] = s % 256;
+    head.writeUInt16LE(1, at + 4);
+    head.writeUInt16LE(32, at + 6);
+    head.writeUInt32LE(body.length, at + 8);
+    head.writeUInt32LE(from, at + 12);
+    from += body.length;
+  });
+  writeFileSync(join(out, 'icon.ico'), Buffer.concat([head, ...pictures.map(([, body]) => body)]));
 }
 
 // The mark as SVG, for the README and documents.

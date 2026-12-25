@@ -221,6 +221,9 @@ async function ready(): Promise<void> {
     app.dock?.hide();
     // A small menu, so copy, paste and select all work in Bungee's fields. The default one would add reload and developer tools.
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]));
+  } else {
+    // Elsewhere copy and paste work without a menu, and the default one would open on Alt.
+    Menu.setApplicationMenu(null);
   }
   settings = new SettingsStore(dataDir(), (why) => {
     if (bar) setView({ message: `Couldn’t save your settings: ${why}. They count until Bungee quits.`, tone: 'warn' });
@@ -1574,8 +1577,10 @@ function setShowPill(on: boolean): void {
 }
 
 function makeTray(): void {
-  const img = nativeImage.createFromPath(asset('trayTemplate.png'));
-  img.setTemplateImage(true);
+  const mac = process.platform === 'darwin';
+  // macOS tints its icon to suit the menu bar. Other systems show it as it is, so theirs has colours.
+  const img = nativeImage.createFromPath(asset(mac ? 'trayTemplate.png' : 'tray.png'));
+  if (mac) img.setTemplateImage(true);
   tray = new Tray(img);
   tray.setToolTip(appName);
   updateTray();
