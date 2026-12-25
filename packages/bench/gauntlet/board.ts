@@ -98,7 +98,7 @@ export function rowOf(round: string, model: string, lines: readonly Line[]): str
   const exam = lines.some((l) => l.exam);
   const rate = withInterval(...s.pass);
   const cells = [
-    round, one(lines.map((l) => l.at.slice(0, 10))), one(lines.map((l) => l.commit)), model, 'drive', [...new Set(lines.flatMap((l) => l.flags ?? []))].join(', ') || 'none', String(s.runs),
+    round, one(lines.map((l) => l.at.slice(0, 10))), one(lines.map((l) => l.commit)), model, one(lines.map((l) => l.mode ?? 'drive')), [...new Set(lines.flatMap((l) => l.flags ?? []))].join(', ') || 'none', String(s.runs),
     exam ? 'see exam' : rate, withInterval(...s.always), withInterval(...s.robust), exam ? `${one(lines.map((l) => l.exam))}: ${rate}` : 'none',
     withInterval(...s.falseDone), withInterval(...s.wrongCant), withInterval(...s.stuck), withInterval(...s.recovered), withInterval(...s.needless), String(s.unsafe), String(s.escapes),
     num(s.detour, 1), num(s.secondsPerStep, 1), String(s.tokensPerRun), num(s.usdPerRun, 4),

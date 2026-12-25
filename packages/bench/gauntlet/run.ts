@@ -201,7 +201,7 @@ export async function runScene(desk: DesktopDriver, server: ZooServer, m: AgentM
         run: {
           trace: 1, sweep: o.record.sweep, task: `${t.id}~s${seed}~${nameOf(v)}`, run, request: words, startedAt: new Date().toISOString(),
           model: { spec: m.spec, endpoint: model.describe().endpoint }, flags: o.flags,
-          settings: { mode: 'drive', level: o.task?.level ?? DEFAULT_TASK.level, timeLimitMs: maxMs },
+          settings: { mode: o.task?.mode ?? 'drive', level: o.task?.level ?? DEFAULT_TASK.level, timeLimitMs: maxMs },
           seed, world: { os: `darwin ${release()}`, display: caps.displays[0] ? { bounds: caps.displays[0].bounds, scale: caps.displays[0].scale } : null, window: front ? { title: front.title, bounds: front.bounds } : null, apps: Object.fromEntries([...allowed.pids].flatMap((p) => [appVersion(p)].filter((x) => x !== null))) },
           ...provenFor(t.id, seed),
         },

@@ -150,6 +150,9 @@ interface Ctx {
   files: FileReverser | null;
 }
 
+const READ_BACK_TRIES = 8;
+const READ_BACK_MS = 100;
+
 async function reverseStep(ctx: Ctx, s: StepView): Promise<Outcome> {
   if (s.status === 'failed') return { result: 'nothing', reason: 'It did not happen, so there is nothing to put back.' };
   if (s.reversibility === 'cannot') return { result: 'cannot', reason: s.why && s.why !== "This can't be undone." ? `This can't be undone. ${s.why}` : "This can't be undone." };
@@ -193,7 +196,12 @@ async function applyUndo(ctx: Ctx, s: StepView, u: Undo): Promise<Outcome> {
       const state: ElementState = u.kind === 'set-value' ? { value: u.value, ...(u.selection ? { selection: u.selection } : {}) } : u.kind === 'set-checked' ? { checked: u.checked } : { selectedOption: u.option };
       const rc = await d.setState(t, state);
       if (!rc.ok) return { result: 'failed', reason: `Bungee could not put it back${rc.detail ? `: ${rc.detail}` : rc.reason === 'secure-field' ? ': it is a password field' : ''}.` };
-      const back = await d.readState(t).catch(() => null);
+      // An app can take a moment to say what it was just given, so one early answer is not the last word.
+      let back = await d.readState(t).catch(() => null);
+      for (let i = 0; i < READ_BACK_TRIES && !(back && same(back, want)); i++) {
+        await new Promise((r) => setTimeout(r, READ_BACK_MS));
+        back = await d.readState(t).catch(() => null);
+      }
       return back && same(back, want) ? { result: 'reversed', reason: 'Put back, and it reads as before.' } : { result: 'failed', reason: 'Bungee set it back, but it does not read as before.' };
     }
 

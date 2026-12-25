@@ -1729,6 +1729,12 @@ describe('instant commands and the network guard', () => {
     expect(await r.engine.instantFits([{ kind: 'activateApp', name: 'practice settings' }], FAST)).toBe(true);
     expect(await r.engine.instantFits([{ kind: 'clickByName', name: 'Dark mode' }], FAST)).toBe(true);
     expect(await r.engine.instantFits([{ kind: 'key', combo: 'enter' }], FAST)).toBe(true);
+    // The control is looked for in the app the request is for, not in whatever is in front.
+    const looks: (string | undefined)[] = [];
+    const { snapshot } = r.desk;
+    r.desk.snapshot = (o) => (looks.push(o.appId), snapshot.call(r.desk, o));
+    await r.engine.instantFits([{ kind: 'clickByName', name: 'Dark mode' }], { ...FAST, appId: 'app.example.behind' });
+    expect(looks).toEqual(['app.example.behind']);
     expect(r.desk.recorded).toHaveLength(0);
   });
 

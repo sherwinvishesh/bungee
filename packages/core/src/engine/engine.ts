@@ -685,7 +685,8 @@ export class Engine {
       if (s.kind === 'openUrl' && !(await this.browserFor({}, null, options))) return false;
       if (s.kind === 'clickByName') {
         const o: TaskOptions = { ...DEFAULT_TASK, ...options };
-        const snap = await this.d.driver.snapshot({ maxElements: Math.max(o.screen.maxElements * 3, 300), timeoutMs: o.snapshotTimeoutMs, ...tryOut(o.flags) }).catch(() => null);
+        // In the app the request is for, which need not be the one in front.
+        const snap = await this.d.driver.snapshot({ maxElements: Math.max(o.screen.maxElements * 3, 300), timeoutMs: o.snapshotTimeoutMs, ...tryOut(o.flags), ...(o.appId ? { appId: o.appId } : {}) }).catch(() => null);
         if (!snap || this.hidden(snap, o) || 'problem' in instantAction(s, snap, '~')) return false;
       }
     }

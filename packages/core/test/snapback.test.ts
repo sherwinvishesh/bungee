@@ -351,6 +351,24 @@ describe('snap back: rules (14.3)', () => {
     expect(r.desk.actions.length).toBe(writes);
   });
 
+  it('gives an app a moment to say what it was given, before calling a step that worked a failure', async () => {
+    const ref = await refsOf([mixApp()]);
+    const r = await rig([mixApp()], oneByOne([{ do: 'fill', ref: ref('Title'), text: 'one' }]));
+    await r.engine.run('One field.', FAST);
+    const { setState, readState } = r.desk;
+    let late = 0;
+    let stale: Awaited<ReturnType<typeof readState>> | null = null;
+    r.desk.setState = async (t, to) => {
+      stale = await readState.call(r.desk, t);
+      late = 3;
+      return setState.call(r.desk, t, to);
+    };
+    r.desk.readState = async (t) => (late > 0 && late-- ? stale! : readState.call(r.desk, t));
+    const sb = await r.engine.snapBack();
+    expect(sb.steps.map((s) => s.result)).toEqual(['reversed']);
+    expect(sb.summary).toBe('Snapped back 1 step.');
+  });
+
   it('says how much is still changed when the person stops it half way', async () => {
     const ref = await refsOf([mixApp()]);
     const r = await rig(

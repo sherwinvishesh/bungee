@@ -262,6 +262,8 @@ async function ready(): Promise<void> {
     onSpeechProgress: (doneBytes, totalBytes, fraction) => settingsWin?.send(SETTINGS.speechProgress, { doneBytes, totalBytes, fraction }),
     onReady: () => {
       engineUpAt = Date.now();
+      // A new helper knows nothing of what the last one was told, or of what was opened before it was up.
+      void tellOwnPids();
       void armTalkKey();
     },
     onExit: talkKeyLost,

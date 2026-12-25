@@ -301,7 +301,7 @@ describe.skipIf(!ENABLED)('the pill, in Bungee itself', () => {
     expect(await bar.locator('#tried-rows li').allInnerTexts()).toHaveLength(2);
     expect(await bar.textContent('#tried-rows')).toContain('Nothing changed.');
     const choices = () => bar.locator('#status .actions .btn:visible').allInnerTexts();
-    expect(await choices()).toEqual(['Try another way', 'Snap back', 'I’ll take it from here']);
+    expect(await choices()).toEqual(['Try another way', 'Snap back', 'I’ll take it from here', 'Report…']);
     // Nothing is said of the model unless there is something to say.
     expect(await bar.isVisible('#beyond')).toBe(false);
     await b.barView({ ...failed, hint: 'Long tasks are hard for this model.' });
@@ -309,9 +309,9 @@ describe.skipIf(!ENABLED)('the pill, in Bungee itself', () => {
     await b.barView(failed);
     // One Snap back on show, not two.
     expect(await bar.isVisible('#tl-snap')).toBe(false);
-    // Nothing to put back: two choices.
+    // Nothing to put back: two choices, and the report.
     await b.barView({ ...failed, timeline: { ...timeline, canSnapBack: false } });
-    await waitFor('two choices', async () => (await choices()).length === 2);
+    await waitFor('two choices', async () => (await choices()).join() === ['Try another way', 'I’ll take it from here', 'Report…'].join());
     // A finished task has none of it.
     await b.barView(view({ status: 'Done', tone: 'good', message: 'Captions are on.', timeline }));
     await waitFor('no choices', async () => (await choices()).length === 0);

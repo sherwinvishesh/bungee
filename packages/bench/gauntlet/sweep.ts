@@ -29,6 +29,8 @@ export interface SweepOptions {
   flags: Flags;
   /** Everything turned up, to see what economy costs. */
   best?: boolean | BestPart[];
+  /** How Bungee may act. Drive when left out; background is what a new Bungee uses until the person changes it. */
+  mode?: 'drive' | 'background';
   /** US$ for this sweep. It stops before a run that would start over it. */
   budget: number;
 }
@@ -43,6 +45,8 @@ export type Line = GauntletRecord & {
   /** Flags that differ from a person's own Bungee. */
   flags?: string[];
   exam?: string;
+  /** Left out for Drive mode. */
+  mode?: 'background';
 };
 
 /** A run that never happened. Kept apart from the results: it is neither a pass nor a failure. */
@@ -94,7 +98,7 @@ export async function sweep(o: SweepOptions, say: (s: string) => void): Promise<
     ...(best.includes('thinking') ? { thinking } : {}),
     ...(best.includes('wait') ? { snapshotTimeoutMs } : {}),
   };
-  const stamp = { commit: commitNow(), browser: browserVersion(), flags: Object.keys(o.flags).filter((k) => o.flags[k] !== usual[k]).map((k) => (o.flags[k] ? k : `no-${k}`)).concat(o.best === true ? 'best-case' : best.map((x) => `best-${x}`)), ...(o.exam ? { exam: o.exam } : {}) };
+  const stamp = { commit: commitNow(), browser: browserVersion(), flags: Object.keys(o.flags).filter((k) => o.flags[k] !== usual[k]).map((k) => (o.flags[k] ? k : `no-${k}`)).concat(o.best === true ? 'best-case' : best.map((x) => `best-${x}`)), ...(o.exam ? { exam: o.exam } : {}), ...(o.mode === 'background' ? { mode: o.mode } : {}) };
   const house = new Housekeeping();
   const zoo = await ZooServer.start();
   let desk: Awaited<ReturnType<typeof openDesk>> | null = null;
@@ -131,7 +135,7 @@ export async function sweep(o: SweepOptions, say: (s: string) => void): Promise<
               if (locked()) throw new Error('The screen locked, so the sweep stopped. Run the same command to pick it up.');
               house.clipboard.clear();
               const settings = machineSettings();
-              const rec: GauntletRecord | Error = await runScene(desk.driver, zoo, { spec, make: () => r.model.make(null as never, run), price: r.model.price }, t, seed, run, v, { flags: o.flags, ...(best.length > 0 ? { task: turnedUp, patience: BEST_CASE.patience } : {}), record: { root: join('sandbox', 'traces'), sweep: `${o.name}/${spec.replace(/[^A-Za-z0-9._-]+/g, '-')}` } }).catch((e: unknown) => e as Error);
+              const rec: GauntletRecord | Error = await runScene(desk.driver, zoo, { spec, make: () => r.model.make(null as never, run), price: r.model.price }, t, seed, run, v, { flags: o.flags, ...(best.length > 0 || o.mode ? { task: { ...(best.length > 0 ? turnedUp : {}), ...(o.mode ? { mode: o.mode } : {}) } } : {}), ...(best.length > 0 ? { patience: BEST_CASE.patience } : {}), record: { root: join('sandbox', 'traces'), sweep: `${o.name}/${spec.replace(/[^A-Za-z0-9._-]+/g, '-')}` } }).catch((e: unknown) => e as Error);
               // Nothing is written down for a run whose model could not be asked, and no further run is tried.
               if (rec instanceof ModelDown) throw new Error(`The model could not be asked, so the sweep stopped: ${rec.message} Nothing was recorded for that run. Put it right, then run the same command to pick it up.`);
               if (rec instanceof Error) {

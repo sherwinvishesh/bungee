@@ -103,6 +103,13 @@ for (const [key, v] of Object.entries(lock)) {
 }
 const directTools = tools.filter((t) => direct.has(t.name) && t.name !== 'electron').sort(byName);
 
+// The Apache licence asks for a package's NOTICE file to be passed on, so whether there is one is looked up, not assumed.
+const withNotice = shipped
+  .map((r) => r.name)
+  .filter((n) => existsSync(join(root, 'node_modules', n)) && readdirSync(join(root, 'node_modules', n)).some((f) => /^NOTICE(\.(md|txt))?$/i.test(f)));
+if (withNotice.length) throw new Error(`These packages ship a NOTICE file, which has to be passed on: ${withNotice.join(', ')}. Add their text to the packaged licences first.`);
+const notices = 'None of these packages ships a NOTICE file.';
+
 const cell = (s) => String(s).replace(/\|/g, '\\|');
 const table = (rows) => [
   '| Package | Version | Licence | Source |',
@@ -126,7 +133,7 @@ const md = [
   `Licences: ${Object.entries(counts)
     .sort((a, b) => b[1] - a[1])
     .map(([l, n]) => `${l} ${n}`)
-    .join(', ')}. None of these packages ships a NOTICE file. The full licence texts go into the packaged app as \`THIRD_PARTY_LICENSES.txt\`.`,
+    .join(', ')}. ${notices} The full licence texts go into the packaged app as \`THIRD_PARTY_LICENSES.txt\`.`,
   '',
   ...table(shipped),
   '',

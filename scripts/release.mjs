@@ -14,11 +14,12 @@
 //   --name <repo>     the app's repository (default: bungee)
 //
 // The repository is public, because the launcher downloads the app without logging in.
-// Do sections 1 and 6 of RELEASING.md first. The release is made from main as pushed,
+// Do sections 1 to 3 of RELEASING.md first. The release is made from this commit as pushed,
 // so --go stops if the working tree has changes that are not committed. Nothing public
 // happens before every check has passed.
 
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -154,12 +155,14 @@ async function checkDownload() {
     try {
       const m = await fetch(new URL('bungee-release.json', releaseUrl));
       if (!m.ok) throw new Error(`the release list answered ${m.status}`);
-      if (JSON.stringify(await m.json()) !== JSON.stringify(ours)) fail(`\nStopped: the release list at ${releaseUrl} is not the one in ${rel(manifest)}. Nothing was published to npm.`);
-      const z = await fetch(new URL(file.name, releaseUrl), { method: 'HEAD' });
-      if (!z.ok) throw new Error(`the zip answered ${z.status}`);
-      const size = Number(z.headers.get('content-length'));
-      if (size !== file.size) fail(`\nStopped: the zip at ${releaseUrl} is ${size} bytes, not ${file.size}. Nothing was published to npm.`);
-      console.log(`   The release list and the ${(file.size / 1e6).toFixed(1)} MB zip download from GitHub.`);
+      // Byte for byte: the launcher carries the hash of this very file and accepts no other.
+      if (!Buffer.from(await m.arrayBuffer()).equals(readFileSync(manifest))) fail(`\nStopped: the release list at ${releaseUrl} is not the one in ${rel(manifest)}. Nothing was published to npm.`);
+      const z = await fetch(new URL(file.name, releaseUrl));
+      if (!z.ok || !z.body) throw new Error(`the zip answered ${z.status}`);
+      const hash = createHash('sha256');
+      for await (const chunk of z.body) hash.update(chunk);
+      if (hash.digest('hex') !== file.sha256) fail(`\nStopped: the zip at ${releaseUrl} is not the one in ${rel(manifest)}. Nothing was published to npm.`);
+      console.log(`   The release list and the ${(file.size / 1e6).toFixed(1)} MB zip download from GitHub, and their checksums match.`);
       return;
     } catch (e) {
       last = e.message;
