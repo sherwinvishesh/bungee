@@ -29,6 +29,8 @@ type fakeNode struct {
 	scroll Scroll
 	// native edit boxes take text at the caret.
 	native bool
+	// mum fields don't say whether they hide their text, and hides ones do hide it.
+	mum, hides bool
 	// deaf fields accept a value and ignore it: they only listen to keys.
 	deaf bool
 	gone bool
@@ -52,6 +54,9 @@ func (n *fakeNode) add(kids ...*fakeNode) *fakeNode {
 func (n *fakeNode) Info() Info {
 	i := n.info
 	i.Focused = n.desk.focusNow() == n
+	if n.mum {
+		i.Password, i.MayHide = n.hides && n.text != "", n.text == ""
+	}
 	return i
 }
 func (n *fakeNode) Fresh() (Info, bool) { return n.Info(), !n.gone }
@@ -182,6 +187,7 @@ type fakeDesktop struct {
 	windows  []*fakeWindow
 	front    Handle
 	focus    *fakeNode
+	taken    bool
 	locked   bool
 	stubborn bool
 	kind     string
@@ -388,6 +394,13 @@ func (d *fakeDesktop) Keys(ks []Key) bool {
 			if n == "a" && to != nil {
 				to.text = ""
 			}
+			if n == "v" && to != nil && to.mum {
+				to.text += d.clip
+			}
+			if n == "backspace" && to != nil && to.text != "" {
+				r := []rune(to.text)
+				to.text = string(r[:len(r)-1])
+			}
 		} else {
 			said = append(said, fmt.Sprintf("<%#x>", k.VK))
 		}
@@ -415,7 +428,8 @@ func (d *fakeDesktop) Pointer() Pt {
 	defer d.mu.Unlock()
 	return d.pointer
 }
-func (d *fakeDesktop) LetGo() {}
+func (d *fakeDesktop) LetGo()      {}
+func (d *fakeDesktop) Taken() bool { return d.taken }
 func (d *fakeDesktop) Picture(h Handle) (*image.RGBA, Rect, error) {
 	w := d.find(h)
 	d.note("picture of " + w.Exe)

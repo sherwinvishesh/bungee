@@ -253,13 +253,12 @@ func (l *rawListener) hear(c net.Conn, test map[uint16]bool, events Events) {
 
 // vkOf is the key by its first symbol, in the layout as it was last read.
 func (x *xserver) vkOf(code uint32) uint16 {
-	x.keyLock.Lock()
-	defer x.keyLock.Unlock()
-	k := (int(code) - x.first) * x.per
-	if k < 0 || k+x.per > len(x.syms) {
+	t := x.keyTable()
+	k := (int(code) - t.first) * t.per
+	if k < 0 || k+t.per > len(t.syms) {
 		return unknownKey
 	}
-	for _, s := range x.syms[k : k+x.per] {
+	for _, s := range t.syms[k : k+t.per] {
 		if vk, ok := vkOfSym[keysym(s)]; ok {
 			return vk
 		}

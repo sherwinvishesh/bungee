@@ -339,6 +339,82 @@ func TestKeysNeedTheAppInFront(t *testing.T) {
 	r.nothing()
 }
 
+func TestNothingIsTypedIntoWhateverTookTheKeyboard(t *testing.T) {
+	t.Parallel()
+	r := setup(t)
+	r.d.taken = true
+	r.look(nil)
+	r.refused(r.do("drive", Obj{"kind": "type", "text": "hello"}), "driver-error")
+	r.refused(r.do("drive", Obj{"kind": "key", "combo": "enter"}), "driver-error")
+	r.nothing()
+	// A menu of the app itself takes the keyboard as well, and keys are meant for it.
+	r.d.put(Window{ID: 9, PID: 10, Exe: "form.exe", App: "Form", Rect: Rect{150, 480, 300, 120}, Enabled: true, Popup: true})
+	r.d.front = 1
+	if o := r.do("drive", Obj{"kind": "key", "combo": "enter"}); o["ok"] != true {
+		t.Errorf("%v", o)
+	}
+}
+
+// GTK 3 keeps the page inside its tab, and an open list is told of twice by GTK 4.
+func TestPagesInsideTabsAndListsToldTwice(t *testing.T) {
+	t.Parallel()
+	r := setup(t)
+	w := r.d.find(1)
+	tab := func(name string, r_ Rect, on int, page *fakeNode) *fakeNode {
+		n := r.d.node(ctTabItem, name, r_, CanSelect)
+		n.info.Selected = on
+		n.add(r.d.node(ctText, "face of "+name, Rect{r_.X + 2, r_.Y + 2, r_.W - 4, r_.H - 4}, 0), page)
+		return n
+	}
+	w.root.add(
+		tab("General", Rect{100, 100, 80, 20}, 1, r.d.node(ctButton, "On the open page", Rect{150, 600, 100, 30}, CanInvoke)),
+		tab("More", Rect{190, 100, 80, 20}, 0, r.d.node(ctButton, "On the other page", Rect{150, 600, 100, 30}, CanInvoke)),
+		tab("", Rect{}, 0, r.d.node(ctButton, "On a page with no tab", Rect{260, 600, 100, 30}, CanInvoke)),
+		r.d.node(ctListItem, "Twice", Rect{150, 640, 300, 30}, CanSelect),
+	)
+	list := r.d.node(ctList, "", Rect{150, 640, 300, 30}, 0)
+	list.add(r.d.node(ctListItem, "Twice", Rect{150, 640, 300, 30}, CanSelect))
+	r.d.put(Window{ID: 30, PID: 10, Exe: "form.exe", App: "Form", Rect: Rect{150, 640, 300, 30}, Enabled: true, Popup: true}, list)
+	r.d.front = 1
+	r.look(nil)
+	n := map[any]int{}
+	for _, e := range r.elements() {
+		n[e["name"]]++
+	}
+	for name, want := range map[string]int{"On the open page": 1, "On the other page": 0, "On a page with no tab": 1, "face of General": 0, "Twice": 1} {
+		if n[name] != want {
+			t.Errorf("%s: listed %d times, not %d", name, n[name], want)
+		}
+	}
+}
+
+// Some fields say only by what they show that they are for a password, and an empty one shows nothing.
+func TestAFieldThatHidesItsFirstCharacterGetsNoSecond(t *testing.T) {
+	t.Parallel()
+	for _, hides := range []bool{true, false} {
+		for _, a := range []Obj{{"kind": "type", "text": "Leeds"}, {"kind": "setValue", "value": "Leeds"}, {"kind": "key", "combo": "ctrl+v"}} {
+			r := setup(t)
+			f := r.at["name"]
+			f.text, f.mum, f.hides, f.deaf = "", true, hides, true
+			r.d.clip = "Leeds"
+			r.look(nil)
+			if a["kind"] != "key" {
+				a["target"] = r.target("Name")
+			}
+			o := r.do("drive", a)
+			if hides {
+				r.refused(o, "secure-field")
+			}
+			if o["ok"] == hides || f.text != map[bool]string{true: "", false: "Leeds"}[hides] {
+				t.Errorf("hides %v, %v: %v, and it holds %q", hides, a["kind"], o, f.text)
+			}
+			if sent := strings.Join(r.d.notes(), " "); hides && strings.Contains(sent, "Le") {
+				t.Errorf("%v: it typed on: %v", a["kind"], sent)
+			}
+		}
+	}
+}
+
 func TestTypingStopsWhenAnotherAppComesToTheFront(t *testing.T) {
 	t.Parallel()
 	r := setup(t)
@@ -383,6 +459,18 @@ func TestAStopLetsGoOfTheButton(t *testing.T) {
 	if count("left down") != 1 || count("left up") != 1 || count("keys <escape>") != 1 {
 		t.Fatalf("did %v", n)
 	}
+}
+
+func TestAWindowOfNobodyIsLeftAlone(t *testing.T) {
+	t.Parallel()
+	r := setup(t)
+	r.d.put(Window{ID: 70, PID: 0, Exe: "", Title: "?", Rect: Rect{0, 0, 500, 500}, Enabled: true}, r.d.node(ctButton, "Go", Rect{10, 10, 50, 30}, CanInvoke))
+	r.d.front = 70
+	r.look(nil)
+	r.refused(r.do("drive", Obj{"kind": "press", "target": r.target("Go")}), "not-supported")
+	r.refused(r.do("drive", Obj{"kind": "key", "combo": "enter"}), "not-supported")
+	r.refused(r.do("drive", Obj{"kind": "closeWindow", "window": "hw:70"}), "not-supported")
+	r.nothing()
 }
 
 func TestAdministratorsAreToldAboutAndNotPretended(t *testing.T) {

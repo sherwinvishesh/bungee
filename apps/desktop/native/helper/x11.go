@@ -6,9 +6,11 @@ package main
 
 import (
 	"errors"
+	"hash/fnv"
 	"image"
 	"math"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +21,7 @@ import (
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/composite"
 	"github.com/jezek/xgb/randr"
+	"github.com/jezek/xgb/res"
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgb/xtest"
 )
@@ -36,18 +39,33 @@ type xserver struct {
 
 	composite bool
 	randr     bool
+	res       bool
 
+	// typing is held for as long as keys are sent, and keyLock only to look at the table: the person's Esc is
+	// looked up there while Bungee types.
+	typing  sync.Mutex
 	keyLock sync.Mutex
-	first   int
-	per     int
-	syms    []xproto.Keysym
-	spare   xproto.Keycode
+	layout  layout
 	sent    Sent
 
 	clip     sync.Mutex
 	owned    string
 	owning   bool
 	answered chan xproto.SelectionNotifyEvent
+}
+
+// layout is which symbols the keys give. It is replaced as a whole and never changed.
+type layout struct {
+	first, per int
+	syms       []xproto.Keysym
+	// spare is a key that gives nothing.
+	spare xproto.Keycode
+}
+
+func (x *xserver) keyTable() layout {
+	x.keyLock.Lock()
+	defer x.keyLock.Unlock()
+	return x.layout
 }
 
 func openX(events Events) (*xserver, error) {
@@ -71,13 +89,23 @@ func openX(events Events) (*xserver, error) {
 		_, err := randr.QueryVersion(c, 1, 5).Reply()
 		x.randr = err == nil
 	}
+	x.res = res.Init(c) == nil
+	if x.res {
+		v, err := res.QueryVersion(c, 1, 2).Reply()
+		x.res = err == nil && (v.ServerMajor > 1 || v.ServerMinor >= 2)
+	}
 	x.mine, _ = xproto.NewWindowId(c)
 	xproto.CreateWindow(c, 0, x.mine, x.root, -10, -10, 1, 1, 0, xproto.WindowClassInputOnly, 0, 0, nil)
 	xproto.ChangeWindowAttributes(c, x.root, xproto.CwEventMask, []uint32{xproto.EventMaskPropertyChange})
 	x.readKeys()
-	go x.listen()
-	events.Front(x.front())
 	return x, nil
+}
+
+// begin starts telling what happens. By then the desktop has to know this server: the first thing told is
+// which window is in front, and the next question is whose it is.
+func (x *xserver) begin() {
+	go x.listen()
+	x.events.Front(x.front())
 }
 
 var rightHand = map[keysym]keysym{symShift: 0xffe2, 0xffe3: 0xffe4, 0xffe9: 0xffea}
@@ -137,6 +165,7 @@ func (x *xserver) listen() {
 	for {
 		ev, err := x.c.WaitForEvent()
 		if ev == nil && err == nil {
+			leave("the X server")
 			return
 		}
 		switch e := ev.(type) {
@@ -171,6 +200,67 @@ func (x *xserver) front() Handle {
 	return 0
 }
 
+// owner is the process behind a window, as the X server knows it. What the window says itself is only asked
+// when the server can't tell: an app in a box of its own has other numbers for its processes.
+func (x *xserver) owner(w xproto.Window) int {
+	if x.res {
+		const pid = 2
+		r, err := res.QueryClientIds(x.c, 1, []res.ClientIdSpec{{Client: uint32(w), Mask: pid}}).Reply()
+		if err == nil {
+			for _, id := range r.Ids {
+				if id.Spec.Mask == pid && len(id.Value) > 0 && id.Value[0] != 0 {
+					return int(id.Value[0])
+				}
+			}
+		}
+	}
+	if n := x.numbers(w, "_NET_WM_PID"); len(n) > 0 {
+		return int(n[0])
+	}
+	return 0
+}
+
+// grabbed is whether anybody has the whole keyboard. Asked with a window that is not on the screen, the
+// server says so and gives it to nobody, so no app notices.
+func (x *xserver) grabbed() bool {
+	r, err := xproto.GrabKeyboard(x.c, false, x.mine, 0, xproto.GrabModeAsync, xproto.GrabModeAsync).Reply()
+	if err != nil {
+		return false
+	}
+	if r.Status == xproto.GrabStatusSuccess {
+		xproto.UngrabKeyboard(x.c, 0)
+	}
+	return r.Status == xproto.GrabStatusAlreadyGrabbed || r.Status == xproto.GrabStatusFrozen
+}
+
+// curtain is whether one window that no window manager looks after lies over the whole screen.
+func (x *xserver) curtain() bool {
+	g, err := xproto.GetGeometry(x.c, xproto.Drawable(x.root)).Reply()
+	if err != nil {
+		return false
+	}
+	_, loose := x.listed()
+	for _, w := range loose {
+		if r, ok := x.place(w); ok && r.X <= 0 && r.Y <= 0 && r.X+r.W >= float64(g.Width) && r.Y+r.H >= float64(g.Height) {
+			return true
+		}
+	}
+	return false
+}
+
+// unmanaged is a window that its app puts on the screen past the window manager: a menu, a list, a bubble.
+func (x *xserver) unmanaged(w xproto.Window) bool {
+	a, err := xproto.GetWindowAttributes(x.c, w).Reply()
+	return err == nil && a.OverrideRedirect
+}
+
+// elsewhere is a window on another workspace than the one that shows.
+func (x *xserver) elsewhere(w xproto.Window) bool {
+	const all = 0xffffffff
+	at, now := x.numbers(w, "_NET_WM_DESKTOP"), x.numbers(x.root, "_NET_CURRENT_DESKTOP")
+	return len(at) > 0 && len(now) > 0 && at[0] != all && at[0] != now[0]
+}
+
 // place is where a window is on the screen, without the shadow that some apps draw inside it.
 func (x *xserver) place(w xproto.Window) (Rect, bool) {
 	g, err := xproto.GetGeometry(x.c, xproto.Drawable(w)).Reply()
@@ -198,6 +288,17 @@ func (x *xserver) class(w xproto.Window) (instance, class string) {
 		return p[0], p[1]
 	}
 	return "", ""
+}
+
+// said is the .desktop name that GTK and KDE put on their windows themselves. Unlike the two names above it
+// is right for an app written in a script.
+func (x *xserver) said(w xproto.Window) string {
+	for _, p := range []string{"_GTK_APPLICATION_ID", "_KDE_NET_WM_DESKTOP_FILE"} {
+		if v := x.property(w, p); len(v) > 0 {
+			return strings.TrimSuffix(filepath.Base(string(v)), ".desktop")
+		}
+	}
+	return ""
 }
 
 func (x *xserver) title(w xproto.Window) string {
@@ -282,6 +383,9 @@ func (x *xserver) displays() []Display {
 			}
 		}
 	}
+	if len(out) > 0 && !slices.ContainsFunc(out, func(d Display) bool { return d.Primary }) {
+		out[0].Primary = true
+	}
 	if len(out) == 0 {
 		if g, err := xproto.GetGeometry(x.c, xproto.Drawable(x.root)).Reply(); err == nil {
 			out = append(out, Display{ID: "screen", Pixels: Rect{W: float64(g.Width), H: float64(g.Height)}, Scale: scale, Primary: true})
@@ -299,19 +403,20 @@ func (x *xserver) readKeys() {
 	if err != nil {
 		return
 	}
-	x.keyLock.Lock()
-	defer x.keyLock.Unlock()
-	x.first, x.per, x.syms, x.spare = int(s.MinKeycode), int(r.KeysymsPerKeycode), r.Keysyms, 0
-	for k := len(x.syms)/max(1, x.per) - 1; k >= 0; k-- {
-		if !slices.ContainsFunc(x.syms[k*x.per:(k+1)*x.per], func(s xproto.Keysym) bool { return s != 0 }) {
-			x.spare = xproto.Keycode(k + x.first)
+	t := layout{first: int(s.MinKeycode), per: int(r.KeysymsPerKeycode), syms: r.Keysyms}
+	for k := len(t.syms)/max(1, t.per) - 1; k >= 0; k-- {
+		if !slices.ContainsFunc(t.syms[k*t.per:(k+1)*t.per], func(s xproto.Keysym) bool { return s != 0 }) {
+			t.spare = xproto.Keycode(k + t.first)
 			break
 		}
 	}
+	x.keyLock.Lock()
+	x.layout = t
+	x.keyLock.Unlock()
 }
 
 // keyOf finds the key that gives a symbol in the layout that is in use, and whether Shift goes with it.
-func (x *xserver) keyOf(sym keysym, group int) (code xproto.Keycode, shift, ok bool) {
+func (x layout) keyOf(sym keysym, group int) (code xproto.Keycode, shift, ok bool) {
 	columns := []int{group * 2, group*2 + 1}
 	if x.per <= group*2+1 {
 		columns = []int{0, 1}
@@ -336,13 +441,14 @@ func (x *xserver) fake(kind byte, code xproto.Keycode) bool {
 }
 
 func (x *xserver) keys(ks []Key) bool {
-	x.keyLock.Lock()
-	defer x.keyLock.Unlock()
+	x.typing.Lock()
+	defer x.typing.Unlock()
+	t := x.keyTable()
 	group, caps := 0, false
 	if p, err := xproto.QueryPointer(x.c, x.root).Reply(); err == nil {
 		group, caps = int(p.Mask>>13&3), p.Mask&xproto.ModMaskLock != 0
 	}
-	shiftKey, _, _ := x.keyOf(symShift, 0)
+	shiftKey, _, _ := t.keyOf(symShift, 0)
 	var pressed []xproto.Keycode
 	press := func(code xproto.Keycode, up bool) bool {
 		kind := byte(xproto.KeyPress)
@@ -354,7 +460,7 @@ func (x *xserver) keys(ks []Key) bool {
 		}
 		return x.fake(kind, code)
 	}
-	ok := true
+	ok, lent := true, false
 	var text []uint16
 	for _, k := range ks {
 		if k.Char != 0 {
@@ -367,21 +473,30 @@ func (x *xserver) keys(ks []Key) bool {
 				continue
 			}
 			for _, r := range utf16Decode(text) {
-				ok = x.letter(r, group, caps, shiftKey, press) && ok
+				ok = x.letter(t, r, group, caps, shiftKey, press) && ok
 			}
 			text = nil
 			continue
 		}
 		sym, known := symCodes[k.VK]
-		code, _, found := x.keyOf(sym, group)
+		code, shift, found := t.keyOf(sym, group)
 		if !found {
-			code, _, found = x.keyOf(sym, 0)
+			code, shift, found = t.keyOf(sym, 0)
 		}
 		if !known || !found {
 			ok = false
 			continue
 		}
+		// Some signs lie above another one: "=" is Shift and 0 on a German keyboard. Ctrl+0 is something else.
+		shift = shift && !slices.Contains(pressed, shiftKey)
+		if shift && !k.Up {
+			ok = press(shiftKey, false) && ok
+			lent = true
+		}
 		ok = press(code, k.Up) && ok
+		if k.Up && lent {
+			ok, lent = press(shiftKey, true) && ok, false
+		}
 	}
 	// Whatever went wrong, nothing stays down.
 	for _, c := range slices.Clone(pressed) {
@@ -391,25 +506,25 @@ func (x *xserver) keys(ks []Key) bool {
 }
 
 // letter types one character. One that the layout does not have is put on an unused key for a moment.
-func (x *xserver) letter(r rune, group int, caps bool, shiftKey xproto.Keycode, press func(xproto.Keycode, bool) bool) bool {
+func (x *xserver) letter(t layout, r rune, group int, caps bool, shiftKey xproto.Keycode, press func(xproto.Keycode, bool) bool) bool {
 	sym := symOfRune(r)
-	code, shift, ok := x.keyOf(sym, group)
+	code, shift, ok := t.keyOf(sym, group)
 	if !ok {
-		if x.spare == 0 || x.per == 0 {
+		if t.spare == 0 || t.per == 0 {
 			return false
 		}
-		both := make([]xproto.Keysym, x.per)
+		both := make([]xproto.Keysym, t.per)
 		for i := range both {
 			both[i] = xproto.Keysym(sym)
 		}
-		if xproto.ChangeKeyboardMappingChecked(x.c, 1, x.spare, byte(x.per), both).Check() != nil {
+		if xproto.ChangeKeyboardMappingChecked(x.c, 1, t.spare, byte(t.per), both).Check() != nil {
 			return false
 		}
 		// Apps hear of a new key in their own time. Typed too soon, it would come out as nothing or as the last one.
 		sleepMs(40)
-		ok = press(x.spare, false) && press(x.spare, true)
+		ok = press(t.spare, false) && press(t.spare, true)
 		sleepMs(40)
-		xproto.ChangeKeyboardMappingChecked(x.c, 1, x.spare, byte(x.per), make([]xproto.Keysym, x.per)).Check()
+		xproto.ChangeKeyboardMappingChecked(x.c, 1, t.spare, byte(t.per), make([]xproto.Keysym, t.per)).Check()
 		return ok
 	}
 	if caps && isLetter(r) {
@@ -435,10 +550,9 @@ func (x *xserver) held(vk uint16) bool {
 	if err != nil {
 		return false
 	}
+	t := x.keyTable()
 	down := func(s keysym) bool {
-		x.keyLock.Lock()
-		code, _, ok := x.keyOf(s, 0)
-		x.keyLock.Unlock()
+		code, _, ok := t.keyOf(s, 0)
 		return ok && r.Keys[code/8]&(1<<(code%8)) != 0
 	}
 	return down(sym) || (rightHand[sym] != 0 && down(rightHand[sym]))
@@ -456,8 +570,12 @@ func (x *xserver) point(ms []Mouse) bool {
 	}
 	left, right := x.buttons()
 	for _, m := range ms {
-		x.sent.expect(rawMotion, 0, nowMs())
-		ok = xtest.FakeInputChecked(x.c, xproto.MotionNotify, 0, 0, x.root, int16(math.Round(m.At.X)), int16(math.Round(m.At.Y)), 0).Check() == nil && ok
+		// No motion to where it is already: between a press and its release, GTK 3 takes one for a choice from
+		// the list that the press has just opened.
+		if at := (Pt{math.Round(m.At.X), math.Round(m.At.Y)}); at != x.pointer() {
+			x.sent.expect(rawMotion, 0, nowMs())
+			ok = xtest.FakeInputChecked(x.c, xproto.MotionNotify, 0, 0, x.root, int16(at.X), int16(at.Y), 0).Check() == nil && ok
+		}
 		switch m.Kind {
 		case LeftDown:
 			button(left, false)
@@ -551,6 +669,36 @@ func (x *xserver) picture(w xproto.Window, covered bool) (*image.RGBA, Rect, err
 	return pic, in, err
 }
 
+// covered is whether anything at all lies over a window, whatever it is: a panel, a bubble, a window that
+// nobody listed. It asks the server for every outermost window, not the window manager for the ones it
+// calls windows. ok is false when that can't be told.
+func (x *xserver) covered(w xproto.Window) (over, ok bool) {
+	mine, found := x.place(w)
+	tree, err := xproto.QueryTree(x.c, x.root).Reply()
+	if !found || err != nil {
+		return true, false
+	}
+	top := x.outermost(w)
+	for _, o := range slices.Backward(tree.Children) {
+		if o == top {
+			return over, true
+		}
+		a, err := xproto.GetWindowAttributes(x.c, o).Reply()
+		if err != nil {
+			// It has just gone.
+			continue
+		}
+		if a.MapState != xproto.MapStateViewable || a.Class != xproto.WindowClassInputOutput {
+			continue
+		}
+		g, err := xproto.GetGeometry(x.c, xproto.Drawable(o)).Reply()
+		if err != nil || (Rect{float64(g.X), float64(g.Y), float64(g.Width + 2*g.BorderWidth), float64(g.Height + 2*g.BorderWidth)}).Meets(mine) {
+			over = true
+		}
+	}
+	return true, false
+}
+
 // whole is whether all of a rect is on the screen: the server has nothing to give of what is not.
 func (x *xserver) whole(r Rect) bool {
 	g, err := xproto.GetGeometry(x.c, xproto.Drawable(x.root)).Reply()
@@ -614,6 +762,16 @@ func (x *xserver) ask(what string) ([]byte, xproto.Atom, error) {
 	}
 }
 
+// clipMost is the most that goes over in one piece. More would need to be handed over bit by bit.
+const clipMost = 200_000
+
+// markOf tells one text from another of the same length.
+func markOf(s string) string {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(s))
+	return "-" + itoa(len(s)) + "-" + strconv.FormatUint(h.Sum64(), 36)
+}
+
 func (x *xserver) clipboard() (Clipboard, error) {
 	c := Clipboard{Other: []string{}}
 	owner, err := xproto.GetSelectionOwner(x.c, x.atom("CLIPBOARD")).Reply()
@@ -626,7 +784,7 @@ func (x *xserver) clipboard() (Clipboard, error) {
 	x.clip.Unlock()
 	if mine {
 		c.Text = &text
-		c.Stamp += "-" + itoa(len(text))
+		c.Stamp += markOf(text)
 		return c, nil
 	}
 	if owner.Owner == 0 {
@@ -654,13 +812,16 @@ func (x *xserver) clipboard() (Clipboard, error) {
 		if b, kind, err := x.ask("UTF8_STRING"); err == nil && x.nameOf(kind) != "INCR" {
 			s := string(b)
 			c.Text = &s
-			c.Stamp += "-" + itoa(len(s))
+			c.Stamp += markOf(s)
 		}
 	}
 	return c, nil
 }
 
 func (x *xserver) setClipboard(s string) error {
+	if len(s) > clipMost {
+		return errNo
+	}
 	x.clip.Lock()
 	x.owned, x.owning = s, true
 	x.clip.Unlock()
@@ -689,7 +850,7 @@ func (x *xserver) hand(e xproto.SelectionRequestEvent) {
 			xgb.Put32(b[i*4:], uint32(a))
 		}
 		xproto.ChangeProperty(x.c, xproto.PropModeReplace, e.Requestor, to, xproto.AtomAtom, 32, 4, b[:])
-	case mine && len(text) < 200_000 && (e.Target == utf || e.Target == x.atom("text/plain;charset=utf-8") || e.Target == xproto.AtomString):
+	case mine && len(text) <= clipMost && (e.Target == utf || e.Target == x.atom("text/plain;charset=utf-8") || e.Target == xproto.AtomString):
 		xproto.ChangeProperty(x.c, xproto.PropModeReplace, e.Requestor, to, e.Target, 8, uint32(len(text)), []byte(text))
 	default:
 		to = 0

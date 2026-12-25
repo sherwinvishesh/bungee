@@ -365,7 +365,7 @@ func (e *element) ReplaceSelection(s string) error {
 		return errNo
 	}
 	kind := style(h, gwlStyle)
-	if kind&esReadOnly != 0 || (kind&esMultiline == 0 && strings.Contains(s, "\n")) {
+	if kind&esReadOnly != 0 || (kind&esMultiline == 0 && strings.ContainsAny(s, "\n\t")) {
 		return errNo
 	}
 	const replaceSelection, abortIfHung = 0x00C2, 0x0002

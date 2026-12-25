@@ -5,6 +5,7 @@ package main
 import (
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // webFrameworks draw web pages. A document in one of them is a page, not a text to edit.
@@ -227,11 +228,18 @@ var systemPrompts = []string{
 	"smartscreen.exe", "winlogon.exe", "userinit.exe", "useraccountcontrolsettings.exe",
 	"polkit-gnome-authentication-agent-1", "polkit-kde-authentication-agent-1", "org.kde.polkit-kde-authentication-agent-1", "lxpolkit", "mate-polkit",
 	"polkit-mate-authentication-agent-1", "lxqt-policykit-agent", "gcr-prompter", "ssh-askpass", "ksshaskpass", "kwalletd5", "kwalletd6", "kdesu", "gksu",
-	"pinentry", "pinentry-gtk-2", "pinentry-gnome3", "pinentry-qt", "pinentry-qt5", "pinentry-qt6", "pinentry-x11", "pinentry-fltk", "org.gnupg.pinentry-qt", "org.gnupg.pinentry-qt5", "gnome-keyring-ask",
+	"pinentry", "pinentry-gtk-2", "pinentry-gnome3", "pinentry-qt", "pinentry-qt5", "pinentry-qt6", "pinentry-x11", "pinentry-fltk", "org.gnupg.pinentry-qt", "org.gnupg.pinentry-qt5", "gnome-keyring-ask", "xfce-polkit", "ksecretd",
+	// The desktop itself and the go-between for apps in a box. They ask whether an app may see the screen.
+	"gnome-shell", "cinnamon", "kscreenlocker_greet", "hyprland-share-picker",
+	"xdg-desktop-portal", "xdg-desktop-portal-gnome", "xdg-desktop-portal-gtk", "xdg-desktop-portal-kde", "xdg-desktop-portal-lxqt", "xdg-desktop-portal-xapp", "xdg-desktop-portal-cosmic", "xdg-desktop-portal-hyprland", "xdg-desktop-portal-wlr",
 }
 
 func isSystemPrompt(names ...string) bool {
-	return slices.ContainsFunc(names, func(n string) bool { return slices.Contains(systemPrompts, strings.ToLower(n)) })
+	return slices.ContainsFunc(names, func(n string) bool {
+		n = strings.ToLower(n)
+		// Linux cuts the name of a process to 15 characters, and some of these can only be told by that.
+		return slices.ContainsFunc(systemPrompts, func(p string) bool { return n == p || (len(n) == 15 && strings.HasPrefix(p, n)) })
+	})
 }
 
 func (w Window) names() []string { return append([]string{w.Exe}, w.Also...) }
@@ -242,6 +250,27 @@ func privateTitle(t string) bool {
 	t = strings.ToLower(t)
 	for _, m := range []string{"inprivate", "incognito", "private browsing"} {
 		if strings.Contains(t, "["+m+"]") || strings.Contains(t, "("+m+")") {
+			return true
+		}
+	}
+	return false
+}
+
+// secretWords are what a field for a password is labelled with. Used only where the app itself can't say it.
+var secretWords = []string{
+	"password", "passwd", "passphrase", "passcode", "pass phrase", "passwort", "kennwort", "kenncode", "mot de passe", "phrase secr", "contraseña", "contrasena", "contrasenya", "senha", "palavra-passe", "parola",
+	"wachtwoord", "lösenord", "adgangskode", "kodeord", "passord", "salasana", "aðgangsorð", "parool", "parole", "slaptažodis", "hasło", "heslo", "jelszó", "geslo", "lozinka", "şifre", "sifre", "fjalëkalim", "mật khẩu", "kata sandi", "kata laluan",
+	"пароль", "парола", "лозинка", "κωδικός πρόσβασης", "συνθηματικό", "סיסמ", "كلمة المرور", "كلمة السر", "رمز عبور", "گذرواژه", "पासवर्ड", "পাসওয়ার্ড", "รหัสผ่าน", "密码", "密碼", "口令", "パスワード", "暗証番号", "비밀번호", "암호",
+}
+
+// soundsSecret is whether any of a field's labels calls it a password, a passphrase or a PIN.
+func soundsSecret(labels ...string) bool {
+	for _, l := range labels {
+		l = strings.ToLower(l)
+		if slices.ContainsFunc(secretWords, func(w string) bool { return strings.Contains(l, w) }) {
+			return true
+		}
+		if slices.Contains(strings.FieldsFunc(l, func(r rune) bool { return !unicode.IsLetter(r) }), "pin") {
 			return true
 		}
 	}

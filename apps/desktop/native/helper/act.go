@@ -117,6 +117,9 @@ func (d *doing) allowed(pid int) *Receipt {
 	var no Receipt
 	app, _ := d.desk.AppOf(pid)
 	switch {
+	case pid <= 0:
+		// Without knowing whose it is, none of the questions below has an answer.
+		no = bad("not-supported", "Bungee could not tell which app this window belongs to, so it left it alone.")
 	case d.own.has(pid):
 		no = ownWindow
 	case isSystemPrompt(append([]string{app.Exe}, app.Also...)...):
@@ -137,6 +140,13 @@ func (d *doing) begin(pid int) *Receipt {
 	}
 	if no := d.allowed(pid); no != nil {
 		return no
+	}
+	// The window may know more names of the app than its process does.
+	for _, w := range d.desk.Windows() {
+		if w.PID == pid && isSystemPrompt(w.names()...) {
+			no := bad("not-supported", "That is a system security prompt. Only you can answer it.")
+			return &no
+		}
 	}
 	d.lastPID = pid
 	d.arm(pid)
@@ -287,6 +297,8 @@ func told(err error) (Receipt, bool) {
 		return bad("target-gone", "That element is no longer on the screen."), true
 	case errGreyed:
 		return greyed, true
+	case errSecret:
+		return secretField, true
 	}
 	return Receipt{}, false
 }
@@ -635,6 +647,27 @@ func (d *doing) handsOff() *Receipt {
 	}
 }
 
+// taken is why keys sent now would not reach the app in front: something else took the whole keyboard. A menu
+// of the app itself does that too, and keys are meant for it.
+func (d *doing) taken(pid int) *Receipt {
+	for end := nowMs() + 400; d.desk.Taken(); sleepMs(40) {
+		for _, w := range d.desk.Windows() {
+			if w.Popup && w.PID == pid {
+				return nil
+			}
+		}
+		if d.halted() {
+			no := d.ended()
+			return &no
+		}
+		if nowMs() > end {
+			no := bad("driver-error", "Something else has the keyboard, such as a menu or a question of the desktop itself. Bungee did not type into it.")
+			return &no
+		}
+	}
+	return nil
+}
+
 // send sends keys group by group and looks before each batch that they still reach the app they are for.
 func (d *doing) send(pid int, groups [][]Key, text bool) Receipt {
 	via := viaApp
@@ -655,15 +688,31 @@ func (d *doing) send(pid int, groups [][]Key, text bool) Receipt {
 		if !d.inFront(pid) {
 			return bad("driver-error", "Another app came to the front on the way, so Bungee stopped typing. Look at what was typed before going on.")
 		}
-		// `real-keys`: one key at a time, as a hand does. Short text only.
+		if no := d.taken(pid); no != nil {
+			return *no
+		}
+		// `real-keys`: one key at a time, as a hand does. Short text only. Letters that may not be on the
+		// keyboard take longer, and a stop is heard between batches only.
 		n := 1
-		if !d.trying["real-keys"] || len(groups) > 200 {
-			n = min(most, len(groups))
+		for work := 0; (!d.trying["real-keys"] || len(groups) > 200) && n < min(most, len(groups)); n++ {
+			if g := groups[n]; len(g) > 0 && g[0].Char > 0x7f {
+				work += 4
+			}
+			if work += 1; work >= most {
+				break
+			}
 		}
 		if text {
 			if no := d.blocked(); no != nil {
 				no.detail += " What was typed before that is still there."
 				return *no
+			}
+		}
+		// Where the app can't say whether the field hides its text, the first character has to show it.
+		var blank *Info
+		if text && groups[0][0].VK != vkTab && groups[0][0].VK != vkReturn {
+			if i, ok := d.focusNow(); ok && i.MayHide {
+				blank, n = &i, 1
 			}
 		}
 		var batch []Key
@@ -685,6 +734,11 @@ func (d *doing) send(pid int, groups [][]Key, text bool) Receipt {
 			return bad("driver-error", "The system did not take the keys.")
 		}
 		groups = groups[n:]
+		if blank != nil {
+			if no := d.showed(*blank, press(vkBack)); no != nil {
+				return *no
+			}
+		}
 		if moves != 0 && more {
 			if no := d.movedOn(before, moves); no != nil {
 				return *no
@@ -693,6 +747,27 @@ func (d *doing) send(pid int, groups [][]Key, text bool) Receipt {
 		sleepMs(4)
 	}
 	return good(via)
+}
+
+// showed looks at a field that was empty after something was put into it. If the field hides it, it is taken
+// back and nothing more is typed.
+func (d *doing) showed(blank Info, back []Key) *Receipt {
+	for end := nowMs() + 300; nowMs() < end; sleepMs(15) {
+		now, ok := d.focusNow()
+		if !ok || !sameControl(blank, now) {
+			// The keyboard has moved on. The next look before typing decides.
+			return nil
+		}
+		if now.Password {
+			d.desk.Keys(back)
+			no := secretField
+			return &no
+		}
+		if !now.MayHide {
+			return nil
+		}
+	}
+	return nil
 }
 
 func (d *doing) focusNow() (Info, bool) {
@@ -890,9 +965,9 @@ func (d *doing) typeInto(f found, text string) Receipt {
 		}
 	}
 	// In the background, the whole value with the selection replaced. In Drive mode real keys come next
-	// instead, so the app's own undo knows about the typing. A line break goes by key, except into a text
-	// of many lines: in a field with one line it does something of its own.
-	if !d.drive && readable && (f.role == "textarea" || !strings.Contains(text, "\n")) {
+	// instead, so the app's own undo knows about the typing. A line break or a Tab goes by key, except into
+	// a text of many lines: in a field with one line it does something of its own.
+	if !d.drive && readable && (f.role == "textarea" || !strings.ContainsAny(text, "\n\t")) {
 		start, end, known := n.Caret()
 		if !known && before == "" {
 			known = true
@@ -950,12 +1025,26 @@ func (d *doing) key() Receipt {
 	if !d.bring(w.PID, w.ID) {
 		return notInFront
 	}
-	if !leavesField(c) {
-		if no := d.blocked(); no != nil {
+	if leavesField(c) {
+		return d.send(w.PID, [][]Key{chord(c)}, false)
+	}
+	if no := d.blocked(); no != nil {
+		return *no
+	}
+	blank, _ := d.focusNow()
+	r := d.send(w.PID, [][]Key{chord(c)}, false)
+	if r.ok && blank.MayHide && fillsField(c) {
+		all, _ := parseKeys("ctrl+a")
+		if no := d.showed(blank, append(chord(all), press(vkBack)...)); no != nil {
 			return *no
 		}
 	}
-	return d.send(w.PID, [][]Key{chord(c)}, false)
+	return r
+}
+
+// fillsField is a key that puts something into a field: a character, or what is on the clipboard.
+func fillsField(c Combo) bool {
+	return slices.Contains([]string{"ctrl+v", "ctrl+shift+v", "shift+insert", "space"}, c.Canonical) || len([]rune(strings.TrimPrefix(c.Canonical, "shift+"))) == 1
 }
 
 // ---------------------------------------------------------------------------

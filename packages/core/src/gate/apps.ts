@@ -41,7 +41,9 @@ export const SYSTEM_PROMPT_APPS: AppEntry[] = [
   { name: 'Privacy prompt', ids: ['com.apple.tccd', 'com.apple.universalaccessauthwarn'], why: 'Asks whether an app may use the screen, files, camera or microphone.' },
   { name: 'User Account Control', ids: ['consent.exe'], why: 'Asks to run something as administrator.' },
   { name: 'Windows Security', ids: ['securityhealthhost.exe', 'securityhealthui.exe', 'sechealthui.exe', 'windowsdefender'], why: 'Turns virus protection on and off.' },
-  { name: 'polkit', ids: ['polkit-gnome-authentication-agent-1', 'org.kde.polkit-kde-authentication-agent-1', 'polkit-kde-authentication-agent-1', 'lxpolkit', 'mate-polkit'], why: 'Asks for the administrator password on Linux.' },
+  { name: 'polkit', ids: ['polkit-gnome-authentication-agent-1', 'org.kde.polkit-kde-authentication-agent-1', 'polkit-kde-authentication-agent-1', 'polkit-mate-authentication-agent-1', 'lxpolkit', 'mate-polkit', 'xfce-polkit', 'lxqt-policykit-agent'], why: 'Asks for the administrator password on Linux.' },
+  { name: 'Linux key prompt', ids: ['gcr-prompter', 'pinentry', 'pinentry-gtk-2', 'pinentry-gnome3', 'pinentry-qt', 'pinentry-qt5', 'pinentry-qt6', 'pinentry-x11', 'pinentry-fltk', 'org.gnupg.pinentry-qt', 'org.gnupg.pinentry-qt5', 'gnome-keyring-ask', 'ssh-askpass', 'ksshaskpass', 'kwalletd5', 'kwalletd6', 'ksecretd', 'kdesu', 'gksu'], why: 'Asks for the password of a key or a keyring.' },
+  { name: 'Linux desktop prompt', ids: ['gnome-shell', 'cinnamon', 'kscreenlocker_greet', 'xdg-desktop-portal', 'xdg-desktop-portal-gnome', 'xdg-desktop-portal-gtk', 'xdg-desktop-portal-kde', 'xdg-desktop-portal-lxqt', 'xdg-desktop-portal-xapp', 'xdg-desktop-portal-cosmic', 'xdg-desktop-portal-wlr', 'xdg-desktop-portal-hyprland', 'hyprland-share-picker'], why: 'Asks whether an app may use the screen, the camera or files.' },
 ];
 
 /** Typing into these runs commands. */

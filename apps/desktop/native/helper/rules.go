@@ -27,7 +27,7 @@ var rulesFor = map[string]rules{
 		folder:    windowsFolder,
 	},
 	"linux": {
-		forbidden: append([]string{"cmd+l", "alt+ctrl+l", "alt+ctrl+delete", "alt+ctrl+backspace"}, consoles()...),
+		forbidden: append([]string{"cmd+l", "alt+ctrl+l", "alt+ctrl+delete", "alt+ctrl+backspace", "alt+ctrl+escape"}, consoles()...),
 		placing:   []string{"cmd+up", "cmd+down", "cmd+left", "cmd+right", "cmd+h"},
 		taken:     append([]string{"alt+f1", "alt+f2", "alt+`"}, switching...),
 		folder:    linuxFolder,

@@ -77,7 +77,7 @@ func (l *Listener) say(kind, key string, at float64) {
 func (l *Listener) isDown(vk uint16) bool { _, ok := l.down[vk]; return ok }
 
 func isModifier(vk uint16) bool {
-	return vk == vkShift || vk == vkControl || vk == vkMenu || vk == vkLWin || vk == vkRWin || (vk >= vkLShift && vk <= vkRAlt)
+	return vk == vkShift || vk == vkControl || vk == vkMenu || vk == vkLWin || vk == vkRWin || (vk >= vkLShift && vk <= vkRAlt) || vk == vkAltGr
 }
 
 func isAlt(vk uint16) bool { return vk == vkMenu || vk == vkLAlt || vk == vkRAlt }

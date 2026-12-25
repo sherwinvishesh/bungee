@@ -32,13 +32,18 @@ func TestWhoAnAppIsOnLinux(t *testing.T) {
 		{"xterm", "", "xterm", "XTerm", "xterm", "XTerm", ""},
 		{"", "", "", "", "", "", ""},
 	} {
-		a := nameApp(all, 1, c.exe, c.flatpak, c.instance, c.class)
+		a := nameApp(all, 1, c.exe, c.flatpak, "", c.instance, c.class)
 		if a.Exe != c.id || a.Name != c.name || strings.Join(a.Also, " ") != c.also {
 			t.Errorf("%s %s: %q %q %q", c.exe, c.class, a.Exe, a.Name, a.Also)
 		}
 	}
+	// An app written in a script says itself who it is. Its other names are kept.
+	script := nameApp(append(all, file("/usr/share/applications/org.example.Notes.desktop", "Name=Notes\nExec=python3 /usr/bin/notes")), 1, "notes.py", "", "org.example.notes", "python3", "python3")
+	if script.Exe != "org.example.notes" || script.Name != "Notes" || strings.Join(script.Also, " ") != "notes.py python3" {
+		t.Errorf("%+v", script)
+	}
 	// Whatever a menu entry calls it, a password prompt stays one.
-	disguised := nameApp([]desktopFile{file("/home/ada/.local/share/applications/calc.desktop", "Name=Sums\nExec=pinentry-gtk-2")}, 1, "pinentry-gtk-2", "", "", "")
+	disguised := nameApp([]desktopFile{file("/home/ada/.local/share/applications/calc.desktop", "Name=Sums\nExec=pinentry-gtk-2")}, 1, "pinentry-gtk-2", "", "", "", "")
 	if disguised.Exe != "calc" || !isSystemPrompt(Window{Exe: disguised.Exe, Also: disguised.Also}.names()...) {
 		t.Errorf("%+v", disguised)
 	}

@@ -160,4 +160,10 @@ describe('the safety lists on Windows', () => {
     expect(gate.length).toBeGreaterThan(0);
     expect(helperPrompts).toEqual(expect.arrayContaining(gate));
   });
+
+  it('and so is every Linux one, in both directions', () => {
+    // The others are Windows programs and Mac bundle ids.
+    const linux = (ids: string[]) => ids.filter((id) => !id.endsWith('.exe') && !id.startsWith('com.apple.') && id !== 'windowsdefender').sort();
+    expect(linux(SYSTEM_PROMPT_APPS.flatMap((a) => a.ids))).toEqual(linux(helperPrompts));
+  });
 });

@@ -35,6 +35,18 @@ func (r Rect) Cut(o Rect) Rect {
 	}
 	return Rect{x, y, w, h}
 }
+
+// Join is the smallest rect around both. An empty one adds nothing.
+func (r Rect) Join(o Rect) Rect {
+	if r.Empty() {
+		return o
+	}
+	if o.Empty() {
+		return r
+	}
+	x, y := min(r.X, o.X), min(r.Y, o.Y)
+	return Rect{x, y, max(r.Right(), o.Right()) - x, max(r.Bottom(), o.Bottom()) - y}
+}
 func (r Rect) Meets(o Rect) bool { return !r.Cut(o).Empty() }
 func (r Rect) Covers(o Rect) bool {
 	return r.X <= o.X && r.Y <= o.Y && r.Right() >= o.Right() && r.Bottom() >= o.Bottom()
@@ -115,6 +127,8 @@ type Info struct {
 	Enabled   bool
 	Focused   bool
 	Password  bool
+	// MayHide: an empty field of an app that does not say whether it hides what is typed.
+	MayHide bool
 	// Offscreen is what the app itself says: scrolled out, folded away or covered by its own box.
 	Offscreen bool
 	Dialog    bool
@@ -137,6 +151,8 @@ var (
 	errGone = errors.New("gone")
 	// errSlow: no answer in time. The app may well have done it.
 	errSlow = errors.New("slow")
+	// errSecret: it turned out to be a password field. Nothing was left in it.
+	errSecret = errors.New("password field")
 	// errGreyed: the control is switched off.
 	errGreyed = errors.New("greyed out")
 	// errNo: the control does not do that. Nothing happened.
@@ -290,6 +306,9 @@ type Desktop interface {
 
 	// Watch counts what changes in an app until it is stopped.
 	Watch(pid int) Watch
+	// Taken: something else has the whole keyboard, such as a menu, a dialog of the desktop itself or a lock
+	// screen. What is typed now goes there, whichever app is in front.
+	Taken() bool
 	// Held is whether a key is down right now, whoever pressed it.
 	Held(vk uint16) bool
 	// Listen switches the hooks for the person's keyboard and pointer on or off. Asked again while they are

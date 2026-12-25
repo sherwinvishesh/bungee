@@ -63,9 +63,10 @@ func parseDesktopFile(path, text string) desktopFile {
 }
 
 // nameApp finds the .desktop file of a running app and gathers every name it goes by.
-func nameApp(all []desktopFile, pid int, exe, flatpak, instance, class string) App {
+func nameApp(all []desktopFile, pid int, exe, flatpak, said, instance, class string) App {
 	out := App{PID: pid, Exe: firstOf(flatpak, exe, strings.ToLower(class)), Name: firstOf(class, flatpak, exe)}
 	for _, test := range []func(desktopFile) bool{
+		func(f desktopFile) bool { return said != "" && strings.EqualFold(f.ID, said) },
 		func(f desktopFile) bool { return class != "" && strings.EqualFold(f.Class, class) },
 		func(f desktopFile) bool { return flatpak != "" && f.ID == flatpak },
 		func(f desktopFile) bool { return class != "" && strings.EqualFold(f.ID, class) },
@@ -81,7 +82,7 @@ func nameApp(all []desktopFile, pid int, exe, flatpak, instance, class string) A
 			break
 		}
 	}
-	for _, n := range []string{exe, flatpak, strings.ToLower(instance), strings.ToLower(class)} {
+	for _, n := range []string{exe, flatpak, said, strings.ToLower(instance), strings.ToLower(class)} {
 		if n != "" && n != out.Exe && !slices.Contains(out.Also, n) {
 			out.Also = append(out.Also, n)
 		}

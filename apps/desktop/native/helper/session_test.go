@@ -85,6 +85,13 @@ func liveSession(t *testing.T, left, top int32) *live {
 	_ = c.Export(l.status, "/org/a11y/bus", "org.a11y.Bus")
 	_ = c.Export(l.status, "/org/a11y/bus", "org.freedesktop.DBus.Properties")
 	_, _ = c.RequestName("org.a11y.Bus", 0)
+	if _, err := os.Stat("/proc/self"); err != nil {
+		proc := t.TempDir()
+		_ = os.Mkdir(filepath.Join(proc, itoa(os.Getpid())), 0o700)
+		was := procFolder
+		procFolder = proc + "/"
+		t.Cleanup(func() { procFolder = was })
+	}
 	desk := &desktop{}
 	l.Helper = newHelper(desk, l.out, 4242, nil)
 	if err := desk.Start(l.hear); err != nil {
@@ -239,7 +246,7 @@ func TestSessionOnX11(t *testing.T) {
 	}
 	time.Sleep(200 * time.Millisecond)
 	desk := l.desk.(*desktop)
-	esc, _, _ := desk.x.keyOf(0xff1b, 0)
+	esc, _, _ := desk.x.keyTable().keyOf(0xff1b, 0)
 	for range 2 {
 		xtest.FakeInput(a.c, xproto.KeyPress, byte(esc), 0, a.root, 0, 0, 0)
 		xtest.FakeInput(a.c, xproto.KeyRelease, byte(esc), 0, a.root, 0, 0, 0)

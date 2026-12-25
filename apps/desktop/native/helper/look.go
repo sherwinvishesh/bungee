@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -115,7 +116,11 @@ type walker struct {
 	// toolbar must not be what is lost.
 	pages   []page
 	inPages bool
+	// had is what an open menu or list held. Some apps tell of it again among the window's own controls.
+	had map[string]bool
 }
+
+func sameThing(role, name string, r Rect) string { return fmt.Sprint(role, "|", name, "|", r) }
 
 // walk lists a control and what is in it. It keeps the node or lets it go.
 func (w *walker) walk(n Node, up *Info, depth int, parent string, dialog bool, form string) {
@@ -166,6 +171,10 @@ func (w *walker) walk(n Node, up *Info, depth int, parent string, dialog bool, f
 		include = false
 	}
 
+	if include && w.had != nil && w.had[sameThing(role, clip(name, w.h.nameMax()), i.Rect)] {
+		return
+	}
+
 	mine, dialogHere, formHere := parent, dialog || role == "dialog", form
 	if include {
 		mine = "e" + itoa(len(w.out)+1)
@@ -177,6 +186,17 @@ func (w *walker) walk(n Node, up *Info, depth int, parent string, dialog bool, f
 		w.kept = append(w.kept, kept{n, role, name})
 		keep = true
 		depth++
+	}
+	if role == "tab" && (i.Selected == 1 || i.Rect.Empty()) {
+		// GTK 3 keeps the page that a tab shows inside the tab. What lies on the tab itself is only its face.
+		for _, c := range n.Children() {
+			if p := c.Info(); p.Offscreen || p.Rect.Empty() || i.Rect.Has(p.Rect.Middle()) {
+				c.Release()
+			} else {
+				w.walk(c, &i, depth, parent, dialogHere, formHere)
+			}
+		}
+		return
 	}
 	if slices.Contains(leafRoles, role) && !(role == "popup" && i.Expand == Expanded) {
 		return
@@ -432,6 +452,12 @@ func (h *Helper) read(win Window, s Space, deadline float64, limit int) (w *walk
 		inside(l, false)
 		if len(w.out) > before {
 			open = "place"
+			if w.had == nil {
+				w.had = map[string]bool{}
+			}
+			for _, k := range w.kept[before:] {
+				w.had[sameThing(k.role, k.name, k.node.Info().Rect)] = true
+			}
 		} else if open == "" && l.Class == menuClass {
 			open = "unlisted"
 		}

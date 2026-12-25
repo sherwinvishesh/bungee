@@ -180,6 +180,18 @@ func TestAltFromAnyAppIsTalk(t *testing.T) {
 	e.heard(t, "talk:down:", "talk:up:")
 }
 
+// On Linux AltGr is a key of its own, and writes @ and the euro sign on many keyboards.
+func TestAltGrIsNotTalk(t *testing.T) {
+	e := earOn(true, true)
+	e.Key(vkAltGr, true, false)
+	e.Key(0x51, true, false)
+	e.Key(0x51, false, false)
+	e.Key(vkAltGr, false, false)
+	if s := strings.Join(e.said, " "); strings.Contains(s, "talk") {
+		t.Errorf("it said %s", s)
+	}
+}
+
 func TestTheAppFromJustBefore(t *testing.T) {
 	e := earOn(false, false)
 	for _, h := range []Handle{1, 2, 1, 7, 0} {

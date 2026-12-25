@@ -23,6 +23,8 @@ const (
 	vkRCtrl   = 0xA3
 	vkLAlt    = 0xA4
 	vkRAlt    = 0xA5
+	// vkAltGr is a number that no Windows key has. There AltGr comes as Ctrl and Alt.
+	vkAltGr = 0xE8
 )
 
 // Letters and digits have the number of their capital in ASCII and are added below.

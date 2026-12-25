@@ -34,11 +34,13 @@ var symCodes = symTable()
 
 // vkOfSym is the way back, for hearing the person: the left and the right key of a pair are one.
 var vkOfSym = func() map[keysym]uint16 {
-	m := map[keysym]uint16{0xffe2: vkRShift, 0xffe4: vkRCtrl, 0xffea: vkRAlt, 0xfe03: vkRAlt, 0xffe7: vkLAlt, 0xff8d: vkReturn}
+	m := map[keysym]uint16{0xffe2: vkRShift, 0xffe4: vkRCtrl, 0xffea: vkRAlt, 0xffe7: vkLAlt, 0xff8d: vkReturn}
 	for vk, s := range symCodes {
 		m[s] = vk
 	}
 	m[symShift], m[0xffe3], m[0xffe9] = vkLShift, vkLCtrl, vkLAlt
+	// AltGr writes @ and € on many keyboards. It is not the Alt that is held to talk.
+	m[0xfe03] = vkAltGr
 	return m
 }()
 

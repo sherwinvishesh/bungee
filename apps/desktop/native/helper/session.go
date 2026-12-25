@@ -69,6 +69,7 @@ func (d *desktop) Start(events Events) error {
 		if d.x, err = openX(events); err != nil {
 			return err
 		}
+		d.x.begin()
 		d.raw = &rawListener{x: d.x}
 	}
 	return nil
@@ -122,6 +123,10 @@ func askBus(c *dbus.Conn, to, path, method string, args ...any) *dbus.Call {
 
 // Locked asks the session manager and the desktops' own lock screens. Any one that says yes is enough.
 func (d *desktop) Locked() bool {
+	// The small ones tell nobody: they take the keyboard and lie over everything.
+	if d.x != nil && d.x.grabbed() && d.x.curtain() {
+		return true
+	}
 	const login, session = "org.freedesktop.login1", "org.freedesktop.login1.Session"
 	for name, bad := range map[string]bool{"LockedHint": true, "Active": false} {
 		var v dbus.Variant
@@ -147,17 +152,24 @@ func (d *desktop) Locked() bool {
 // ---------------------------------------------------------------------------
 // Windows
 
+// procFolder is where Linux tells of its processes. The tests on a Mac have one of their own.
+var procFolder = "/proc/"
+
 // pathOf is the program of a process. For a script it is the script, not the language it is written in.
 func pathOf(pid int) string {
-	p, err := os.Readlink("/proc/" + itoa(pid) + "/exe")
+	p, err := os.Readlink(procFolder + itoa(pid) + "/exe")
 	if err != nil {
-		b, _ := os.ReadFile("/proc/" + itoa(pid) + "/comm")
-		return strings.TrimSpace(string(b))
+		// A program that guards a secret does not let itself be looked at. What it was started as can be read.
+		b, _ := os.ReadFile(procFolder + itoa(pid) + "/cmdline")
+		if a, _, _ := strings.Cut(string(b), "\x00"); strings.HasPrefix(a, "/") {
+			return a
+		}
+		return commOf(pid)
 	}
 	p = strings.TrimSuffix(p, " (deleted)")
 	base := filepath.Base(p)
 	if strings.HasPrefix(base, "python") || strings.HasPrefix(base, "perl") || base == "bash" || base == "sh" || base == "dash" || strings.HasPrefix(base, "gjs") || strings.HasPrefix(base, "node") {
-		b, _ := os.ReadFile("/proc/" + itoa(pid) + "/cmdline")
+		b, _ := os.ReadFile(procFolder + itoa(pid) + "/cmdline")
 		for _, a := range strings.Split(string(b), "\x00")[1:] {
 			if strings.HasPrefix(a, "/") {
 				return a
@@ -167,22 +179,51 @@ func pathOf(pid int) string {
 	return p
 }
 
+// commOf is the short name of a process, cut to 15 characters.
+func commOf(pid int) string {
+	b, _ := os.ReadFile(procFolder + itoa(pid) + "/comm")
+	return strings.TrimSpace(string(b))
+}
+
+// flatpakOf is which Flatpak app a process belongs to, and which run of it. The program that stands between
+// such an app and the accessibility bus has the same file in its own box.
+func flatpakOf(pid int) (id, instance string) {
+	b, err := os.ReadFile(procFolder + itoa(pid) + "/root/.flatpak-info")
+	if err != nil {
+		return "", ""
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(l, "name="); ok && id == "" {
+			id = strings.ToLower(strings.TrimSpace(v))
+		}
+		if v, ok := strings.CutPrefix(l, "instance-id="); ok {
+			instance = strings.TrimSpace(v)
+		}
+	}
+	return id, instance
+}
+
 // identify is what the engine knows an app by: its .desktop name when one fits, or else its program's. All
 // its other names go along, the program's own among them, because anybody can write a .desktop file.
-func (d *desktop) identify(pid int, instance, class string) App {
+func (d *desktop) identify(pid int, said, instance, class string) App {
 	exe := strings.ToLower(filepath.Base(pathOf(pid)))
 	if exe == "." {
 		exe = ""
 	}
-	flatpak := ""
-	env, _ := os.ReadFile("/proc/" + itoa(pid) + "/environ")
+	flatpak, _ := flatpakOf(pid)
+	env, _ := os.ReadFile(procFolder + itoa(pid) + "/environ")
 	for _, e := range strings.Split(string(env), "\x00") {
 		// A flatpak app says who it is, and its program's name inside says little.
 		if id, ok := strings.CutPrefix(e, "FLATPAK_ID="); ok {
 			flatpak = strings.ToLower(id)
 		}
 	}
-	return nameApp(d.files(), pid, exe, flatpak, instance, class)
+	a := nameApp(d.files(), pid, exe, flatpak, strings.ToLower(said), instance, class)
+	// A script can call itself anything. What the system calls the process is one more name to go by.
+	if short := strings.ToLower(commOf(pid)); short != "" && short != a.Exe && !strings.HasPrefix(exe, short) && !slices.Contains(a.Also, short) {
+		a.Also = append(a.Also, short)
+	}
+	return a
 }
 
 func (d *desktop) Windows() []Window {
@@ -196,10 +237,7 @@ func (d *desktop) Windows() []Window {
 		if !ok || r.W <= 1 || r.H <= 1 {
 			continue
 		}
-		pid := 0
-		if n := d.x.numbers(w, "_NET_WM_PID"); len(n) > 0 {
-			pid = int(n[0])
-		}
+		pid := d.x.owner(w)
 		instance, class := d.x.class(w)
 		o := Window{ID: Handle(w), PID: pid, Title: d.x.title(w), Class: class, Rect: r, Enabled: true, Popup: i < len(popups)}
 		if o.Popup && pid == 0 {
@@ -213,13 +251,14 @@ func (d *desktop) Windows() []Window {
 			continue
 		}
 		state := d.x.states(w)
-		o.Minimized = slices.Contains(state, "_NET_WM_STATE_HIDDEN")
+		// One on another workspace is out of sight as well, and comes back the same way.
+		o.Minimized = slices.Contains(state, "_NET_WM_STATE_HIDDEN") || (!o.Popup && d.x.elsewhere(w))
 		o.FullScreen = slices.Contains(state, "_NET_WM_STATE_FULLSCREEN")
 		if n := d.x.numbers(w, "WM_TRANSIENT_FOR"); len(n) > 0 {
 			o.Owner = Handle(n[0])
 		}
 		o.Dialog = slices.Contains(kinds, "DIALOG") || slices.Contains(state, "_NET_WM_STATE_MODAL")
-		a := d.identify(pid, instance, class)
+		a := d.identify(pid, d.x.said(w), instance, class)
 		o.Exe, o.App, o.Also = a.Exe, a.Name, a.Also
 		out = append(out, o)
 	}
@@ -240,7 +279,7 @@ func (d *desktop) framesAsWindows() []Window {
 	for _, f := range d.a11y.frames() {
 		r := f.info.Rect
 		w := Window{ID: d.a11y.handleOf(f.ref), PID: f.bus.PID, Title: f.info.Name, Rect: Rect{W: r.W, H: r.H}, Minimized: f.bus.States.has(stIconified), Enabled: true, Dialog: f.info.Dialog || f.bus.Role == roleDialog || f.bus.Role == roleAlert}
-		a := d.identify(w.PID, "", "")
+		a := d.identify(w.PID, "", "", "")
 		w.Exe, w.App, w.Also = a.Exe, a.Name, a.Also
 		if f.bus.States.has(stActive) {
 			out = append([]Window{w}, out...)
@@ -273,17 +312,17 @@ func (d *desktop) ProcessOf(h Handle) int {
 		d.a11y.mu.Unlock()
 		return d.a11y.app(r.Name).pid
 	}
-	if n := d.x.numbers(xproto.Window(h), "_NET_WM_PID"); len(n) > 0 {
-		return int(n[0])
-	}
-	return 0
+	return d.x.owner(xproto.Window(h))
 }
+
+// Taken asks nothing of an app: only whether anybody holds the keyboard.
+func (d *desktop) Taken() bool { return d.x != nil && d.x.grabbed() }
 
 func (d *desktop) AppOf(pid int) (App, bool) {
 	if pid == 0 {
 		return App{}, false
 	}
-	a := d.identify(pid, "", "")
+	a := d.identify(pid, "", "", "")
 	return a, a.Exe != ""
 }
 
@@ -299,18 +338,19 @@ func (d *desktop) OwnerAt(p Pt) (int, bool) {
 	return pid, pid != 0
 }
 
-// Elevated is an app that runs as somebody else, which on a desktop means as the administrator.
+// Elevated is an app that runs as somebody else, which on a desktop means as the administrator. One that
+// can't be looked up counts as well: nothing is known of it.
 func (d *desktop) Elevated(pid int) bool {
-	i, err := os.Stat("/proc/" + itoa(pid))
+	i, err := os.Stat(procFolder + itoa(pid))
 	if err != nil {
-		return false
+		return true
 	}
 	s, ok := i.Sys().(*syscall.Stat_t)
 	return ok && int(s.Uid) != os.Getuid()
 }
 
-// Root finds the window of the accessibility bus that is this one on the screen: of the same process, or
-// else of the same title, and then the one that fits best.
+// Root finds the window of the accessibility bus that is this one on the screen: of the same process, and of
+// the title and the size that fit best.
 func (d *desktop) Root(h Handle) Node {
 	if d.x == nil {
 		d.a11y.mu.Lock()
@@ -318,48 +358,143 @@ func (d *desktop) Root(h Handle) Node {
 		d.a11y.mu.Unlock()
 		if e := d.a11y.one(&element{a: d.a11y, ref: r, window: h}); ok && e != nil {
 			// Places are told from the window's own corner here.
-			return d.shifted(e, Pt{-e.info.Rect.X, -e.info.Rect.Y})
+			return d.placed(e, 1, Pt{-e.info.Rect.X, -e.info.Rect.Y})
 		}
 		return nil
 	}
 	w := xproto.Window(h)
 	place, ok := d.x.place(w)
-	if !ok {
+	pid := d.ProcessOf(h)
+	if !ok || pid == 0 {
 		return nil
 	}
-	pid, title := d.ProcessOf(h), d.x.title(w)
+	title, popup := d.x.title(w), d.x.unmanaged(w)
+	_, run := flatpakOf(pid)
 	var best *element
-	score := 0.0
+	most, scale := 0.0, 1.0
 	for _, f := range d.a11y.frames() {
-		s := 0.0
-		if f.bus.PID == pid {
-			s += 100
+		if f.bus.PID != pid {
+			// Somebody else speaks for a Flatpak app on the bus. It is the same run of the same app.
+			if _, theirs := flatpakOf(f.bus.PID); run == "" || theirs != run {
+				continue
+			}
 		}
+		by := scaleOf(f.info.Rect, place)
+		off := math.Abs(f.info.Rect.W*by-place.W) + math.Abs(f.info.Rect.H*by-place.H)
+		// The main window of an app must not pass for its menu.
+		if popup && off > 0.1*(place.W+place.H)+8 {
+			continue
+		}
+		s := 100 - min(50, off/20)
 		if title != "" && f.info.Name == title {
 			s += 60
 		}
-		s -= min(50, (math.Abs(f.info.Rect.W-place.W)+math.Abs(f.info.Rect.H-place.H))/20)
-		if s > max(score, 30) {
-			best, score = f, s
+		if s > most {
+			best, most, scale = f, s, by
 		}
 	}
 	if best == nil {
+		if popup {
+			return d.listIn(pid, h, place)
+		}
 		return nil
 	}
 	best.window = h
+	d.a11y.adopt(best.ref.Name, pid)
+	best.bus.PID, best.info.PID = pid, pid
 	// Some apps give places from the corner of their window, whatever they are asked for. Then the window's
 	// own place is what is missing. A few pixels are only its frame.
 	r := best.info.Rect
-	if dx, dy := place.X-r.X, place.Y-r.Y; !r.Empty() && (math.Abs(dx) > 80 || math.Abs(dy) > 80) {
-		return d.shifted(best, Pt{dx, dy})
+	if dx, dy := place.X-r.X*scale, place.Y-r.Y*scale; best.bus.Toolkit == gtk4 || !r.Empty() && (math.Abs(dx) > 80*scale || math.Abs(dy) > 80*scale) {
+		d.placed(best, scale, Pt{dx, dy})
+	} else {
+		d.placed(best, scale, Pt{})
 	}
-	return d.shifted(best, Pt{})
+	if popup {
+		return best.inmostBox()
+	}
+	return best
 }
 
-func (d *desktop) shifted(e *element, by Pt) Node {
-	e.shift = by
-	e.info.Rect.X += by.X
-	e.info.Rect.Y += by.Y
+// listIn finds an open menu or list among the controls of its app's windows, which is where most apps keep
+// it on the bus: the one whose items fill the window that shows it.
+func (d *desktop) listIn(pid int, h Handle, place Rect) Node {
+	near := func(r Rect) bool {
+		return math.Abs(r.X-place.X)+math.Abs(r.Y-place.Y)+math.Abs(r.W-place.W)+math.Abs(r.H-place.H) < 0.02*(place.W+place.H)+16
+	}
+	windows, _ := d.x.listed()
+	for _, w := range windows {
+		if d.x.owner(w) != pid || d.x.unmanaged(w) {
+			continue
+		}
+		root, ok := d.Root(Handle(w)).(*element)
+		if !ok {
+			continue
+		}
+		queue := []*element{root}
+		for seen := 0; len(queue) > 0 && seen < 600; seen++ {
+			e := queue[0]
+			queue = queue[1:]
+			var all Rect
+			for _, k := range e.Children() {
+				i := k.Info()
+				if i.Offscreen || i.Rect.Empty() {
+					continue
+				}
+				all = all.Join(i.Rect)
+				queue = append(queue, k.(*element))
+			}
+			if e != root && (near(all) || !all.Empty() && near(e.info.Rect)) {
+				e.window = h
+				return e.inmostBox()
+			}
+		}
+	}
+	return nil
+}
+
+// inmostBox goes down to the box that holds the items themselves.
+func (e *element) inmostBox() *element {
+	for range maxDepth {
+		var only *element
+		shown := 0
+		for _, k := range e.Children() {
+			if i := k.Info(); !i.Offscreen && !i.Rect.Empty() {
+				only = k.(*element)
+				shown++
+			}
+		}
+		if shown != 1 || len(e.a.children(only.ref)) == 0 {
+			break
+		}
+		only.window = e.window
+		e = only
+	}
+	return e
+}
+
+// scaleOf is how many pixels of the screen make one unit of an app. On a scaled screen most apps count in
+// larger units than the screen does. An app's own size may have the window's frame in it, so it is never
+// quite the same.
+func scaleOf(told, seen Rect) float64 {
+	if told.Empty() || seen.Empty() {
+		return 1
+	}
+	wide, high := seen.W/told.W, seen.H/told.H
+	if wide < 1.15 || wide > 5 || high > wide*1.05 || high < wide*0.6 {
+		return 1
+	}
+	// Scales come in quarters. What is a little beside one is that one.
+	if q := math.Round(wide*4) / 4; math.Abs(wide-q) < 0.03*q {
+		return q
+	}
+	return wide
+}
+
+func (d *desktop) placed(e *element, scale float64, by Pt) *element {
+	e.scale, e.shift = scale, by
+	r := e.info.Rect
+	e.info.Rect = Rect{r.X*scale + by.X, r.Y*scale + by.Y, r.W * scale, r.H * scale}
 	e.bus.Rect = e.info.Rect
 	return e
 }
@@ -483,16 +618,9 @@ func (d *desktop) Picture(h Handle) (*image.RGBA, Rect, error) {
 	if d.x == nil {
 		return nil, Rect{}, errNo
 	}
-	covered := false
-	var mine Rect
-	all := d.Windows()
-	i := slices.IndexFunc(all, func(w Window) bool { return w.ID == h })
-	if i < 0 || all[i].Minimized {
+	covered, ok := d.x.covered(xproto.Window(h))
+	if !ok || d.x.elsewhere(xproto.Window(h)) || slices.Contains(d.x.states(xproto.Window(h)), "_NET_WM_STATE_HIDDEN") {
 		return nil, Rect{}, errNo
-	}
-	mine = all[i].Rect
-	for _, w := range all[:i] {
-		covered = covered || (!w.Minimized && w.Rect.Meets(mine))
 	}
 	return d.x.picture(xproto.Window(h), covered)
 }

@@ -171,6 +171,9 @@ const (
 )
 
 // Held asks for the key as it is now. A hook must not ask: there the answer is one event old.
+// Taken: Windows lets no program take the whole keyboard. Its own prompts have a screen of their own, which Locked sees.
+func (d *desktop) Taken() bool { return false }
+
 func (d *desktop) Held(vk uint16) bool {
 	v, _, _ := pGetAsyncKeyState.Call(uintptr(vk))
 	return v&0x8000 != 0

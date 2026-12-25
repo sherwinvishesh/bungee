@@ -26,6 +26,39 @@ type seenOnBus struct {
 	PID        int
 	// Chooses: its parent can select it.
 	Chooses bool
+	// Hides: what it shows is not what it holds. Empty: it holds nothing yet, so that can't be told.
+	Hides, Empty bool
+}
+
+// GTK 4 has a field that hides its text and yet calls itself an ordinary one, gives out what is typed in it,
+// and always says that it is in the corner of the screen. GTK 3 calls itself "gtk" and has none of this.
+const gtk4 = "GTK"
+
+// notSaid is the toolkit of an app that has not answered yet. It is treated as the one that says the least.
+const notSaid = "?"
+
+// oneLine is a field of a single line that can be written in.
+func (b seenOnBus) oneLine() bool {
+	// A row of a GTK 4 form gives out the text of the field in it and does not say that it can be changed.
+	editable := b.States.has(stEditable) && !b.States.has(stReadOnly) || b.saysLittle() && b.can("EditableText")
+	return b.can("Text") && editable && !b.States.has(stMultiLine)
+}
+
+func (b seenOnBus) saysLittle() bool { return b.Toolkit == gtk4 || b.Toolkit == notSaid }
+
+// needsName is a control that a person knows by the label beside it.
+func (b seenOnBus) needsName() bool {
+	switch busRoles[b.Role].kind {
+	case ctEdit, ctComboBox, ctSlider, ctSpinner, ctCheckBox, ctRadioButton, ctList, ctTree, ctTable:
+		return true
+	}
+	return false
+}
+
+// hides is whether a field of one line shows something else than it holds: its first character as it is
+// drawn, and as it is. Some apps give out the sign that stands for a hidden character for both.
+func hides(shown, first string) bool {
+	return shown != "" && first != "" && !strings.HasPrefix(first, shown) && !strings.HasPrefix(shown, first) || first != "" && strings.Contains("●•∙⚫", first)
 }
 
 type meaning struct {
@@ -96,8 +129,12 @@ func (b seenOnBus) info() Info {
 		Enabled: has(stEnabled) || has(stSensitive), Focused: has(stFocused), Offscreen: !has(stShowing), Return: has(stIsDefault),
 		Toggle: Unknown, Expand: Unknown, Selected: Unknown,
 	}
-	// Two ways to say it. Any one of them is enough.
-	i.Password = b.Role == rolePasswordText || strings.EqualFold(b.Attributes["text-input-type"], "password")
+	// The ways to say it, or to show it. Any one of them is enough.
+	i.Password = b.Role == rolePasswordText || strings.EqualFold(b.Attributes["text-input-type"], "password") || b.Hides
+	if b.saysLittle() && b.oneLine() && !i.Password {
+		i.Password = soundsSecret(b.Name, b.Help, b.Attributes["placeholder-text"])
+		i.MayHide = b.Empty && !i.Password
+	}
 	web := b.Role == roleDocumentWeb
 	if web || b.Role == roleDocumentFrame {
 		// Pages are told by the role, whichever browser draws them.
@@ -113,7 +150,8 @@ func (b seenOnBus) info() Info {
 	if b.can("EditableText") && editable {
 		i.Can |= CanValue
 	}
-	i.ReadOnly = b.can("Text") && !editable
+	// A terminal takes keys and never says that it can be written in.
+	i.ReadOnly = b.can("Text") && !editable && b.Role != roleTerminal
 	// A text of many lines that can be written in.
 	if m.kind == ctEdit && has(stMultiLine) && editable {
 		i.Type = ctDocument

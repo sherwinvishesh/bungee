@@ -201,6 +201,9 @@ func TestX11(t *testing.T) {
 
 	told := &wrote{}
 	x, err := openX(told)
+	if err == nil {
+		x.begin()
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,12 +270,12 @@ func TestX11(t *testing.T) {
 	told.take()
 
 	// The person, through a voice control or an on-screen keyboard: the same test device as Bungee's.
-	esc, _, _ := x.keyOf(0xff1b, 0)
+	esc, _, _ := x.keyTable().keyOf(0xff1b, 0)
 	for range 2 {
 		xtest.FakeInput(c, xproto.KeyPress, byte(esc), 0, a.root, 0, 0, 0)
 		xtest.FakeInput(c, xproto.KeyRelease, byte(esc), 0, a.root, 0, 0, 0)
 	}
-	alt, _, _ := x.keyOf(0xffe9, 0)
+	alt, _, _ := x.keyTable().keyOf(0xffe9, 0)
 	xtest.FakeInput(c, xproto.KeyPress, byte(alt), 0, a.root, 0, 0, 0)
 	time.Sleep(200 * time.Millisecond)
 	fatal("heard", told.take(), []string{"key escape theirs", "key escape theirs", "key alt theirs"})
@@ -303,6 +306,21 @@ func TestX11(t *testing.T) {
 	// Pictures. Without a compositor a covered window would show the one over it, so it gets none.
 	stack(below, above)
 	time.Sleep(200 * time.Millisecond)
+	for w, want := range map[xproto.Window]bool{below: true, above: false} {
+		if over, ok := x.covered(w); !ok || over != want {
+			t.Errorf("covered: %v %v, not %v", over, ok, want)
+		}
+	}
+	// A bubble that no window manager lists covers as well.
+	bubble, _ := xproto.NewWindowId(c)
+	xproto.CreateWindow(c, 0, bubble, a.root, 550, 300, 40, 40, 0, xproto.WindowClassInputOutput, 0, xproto.CwBackPixel|xproto.CwOverrideRedirect, []uint32{0xFFFFFF, 1})
+	xproto.MapWindow(c, bubble)
+	time.Sleep(100 * time.Millisecond)
+	if over, ok := x.covered(above); !ok || !over {
+		t.Error("the bubble was not seen")
+	}
+	xproto.DestroyWindow(c, bubble)
+	time.Sleep(100 * time.Millisecond)
 	if _, _, err := x.picture(below, true); err == nil {
 		t.Error("a covered window was pictured from the screen")
 	}

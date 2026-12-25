@@ -16,6 +16,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -37,6 +38,11 @@ type miniConn struct {
 	c    net.Conn
 	name string
 }
+
+// A test's own daemon goes when the test does.
+var left = make(chan string, 100)
+
+func init() { leave = func(what string) { left <- what } }
 
 func startBus(t *testing.T) string {
 	// A socket's path has to be short, and a test's own folder is not.
@@ -110,6 +116,11 @@ func (b *miniBus) pass(c net.Conn, r *bufio.Reader) {
 			return
 		}
 		to := head(msg, dbus.FieldDestination)
+		// A real daemon hangs up on whoever sends an address that can't be one.
+		if _, given := msg.Headers[dbus.FieldDestination]; given && !regexp.MustCompile(`^:?[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+$`).MatchString(to) {
+			c.Close()
+			return
+		}
 		if to == "org.freedesktop.DBus" {
 			b.own(me, msg, head(msg, dbus.FieldMember))
 			continue
@@ -219,6 +230,10 @@ type busNode struct {
 	value, low, high float64
 	slow             time.Duration
 	did              func(action string)
+	// hides: GTK 4's field that shows dots, gives out the text, and says nothing about it.
+	hides bool
+	// by is the control that labels this one.
+	by *busNode
 }
 
 type busForm struct {
@@ -228,6 +243,11 @@ type busForm struct {
 	root *busNode
 	n    int
 	at   map[string]*busNode
+	kit  string
+	// corner is where the window is, for an app that tells only places inside it.
+	corner [2]int32
+	// others are more apps on this bus.
+	others []ref
 }
 
 func (f *busForm) note(s string) { f.mu.Lock(); f.log = append(f.log, s); f.mu.Unlock() }
@@ -287,13 +307,40 @@ func (a busAccessible) GetChildren() ([]ref, *dbus.Error) {
 	for _, k := range a.n.kids {
 		out = append(out, k.ref())
 	}
+	if a.n.role == roleFrame {
+		out = append(out, ref{"", rootPath}, ref{"no address", rootPath})
+	}
+	return out, nil
+}
+
+func (a busAccessible) GetRelationSet() ([]struct {
+	Kind uint32
+	To   []ref
+}, *dbus.Error) {
+	out := []struct {
+		Kind uint32
+		To   []ref
+	}{}
+	if a.n.by != nil {
+		out = append(out, struct {
+			Kind uint32
+			To   []ref
+		}{2, []ref{a.n.by.ref()}})
+	}
 	return out, nil
 }
 
 type busComponent struct{ n *busNode }
 
-func (c busComponent) GetExtents(uint32) (struct{ X, Y, W, H int32 }, *dbus.Error) {
-	r := c.n.rect
+func (c busComponent) GetExtents(from uint32) (struct{ X, Y, W, H int32 }, *dbus.Error) {
+	r, kit := c.n.rect, ""
+	c.n.app.do(func() { kit = c.n.app.kit })
+	if kit == gtk4 {
+		r[0], r[1] = r[0]-c.n.app.corner[0], r[1]-c.n.app.corner[1]
+		if from == onScreen {
+			r[0], r[1] = 0, 0
+		}
+	}
 	return struct{ X, Y, W, H int32 }{r[0], r[1], r[2], r[3]}, nil
 }
 func (c busComponent) GrabFocus() (bool, *dbus.Error) {
@@ -343,6 +390,17 @@ func (x busText) GetText(from, to int32) (string, *dbus.Error) {
 	}
 	return string(r[from:to]), nil
 }
+func (x busText) GetStringAtOffset(at int32, _ uint32) (s string, from, to int32, _ *dbus.Error) {
+	x.n.app.do(func() {
+		if r := []rune(x.n.text); int(at) < len(r) {
+			s = string(r[at : at+1])
+		}
+	})
+	if x.n.hides && s != "" {
+		s = "●"
+	}
+	return s, at, at + 1, nil
+}
 func (x busText) GetNSelections() (int32, *dbus.Error) {
 	a, b, _ := x.GetSelection(0)
 	return map[bool]int32{true: 1}[b > a], nil
@@ -363,6 +421,11 @@ func (x busEditable) InsertText(at int32, s string, length int32) (bool, *dbus.E
 	x.n.app.note("insert into " + x.n.name)
 	x.n.app.do(func() {
 		r := []rune(x.n.text)
+		if x.n.app.kit == "Qt" {
+			// Qt makes the text as long as it is told, in its own units.
+			s += strings.Repeat("\u25a1", max(0, int(length)-unitLen(s)))
+			length = int32(len(s))
+		}
 		x.n.text = string(r[:at]) + s[:length] + string(r[at:])
 	})
 	return true, nil
@@ -406,7 +469,7 @@ func (p busProperties) Get(iface, name string) (dbus.Variant, *dbus.Error) {
 		}
 		return dbus.MakeVariant(n.up.ref()), nil
 	case "Application.ToolkitName":
-		return dbus.MakeVariant("gtk"), nil
+		return dbus.MakeVariant(n.app.kit), nil
 	case "Text.CaretOffset":
 		return dbus.MakeVariant(n.caret), nil
 	case "Value.CurrentValue":
@@ -450,7 +513,9 @@ func (f *busForm) export(n *busNode) {
 type busRegistry struct{ f *busForm }
 
 func (r busRegistry) GetChildren() ([]ref, *dbus.Error) {
-	return []ref{{r.f.conn.Names()[0], rootPath}}, nil
+	out := []ref{{"", rootPath}, {r.f.conn.Names()[0], rootPath}}
+	r.f.do(func() { out = append(out, r.f.others...) })
+	return out, nil
 }
 func (r busRegistry) RegisterEvent(e string, _ []string, _ string) *dbus.Error { return nil }
 func (r busRegistry) DeregisterEvent(string, string) *dbus.Error               { return nil }
@@ -466,7 +531,7 @@ func newBusForm(t *testing.T, address string, left, top int32) *busForm {
 		t.Cleanup(func() { c.Close() })
 		return c
 	}
-	f := &busForm{conn: connect(), at: map[string]*busNode{}}
+	f := &busForm{conn: connect(), at: map[string]*busNode{}, kit: "gtk", corner: [2]int32{left, top}}
 	desk := connect()
 	if _, err := desk.RequestName(registry, 0); err != nil {
 		t.Fatal(err)
@@ -601,5 +666,74 @@ func TestTheAccessibilityBus(t *testing.T) {
 	}
 	if slices.Contains(f.notes(), "READ A PASSWORD") {
 		t.Fatal("the password's text was asked for")
+	}
+}
+
+func TestTheBusHangsUp(t *testing.T) {
+	where := startBus(t)
+	newBusForm(t, where, 0, 0)
+	a, err := joinAccessibility(where)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for len(left) > 0 {
+		<-left
+	}
+	a.conn.Close()
+	select {
+	case <-left:
+	case <-time.After(3 * time.Second):
+		t.Error("the helper stayed, and would have seen nothing from then on")
+	}
+}
+
+// A field of GTK 4 that hides its text calls itself an ordinary one and gives out what is typed in it. Seen on
+// a real desktop with GTK 4.18.
+func TestFieldsThatHideTheirTextAndDoNotSaySo(t *testing.T) {
+	where := startBus(t)
+	f := newBusForm(t, where, 100, 80)
+	f.do(func() { f.kit = gtk4 })
+	win := f.at["Sign up"]
+	field := []string{"Component", "Text", "EditableText"}
+	for i, n := range []*busNode{{name: "Unlock with", hides: true}, {name: "Town"}, {name: "Your PIN"}, {name: "Kennwort"}, {name: "Opinion", text: "good"}, {name: "Vault", hides: true, text: busSecret}, {name: "Dots", text: "●●●●"}} {
+		n.role, n.states, n.ifaces, n.rect = roleText, []int{stEditable}, field, [4]int32{110, int32(600 + 40*i), 200, 30}
+		f.add(win, n)
+	}
+	a, err := joinAccessibility(where)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kids := map[string]*element{}
+	for _, k := range a.frames()[0].Children() {
+		kids[k.Info().Name] = k.(*element)
+	}
+	for name, want := range map[string][2]bool{"Unlock with": {false, true}, "Town": {false, true}, "Your PIN": {true, false}, "Kennwort": {true, false}, "Opinion": {false, false}, "Vault": {true, false}, "Dots": {true, false}, "Name": {false, false}, "Password": {true, false}} {
+		if i := kids[name].info; i.Password != want[0] || i.MayHide != want[1] {
+			t.Errorf("%s: password %v, may hide %v", name, i.Password, i.MayHide)
+		}
+	}
+	if v, ok := kids["Vault"].Value(); ok || v != "" {
+		t.Error("the hidden text was given out")
+	}
+	// An empty one shows what it is with the first character, which does not stay.
+	secret, town := kids["Unlock with"], kids["Town"]
+	if err := secret.SetValue("Leeds"); err != errSecret || f.text("Unlock with") != "" {
+		t.Errorf("%v, and it holds %q", err, f.text("Unlock with"))
+	}
+	_, _ = secret.Fresh()
+	if err := secret.ReplaceSelection("Leeds"); err != errSecret || f.text("Unlock with") != "" {
+		t.Errorf("%v, and it holds %q", err, f.text("Unlock with"))
+	}
+	if err := town.ReplaceSelection("Élan"); err != nil || f.text("Town") != "Élan" {
+		t.Errorf("%v, and it holds %q", err, f.text("Town"))
+	}
+	f.do(func() { f.at["Town"].text = "" })
+	_, _ = town.Fresh()
+	if err := town.SetValue("York"); err != nil || f.text("Town") != "York" {
+		t.Errorf("%v, and it holds %q", err, f.text("Town"))
+	}
+	// Places are told inside the window only.
+	if r := kids["Town"].info.Rect; r != (Rect{10, 560, 200, 30}) {
+		t.Errorf("place %v", r)
 	}
 }
