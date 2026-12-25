@@ -57,7 +57,7 @@ A model can be wrong, confused, hijacked, or simply produce malformed replies.
 
 - Bungee's control channel (used by the `bungee` command) is a Unix socket in a folder only your user can open (mode 0700), with a token file only your user can read (0600). On Windows it is a named pipe. There is no network port.
 - The control channel has no way to approve, and refuses an approval call even if one were added.
-- A yes counts only from Bungee's approval window: from a real (trusted) click or key press, after a 0.7 s arming delay, with the window focused. While the prompt is open Bungee sends no input of its own, and its own input never reaches its own windows.
+- A yes counts only from Bungee's approval window: from a real (trusted) click or key press, after a 0.7 s arming delay, with the window focused. The letter Y allows and N refuses, so no mouse is needed. A Y counts only on its own: not within 0.6 s of another key, and not if another key follows within 0.5 s, so someone typing "you" in another app when the prompt appears allows nothing. A yes that is spoken or typed in the bar never approves a step, because a video or someone else in the room could say it; a no in words does refuse. While the prompt is open Bungee sends no input of its own, and its own input never reaches its own windows.
 - Bungee leaves out its own windows when it reads or captures the screen.
 
 ### Bungee's own practice and test tools

@@ -4,6 +4,7 @@
 // see the steps and snap back.
 
 import type { BackResult, BarView, ModeName, StepMark, TalkAction, TimelineRow, TimelineView, VoiceResult } from '../../shared/ipc';
+import { speak } from '../shared/speak';
 import { MODE_WORDS, pillFace, pillWords, type Face, type VoiceShow } from './face';
 import { HOLD_MS, PushToTalk, type VoiceBridge, type VoicePhase } from './voice';
 
@@ -540,20 +541,6 @@ function caretToEnd(): void {
   ask.setSelectionRange(ask.value.length, ask.value.length);
 }
 
-function speak(text: string): void {
-  const synth = window.speechSynthesis;
-  if (!synth) return;
-  // Only the system's own voices: a network voice would send the words away.
-  const voices = synth.getVoices().filter((x) => x.localService);
-  const lang = navigator.language;
-  const voice = voices.find((x) => x.default) ?? voices.find((x) => x.lang === lang) ?? voices.find((x) => x.lang.startsWith(lang.split('-')[0]!)) ?? voices[0];
-  if (!voice) return;
-  synth.cancel();
-  const u = new SpeechSynthesisUtterance(text.slice(0, 400));
-  u.voice = voice;
-  u.lang = voice.lang;
-  synth.speak(u);
-}
 // The voice list fills in after the first ask.
 window.speechSynthesis?.getVoices();
 

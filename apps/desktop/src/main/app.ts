@@ -35,6 +35,7 @@ import {
 import type { PermissionState, PermissionStatus } from '@bungee/driver';
 import type { EngineConfig, EngineModel, FilesConfig, SnapBackHow, SpeechStatus, SubmitOptions, SubmitOutcome, TaskReport, Transcript } from '../shared/engine-protocol';
 import { APPROVE, BAR, ONBOARD, REPORT, SETTINGS, type ApprovalView, type BarView, type PermissionView, type ReportSaved, type ReportView, type TimelineRow, type TimelineView, type VoiceResult, type VoiceStart, type VoiceView } from '../shared/ipc';
+import { plainAnswer } from '../shared/answer';
 import { beyond } from '../shared/measured';
 import { KINDS, choiceProblem, cleanUrl, kindInfo, pullable, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type KeyCheck, type LocalServerView, type KeyStatus, type ModelKind, type ModelStatus, type ProbeView, type SettingsView, type VoiceSettingsView } from '../shared/models';
 import { KeyStore, NoSecretStore } from './keys';
@@ -656,12 +657,43 @@ async function voiceEnd(raw: unknown): Promise<VoiceResult> {
   }
   if (!t.heard) return { kind: 'nothing', heard: '', text: '', corrected: false, message: 'Bungee didn’t catch that. Hold the key while you speak, or type instead.' };
   const said = { heard: t.heard, text: t.text, corrected: t.corrected };
+  if (answerInWords(t.text)) return { kind: 'ran', ...said, message: '' };
   if (t.run && settings.get().afterSpeaking === 'run') {
     submit(t.text, 'bar', { spoken: true }).catch((err: unknown) => setView({ message: (err as Error).message, tone: 'bad', busy: false }));
     return { kind: 'ran', ...said, message: '' };
   }
   const message = t.corrected && !t.run ? 'It sounds like this command. Press Enter if that’s right.' : 'Press Enter to start, or change the words first.';
   return { kind: 'fill', ...said, message };
+}
+
+/**
+ * A yes or a no on its own, said or typed in the bar while Bungee is asking or offering something. True when it was
+ * taken as the answer. A no refuses. A yes in words never approves a step: a video or someone else in the room could
+ * have said it, so the prompt says to press Y. It does take up an offer to try again, which goes through the gate
+ * like any request.
+ */
+function answerInWords(text: string): boolean {
+  const said = plainAnswer(text);
+  if (!said) return false;
+  if (approvals.size) {
+    for (const [id, w] of approvals) {
+      if (said === 'yes') w.note('words');
+      else {
+        approvals.delete(id);
+        engine.answer(id, 'no');
+        w.close();
+      }
+    }
+    return true;
+  }
+  // A question at the end of a task is answered with a new request, so its yes goes on as one.
+  if (!offered || !view.offer || view.busy || view.asking) return false;
+  if (said === 'yes') takeOffer();
+  else {
+    offered = null;
+    setView({ offer: null });
+  }
+  return true;
 }
 
 /** Bungee was opened again while it runs. It has no Dock icon, so it must show something or it looks dead. */
@@ -772,7 +804,7 @@ function onEvent(e: EngineEvent): void {
       return;
     case 'task-end': {
       const w = END_WORDS[e.result.status];
-      // Another try is offered, never started: the person chooses it with a click.
+      // Another try is offered, never started: the person chooses it with a click, a key or a spoken yes.
       // Run again as asked the first time: words from the command line or an agent stay theirs, never the person's.
       offered = e.result.offer && lastRequest ? { request: lastRequest, by: e.result.offer } : null;
       const asker = offered?.request.from;
@@ -935,6 +967,7 @@ function onApproval(id: string, r: Omit<ApprovalRequest, 'picture'>): void {
     why: r.verdict.why,
     armMs: APPROVAL_ARM_MS,
     timeoutMs: APPROVAL_TIMEOUT_MS,
+    speak: settings.get().spokenReplies,
   };
   const w = new ApprovalWindow(v, r.target?.bounds ?? null);
   approvals.set(id, w);
@@ -970,6 +1003,18 @@ function onAnswer(e: IpcMainEvent, raw: unknown): void {
   w.close();
 }
 
+/** Runs the offer to try again, as the person asked it the first time. */
+function takeOffer(): void {
+  const o = offered;
+  if (!o || !view.offer || view.busy) return;
+  offered = null;
+  // The mode changes where the person can see it, in the bar's mode menu, and stays until they change it back.
+  if (o.by === 'drive') settings.update({ mode: 'drive' });
+  setView({ ...(o.by === 'drive' ? { mode: 'drive' as const } : {}), offer: null });
+  const { text, from, how } = o.request;
+  submit(text, from, { ...how, retry: o.by === 'another' ? 'another' : 'same' }).catch(sayFailed);
+}
+
 // ---------------------------------------------------------------------------
 // Window messages
 
@@ -985,18 +1030,11 @@ function registerIpc(): void {
   });
   ipcMain.on(BAR.submit, (e, raw: unknown) => {
     const t = check.text(raw);
-    if (!fromBar(e) || !t) return;
+    if (!fromBar(e) || !t || answerInWords(t)) return;
     submit(t, 'bar').catch(sayFailed);
   });
   ipcMain.on(BAR.acceptOffer, (e) => {
-    const o = offered;
-    if (!fromBar(e) || !o || !view.offer || view.busy) return;
-    offered = null;
-    // The mode changes where the person can see it, in the bar's mode menu, and stays until they change it back.
-    if (o.by === 'drive') settings.update({ mode: 'drive' });
-    setView({ ...(o.by === 'drive' ? { mode: 'drive' as const } : {}), offer: null });
-    const { text, from, how } = o.request;
-    submit(text, from, { ...how, retry: o.by === 'another' ? 'another' : 'same' }).catch(sayFailed);
+    if (fromBar(e)) takeOffer();
   });
   ipcMain.on(BAR.stop, (e) => {
     if (fromBar(e)) void stopAll();

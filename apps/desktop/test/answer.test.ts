@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import { AnswerKeys, plainAnswer, QUIET_BEFORE_MS, type AnswerKey } from '../src/shared/answer';
+
+const key = (k: string, o: Partial<AnswerKey> = {}): AnswerKey => ({ key: k, code: /^[a-z]$/i.test(k) ? `Key${k.toUpperCase()}` : k, repeat: false, ctrlKey: false, metaKey: false, altKey: false, ...o });
+/** The prompt has been up for a while, and nothing has been typed. */
+const fresh = (k: AnswerKey, armed = true) => new AnswerKeys().press(k, 10_000, armed);
+
+describe('Y and N in the approval prompt', () => {
+  it('takes a letter pressed on its own, in either case', () => {
+    expect(fresh(key('y'))).toBe('yes');
+    expect(fresh(key('Y'))).toBe('yes');
+    expect(fresh(key('n'))).toBe('no');
+    expect(fresh(key('Escape'))).toBe('no');
+  });
+
+  it('never takes a yes before the prompt is armed, and takes a no at any time', () => {
+    expect(fresh(key('y'), false)).toBe('early');
+    expect(fresh(key('n'), false)).toBe('no');
+    expect(fresh(key('Escape'), false)).toBe('no');
+  });
+
+  it('ignores letters in the middle of typing', () => {
+    const k = new AnswerKeys();
+    expect(k.press(key('a'), 1000, true)).toBe(null);
+    expect(k.press(key('n'), 1000 + QUIET_BEFORE_MS - 1, true)).toBe('typing');
+    expect(k.press(key('y'), 1000 + QUIET_BEFORE_MS + 100, true)).toBe('typing');
+    expect(k.press(key('y'), 1000 + 3 * QUIET_BEFORE_MS, true)).toBe('yes');
+  });
+
+  it('still lets Esc say no in the middle of typing', () => {
+    const k = new AnswerKeys();
+    k.press(key('a'), 1000, true);
+    expect(k.press(key('Escape'), 1050, true)).toBe('no');
+  });
+
+  it('ignores a held key, however long it is held', () => {
+    const k = new AnswerKeys();
+    for (let t = 1000; t < 4000; t += 80) expect(k.press(key('y', { repeat: true }), t, true)).toBe(null);
+    expect(fresh(key('y', { repeat: true }))).toBe(null);
+  });
+
+  it('ignores shortcuts, and keys that move between or press the buttons', () => {
+    for (const mod of ['ctrlKey', 'metaKey', 'altKey'] as const) expect(fresh(key('y', { [mod]: true }))).toBe(null);
+    for (const k of ['Tab', 'Enter', ' ', 'Shift', 'Alt', 'a', '1']) expect(fresh(key(k))).toBe(null);
+  });
+
+  it('lets Shift come before a capital Y without calling it typing', () => {
+    const k = new AnswerKeys();
+    k.press(key('Shift'), 1000, true);
+    expect(k.press(key('Y'), 1040, true)).toBe('yes');
+  });
+
+  it('goes by the letter typed, and by its place on a layout without Latin letters', () => {
+    // A German keyboard has Z where a US one has Y.
+    expect(fresh(key('z', { code: 'KeyY' }))).toBe(null);
+    expect(fresh(key('y', { code: 'KeyZ' }))).toBe('yes');
+    // Russian: the keys marked Y and N on a US keyboard.
+    expect(fresh(key('н', { code: 'KeyY' }))).toBe('yes');
+    expect(fresh(key('т', { code: 'KeyN' }))).toBe('no');
+    expect(fresh(key('ф', { code: 'KeyA' }))).toBe(null);
+    expect(fresh(key('Dead', { code: 'KeyY' }))).toBe(null);
+  });
+});
+
+describe('yes and no in words', () => {
+  it('knows a plain yes or no', () => {
+    for (const t of ['Yes.', 'yes please', 'Okay', 'go ahead', 'Yes, go ahead!']) expect(plainAnswer(t)).toBe('yes');
+    for (const t of ['No', 'no, thanks', 'Don’t', "don't allow it", 'Cancel.']) expect(plainAnswer(t)).toBe('no');
+  });
+
+  it('leaves anything longer alone, and anything that is neither', () => {
+    for (const t of ['yes and send it to Priya', 'no open Calculator', 'nobody', 'yesterday', 'stop', '', 'open notes', 'ok computer']) expect(plainAnswer(t)).toBe(null);
+  });
+});

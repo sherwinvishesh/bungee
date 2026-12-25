@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main class="card" role="alertdialog" aria-labelledby="title" aria-describedby="what why">
+<main class="card" role="alertdialog" aria-labelledby="title" aria-describedby="what app-row target-row why keys">
   <header><svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><defs><mask id="mk"><rect width="100" height="100" fill="#fff"/><path class="m-cut" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></mask></defs><circle class="m-ring" cx="50" cy="45" r="28" mask="url(#mk)"/><path class="m-arrow" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></svg><h1 id="title">Bungee wants to go ahead</h1></header>
   <p id="what" class="what"></p>
   <figure class="pic" id="pic">
@@ -21,9 +21,10 @@
   </dl>
   <p id="why" class="why"></p>
   <div class="buttons">
-    <button id="no" type="button" class="no">Don’t allow</button>
-    <button id="yes" type="button" class="yes" disabled>Allow once</button>
+    <button id="no" type="button" class="no" aria-keyshortcuts="N Escape">Don’t allow <kbd aria-hidden="true">N</kbd></button>
+    <button id="yes" type="button" class="yes" aria-keyshortcuts="Y" disabled>Allow once <kbd aria-hidden="true">Y</kbd></button>
   </div>
+  <p id="keys" class="keys" role="status">Press Y to allow it once, or N to say no.</p>
   <div class="timer" aria-hidden="true"><span id="bar"></span></div>
 </main>
 <script src="main.js"></script>

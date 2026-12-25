@@ -2,8 +2,8 @@
 // prompt and Settings. Every window is sandboxed, isolated, loads only Bungee's own pages
 // (bungee://app/), and can't navigate or open new windows.
 
-import { BrowserWindow, screen, session, type Display, type WebContents } from 'electron';
-import { APPROVE, BAR, LIMITS, OVERLAY, SETTINGS, type ApprovalPicture, type ApprovalView, type BarLayout, type BarView, type OverlayMark, type TalkAction } from '../shared/ipc';
+import { app, BrowserWindow, screen, session, type Display, type WebContents } from 'electron';
+import { APPROVE, BAR, LIMITS, OVERLAY, SETTINGS, type ApprovalKey, type ApprovalPicture, type ApprovalView, type BarLayout, type BarView, type OverlayMark, type TalkAction } from '../shared/ipc';
 import { anchorIn, barBounds, type Anchor } from './bar-place';
 import type { SettingsView } from '../shared/models';
 import { CSP, ORIGIN, pageUrl, PRACTICE_CSP } from './page-path';
@@ -306,7 +306,7 @@ export class Overlays {
 // ---------------------------------------------------------------------------
 // The approval prompt
 
-export const APPROVAL_SIZE = { width: 400, height: 348 } as const;
+export const APPROVAL_SIZE = { width: 400, height: 388 } as const;
 
 export class ApprovalWindow {
   readonly win: BrowserWindow;
@@ -349,6 +349,14 @@ export class ApprovalWindow {
       this.win.show();
       this.win.focus();
       this.shownAt = Date.now();
+      // The prompt is answered from the keyboard, so it has to have it. macOS may leave it with the app in front.
+      if (process.platform === 'darwin') {
+        setTimeout(() => {
+          if (this.win.isDestroyed() || this.win.isFocused()) return;
+          app.focus({ steal: true });
+          this.win.focus();
+        }, 120);
+      }
     });
   }
 
@@ -358,6 +366,13 @@ export class ApprovalWindow {
   showPicture(p: ApprovalPicture): void {
     void this.ready.then(() => {
       if (!this.win.isDestroyed()) this.win.webContents.send(APPROVE.picture, p);
+    });
+  }
+
+  /** Shows something about how to answer, such as why a spoken yes did not count. */
+  note(k: ApprovalKey): void {
+    void this.ready.then(() => {
+      if (!this.win.isDestroyed()) this.win.webContents.send(APPROVE.note, k);
     });
   }
 

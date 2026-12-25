@@ -124,7 +124,12 @@ export interface ApprovalView {
   /** Milliseconds before the buttons accept input, so a keypress meant for another app can't answer. */
   armMs: number;
   timeoutMs: number;
+  /** Say the question aloud too: spoken replies are on. */
+  speak: boolean;
 }
+
+/** What the person's last key did in the prompt, so the prompt can show it. `words`: they said or typed yes instead. */
+export type ApprovalKey = 'allowing' | 'not-allowing' | 'typing' | 'early' | 'words';
 
 /** The picture of the target, sent once it is taken. Positions are percentages of the picture. */
 export interface ApprovalPicture {
@@ -199,6 +204,7 @@ export const OVERLAY = {
 export const APPROVE = {
   show: 'approve:show',
   picture: 'approve:picture',
+  note: 'approve:note',
   answer: 'approve:answer',
 } as const;
 

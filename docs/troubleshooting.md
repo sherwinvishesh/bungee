@@ -36,7 +36,10 @@ Start with `bungee doctor`. It checks the common causes below and prints a fix f
 
 - **The approval button does not respond at once.** It arms a moment after it appears, so a click meant for something else cannot approve. Clicks from before it appeared are dropped.
 - **An approved action was cancelled.** Bungee looks again after your yes. If the target, the fields in the window or the dialog text changed while you decided, it cancels rather than act on something you did not see.
-- **The terminal or another agent cannot approve.** This is on purpose. Only your click in Bungee's approval window counts.
+- **The terminal or another agent cannot approve.** This is on purpose. Only your own key press or click in Bungee's approval window counts.
+
+- **I pressed Y and nothing was allowed.** A Y counts only on its own: wait a moment after the last key you typed, press Y once, and don't press another key for half a second. The prompt says so when it ignores one.
+- **I said yes and it kept asking.** A spoken yes doesn't approve a step, because a video or someone else in the room could say it. Press Y. A spoken no works.
 
 ## Coding agents
 

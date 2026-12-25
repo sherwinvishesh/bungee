@@ -424,7 +424,7 @@ const AFTER = [
 ] as const;
 const REPLIES = [
   ['off', 'Off', 'Results are shown in the bar.'],
-  ['on', 'On', 'When a task ends, the system’s own voice reads the result aloud as well. Only voices on this computer are used.'],
+  ['on', 'On', 'When a task ends, the system’s own voice reads the result aloud as well. Only voices on this computer are used. It also reads each approval prompt aloud, with the keys that answer it.'],
 ] as const;
 
 const smChip = $('sm-chip');
