@@ -85,7 +85,7 @@ export class FileTools {
     const dir = await this.folder(path, roots);
     if (!dir.ok) return dir;
     const read = await fs.readdir(dir.path, { withFileTypes: true }).catch((e: NodeJS.ErrnoException) => e.code ?? 'failed');
-    if (typeof read === 'string') return { ok: false, why: read === 'ENOENT' ? `${dir.path} is not there any more.` : `The system did not let Bungee read ${dir.path}. The person can allow it in System Settings, under Privacy & Security › Files and Folders.` };
+    if (typeof read === 'string') return { ok: false, why: read === 'ENOENT' ? `${dir.path} is not there any more.` : `The system did not let Bungee read ${dir.path}. The person can allow it in the computer's settings, under Privacy & Security › Files and Folders.` };
     const entries = read.filter((e) => e.name !== '.DS_Store').sort((a, b) => a.name.localeCompare(b.name));
     const lines: string[] = [];
     for (const e of entries.slice(0, this.limits.maxListed)) {
