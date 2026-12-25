@@ -1,7 +1,7 @@
 // Page-wide behaviour: the band, Stop motion, Esc twice, and starting each scene when it is in view.
 (() => {
 'use strict';
-const { scenes, Scene, STILL, SNAP_MS, easeOut, play, snapEasing, hero, snap, control, privacy, models, fast, numbers, how } = window.Bungee;
+const { scenes, Scene, STILL, SNAP_MS, easeOut, play, snapEasing, hero, snap, control, privacy, models, agents, fast, numbers, how } = window.Bungee;
 
 const root = document.documentElement;
 // The scripts came after the page gave up waiting and showed itself without them. Someone may be reading it, so it stays as it is.
@@ -88,6 +88,7 @@ const later = [
   () => watch($('c-desk'), control()),
   () => watch($('p-wire'), privacy()),
   () => watch($('m-desk'), models()),
+  () => watch($('a-desk'), agents()),
   () => watch($('f-win'), fast()),
   () => watch($('numbers-title'), numbers()),
   () => watch($('how-loop'), how()),
@@ -124,29 +125,10 @@ const seen = new IntersectionObserver((entries) => {
     }
   }
 }, { rootMargin: '0px 0px -8% 0px' });
-// Which coding agent: the command and what was checked for it change together.
-const AGENT_PROOF = {
-  'claude-code': ['ok', 'Verified here', ' with Claude Code 2.1.358: added, connected and removed.'],
-  codex: ['ok', 'Verified here', ' with Codex 0.180.0: added, and it ran steps against a stand-in app.'],
-  antigravity: ['part', 'Builds only:', ' it follows Google’s documentation and hasn’t been run with Antigravity here yet.'],
-};
-const agentButtons = document.querySelectorAll('[data-agent]');
-for (const button of agentButtons) {
-  button.addEventListener('click', () => {
-    const name = button.dataset.agent;
-    const [kind, word, rest] = AGENT_PROOF[name];
-    for (const b of agentButtons) b.setAttribute('aria-pressed', String(b === button));
-    document.getElementById('a-name').textContent = name;
-    const mark = document.createElement('span');
-    mark.className = `st ${kind}`;
-    mark.textContent = word;
-    document.getElementById('a-proof').replaceChildren(mark, rest);
-  });
-}
-// The install command: one press copies it.
+// A command: one press copies it. The button names the command, or stands right after it.
 for (const button of document.querySelectorAll('[data-copy]')) {
   button.addEventListener('click', async () => {
-    const code = button.previousElementSibling;
+    const code = button.dataset.copy ? $(button.dataset.copy) : button.previousElementSibling;
     try {
       await navigator.clipboard.writeText(code.textContent.trim());
       button.textContent = 'Copied';

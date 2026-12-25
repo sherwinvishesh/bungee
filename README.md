@@ -28,7 +28,7 @@ You need macOS 14 or later on Apple silicon, and Node.js 22 or later for the com
 npx bungee-irci              # opens Bungee, or offers to download and install it
 ```
 
-The `bungee-irci` package is a 53 KB launcher with no dependencies. It runs nothing when installed and downloads nothing without asking. When you say yes, it fetches the app from this repository's release, accepts only the release it was published with, checks the download's size and SHA-256, and installs it into `~/Applications` for your user only.
+The `bungee-irci` package is a 58 KB launcher with no dependencies. It runs nothing when installed and downloads nothing without asking. When you say yes, it fetches the app from this repository's release, accepts only the release it was published with, checks the download's size and SHA-256, and installs it into `~/Applications` for your user only.
 
 The app is not signed with an Apple Developer ID yet. Installed this way it opens normally. A zip you download from the release page in a browser needs one extra step (**Open Anyway** in Privacy & Security), and [docs/setup/macos.md](docs/setup/macos.md) walks through it.
 
@@ -192,7 +192,7 @@ Status words: **Verified here** (tested on the maintainer's Mac in this build), 
 | macOS app from source (Bungee Dev) | Verified here |
 | macOS packaged app (`Bungee.app`, unsigned) | Builds only: packages (also from a fresh clone), starts and quits here; installs from a local release server and from a local Homebrew tap; no task watched in it yet |
 | Homebrew cask | Builds only: installs from a local tap. Releases go out on npm, so it isn't offered |
-| Windows app | Not built (no desktop driver yet) |
+| Windows app | Started, not ready: some of its code is written and has never run on Windows. No desktop driver yet, so there is no download |
 | Linux app | Not built (no desktop driver yet) |
 | CI workflow | Written; no run has finished yet. macOS is the supported system; the Linux and Windows runs only show what still breaks there |
 | Instant commands (31 checked in the Playground, none called a model) | Verified here |

@@ -1,5 +1,6 @@
 // The site's own checks. Everything here runs against a local copy served under a sub-path.
-// Usage: node tools/site/check.mjs [--quick]     (quick: Chromium only)
+// Usage: node tools/site/check.mjs [--quick | --engine=webkit]
+//   quick: Chromium only. engine: that browser only, so the three can run side by side.
 import { chromium, webkit, firefox } from 'playwright-core';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
@@ -10,7 +11,10 @@ import { serve, SITE } from './serve.mjs';
 const quick = process.argv.includes('--quick');
 // Screenshots the checks take go beside the other notes: the repository's docs/site, or SITE_NOTES when it is set.
 const NOTES = path.resolve(process.env.SITE_NOTES || path.resolve(SITE, '../docs/site'));
-const ENGINES = quick ? { chromium } : { chromium, webkit, firefox };
+const only = process.argv.find((a) => a.startsWith('--engine='))?.slice(9);
+const BROWSERS = { chromium, webkit, firefox };
+if (only && !BROWSERS[only]) throw new Error(`No browser called "${only}"`);
+const ENGINES = only ? { [only]: BROWSERS[only] } : quick ? { chromium } : BROWSERS;
 const results = [];
 const note = (name, ok, detail = '') => { results.push({ name, ok, detail }); console.log(`${ok ? 'pass' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`); };
 const check = async (name, fn) => { try { const d = await fn(); note(name, true, d || ''); } catch (e) { note(name, false, String(e.message || e).split('\n')[0].slice(0, 220)); } };
@@ -87,6 +91,27 @@ await check('only transform and opacity are animated', () => {
   must(!/will-change/.test(text['css/site.css'].replace(/\.moving \{ will-change: transform; \}/, '')), 'will-change outside the moving state');
 });
 await check('every claim file exists', () => { must(pages.length >= 6, 'pages missing'); return `${pages.length} pages`; });
+await check('each test status is the one in the README', async () => {
+  const readme = (await readFile(path.join(SITE, '../README.md'), 'utf8')).split('\n').filter((l) => l.startsWith('|'));
+  const html = text['index.html'];
+  const status = (part) => { const all = [...part.matchAll(/<span class="st (?:ok|part|none)">([^<:]+):?<\/span>/g)].map((m) => m[1]); must(all.length === 1, `${all.length} statuses in "${visible(part).trim().slice(0, 40)}"`); return all[0]; };
+  const said = [
+    ...[...html.matchAll(/<article class="m-card[^>]*data-name="([^"]+)"[\s\S]*?<\/article>/g)].map((m) => [`**${m[1]}**`, status(m[0])]),
+    ...[...html.matchAll(/<div class="a-head"><h3 [^>]*>([^<]+)<\/h3>[\s\S]*?<\/li>/g)].map((m) => [`**${m[1]}**`, status(m[0])]),
+    ...[...html.slice(html.indexOf('<table class="platforms')).matchAll(/<tr><th scope="row">([^<]+)<\/th>[\s\S]*?<\/tr>/g)].map((m) => [m[1], status(m[0])]),
+  ];
+  must(said.length === 13, `found ${said.length} statuses`);
+  for (const [name, word] of said) must(readme.some((l) => l.includes(name) && l.includes(word)), `the site says "${word}" for ${name}, the README does not`);
+  return said.map(([name, word]) => `${name.replaceAll('*', '')}: ${word}`).join(', ');
+});
+await check('the questions search engines read are the ones on the page', () => {
+  const html = text['index.html'];
+  const shown = [...html.matchAll(/<details><summary>([^<]+)<\/summary><p>([\s\S]*?)<\/p><\/details>/g)].map((m) => [m[1], m[2].replace(/<[^>]+>/g, '')]);
+  const told = [...html.matchAll(/<script type="application\/ld\+json">\s*([\s\S]*?)\s*<\/script>/g)].map((m) => JSON.parse(m[1])).find((d) => d['@type'] === 'FAQPage').mainEntity.map((q) => [q.name, q.acceptedAnswer.text]);
+  must(shown.length === told.length, `${shown.length} on the page, ${told.length} for search engines`);
+  for (const [i, q] of shown.entries()) must(q.join('\n') === told[i].join('\n'), `they differ at "${q[0]}"`);
+  return `${shown.length} questions`;
+});
 await check('weights', async () => {
   const gz = (f) => gzipSync(text[f] ?? '').length;
   const raw = async (f) => (await stat(path.join(SITE, f))).size;
@@ -295,7 +320,7 @@ for (const [engine, type] of Object.entries(ENGINES)) {
     must((await page.getAttribute('#p-grid', 'data-mode')) === 'cloud' && (await page.getAttribute('#p-switch', 'aria-checked')) === 'false', 'the switch did not flip');
     must(/provider/.test(await page.locator('#p-read .when-cloud').innerText()), 'the readout did not change');
     await page.getByRole('button', { name: /Anthropic/ }).click();
-    must(/Anthropic/.test(await page.textContent('#m-slot-in')) && /no key here/.test(await page.textContent('#m-slot-in')), 'the slot did not take the model');
+    must((await page.textContent('#m-slot-in')) === (await page.textContent('.m-card[data-name="Anthropic"]')), 'the slot did not take the model');
     await page.click('.cmd[data-cmd="tab"]');
     must((await page.locator('#f-tabs .tab').count()) === 2 && /No model was asked/.test(await page.textContent('#f-out')), 'new tab did nothing');
     must((await page.textContent('#f-heard')) === '“new tab”', 'the pill did not show what it heard');
@@ -304,21 +329,39 @@ for (const [engine, type] of Object.entries(ENGINES)) {
     await context.close();
   });
 
-  await check(`${engine}: each coding agent shows its own command and what was checked for it`, async () => {
+  await check(`${engine}: the coding agent's steps are done, stop at Publish, and snap back`, async () => {
+    const state = (page) => page.evaluate(() => ({ ticks: ['a-tests', 'a-log-ok'].map((id) => document.getElementById(id).classList.contains('on')).join(), status: document.querySelector('#a-status .v').textContent, note: document.querySelector('#a-note .v').textContent, tag: document.getElementById('a-tag').textContent, said: document.getElementById('a-ask').textContent }));
+    const DONE = { ticks: 'true,true', status: 'Ready', note: 'Fixes the login timeout', tag: 'Needs your yes', said: 'Run the tests, then do the release checklist.' };
+    const BACK = { ...DONE, ticks: 'false,false', status: '', note: '', tag: 'Snapped back' };
+    const same = async (page, want, when) => { const got = await state(page); must(JSON.stringify(got) === JSON.stringify(want), `${when}: ${JSON.stringify(got)}`); };
     const { page, context } = await open('still=1');
-    for (const [id, proof] of [['codex', /^Verified here/], ['antigravity', /^Builds only/], ['claude-code', /^Verified here/]]) {
-      await page.click(`[data-agent="${id}"]`);
-      must((await page.locator('#agents .cmdbox code').innerText()).trim() === `npx bungee-irci connect ${id}`, `${id} shows another command`);
-      must(proof.test((await page.locator('#a-proof').innerText()).trim()), `${id} claims the wrong thing`);
-      must((await page.locator('[data-agent][aria-pressed="true"]').count()) === 1, 'not exactly one agent is chosen');
-    }
+    await same(page, DONE, 'without motion');
+    await page.click('#a-snap');
+    await same(page, BACK, 'after snap back');
+    await page.click('#a-snap');
+    await same(page, DONE, 'run again');
+    for (const id of ['claude-code', 'codex', 'antigravity']) must((await page.textContent(`#cmd-${id}`)) === `npx bungee-irci connect ${id}`, `${id} shows another command`);
     await context.close();
+    // Playing by itself: it starts from an empty checklist, ends waiting for a yes, and a stop part-way ends in the same place.
+    const live = await open('intro=0&speed=8');
+    await live.page.locator('#a-desk').evaluate((el) => el.scrollIntoView());
+    await live.page.waitForFunction(() => /^Working/.test(document.getElementById('a-tag').textContent), null, { timeout: 8000 });
+    must(await live.page.locator('#a-snap').isDisabled(), 'Snap back can be pressed while the steps run');
+    await live.page.waitForFunction(() => document.getElementById('a-tag').textContent === 'Needs your yes' && !document.getElementById('a-snap').disabled, null, { timeout: 8000 });
+    await same(live.page, DONE, 'after playing');
+    await live.context.close();
+    const cut = await open('intro=0');
+    await cut.page.locator('#a-desk').evaluate((el) => el.scrollIntoView());
+    await cut.page.waitForFunction(() => document.getElementById('a-ask').textContent.length > 3 && document.getElementById('a-tag').textContent === 'Ready', null, { timeout: 8000 });
+    await cut.page.click('#stop-motion');
+    await same(cut.page, DONE, 'stopped part-way');
+    await cut.context.close();
   });
 
   await check(`${engine}: with scripts off, every word is still there`, async () => {
     const { page, context } = await open('', { javaScriptEnabled: false });
     must(await page.locator('h1').isVisible(), 'no headline');
-    for (const id of ['snap-title', 'control-title', 'privacy-title', 'models-title', 'fast-title', 'numbers-title', 'how-title', 'get-title', 'q-title']) must(await page.locator(`#${id}`).isVisible(), `${id} is hidden`);
+    for (const id of ['snap-title', 'control-title', 'privacy-title', 'models-title', 'agents-title', 'fast-title', 'numbers-title', 'how-title', 'get-title', 'q-title']) must(await page.locator(`#${id}`).isVisible(), `${id} is hidden`);
     must((await page.locator('.m-card').first().isVisible()) && (await page.locator('.m-card').count()) === 6, 'the model list is hidden');
     must((await page.textContent('#h-name .v')) === 'Mira Costa', 'the hero demo is empty');
     must(!(await page.locator('#stop-motion').isVisible()), 'a control that needs scripts is showing');
@@ -355,7 +398,7 @@ for (const [engine, type] of Object.entries(ENGINES)) {
     }
     must(!ringless, `no focus ring on "${ringless}"`);
     must([...seen].some((k) => /^Copy/.test(k)), 'Tab never reached the Copy button');
-    for (const id of ['pull-ring', 'h-snap', 's-note', 's-handle', 's-snap', 'c-no', 'c-yes', 'p-switch', 'how-play', 'stop-motion']) must(seen.has(id), `Tab never reached #${id}`);
+    for (const id of ['pull-ring', 'h-snap', 's-note', 's-handle', 's-snap', 'c-no', 'c-yes', 'p-switch', 'a-snap', 'copy-claude-code', 'copy-codex', 'copy-antigravity', 'how-play', 'stop-motion']) must(seen.has(id), `Tab never reached #${id}`);
     await context.close();
     return `${seen.size} stops`;
   });
