@@ -44,6 +44,23 @@ describe('Y and N in the approval prompt', () => {
     for (const k of ['Tab', 'Enter', ' ', 'Shift', 'Alt', 'a', '1']) expect(fresh(key(k))).toBe(null);
   });
 
+  it('does not let the space or Enter in a sentence press a button', () => {
+    const k = new AnswerKeys();
+    let t = 1000;
+    for (const c of 'hello there') expect(k.press(key(c), (t += 90), true)).toBe(c === ' ' ? 'typing' : null);
+    expect(k.press(key('Enter'), t + 90, true)).toBe('typing');
+    // After a pause, and right after Tab, they press the button in focus.
+    expect(k.press(key('Enter'), t + 90 + QUIET_BEFORE_MS, true)).toBe(null);
+    expect(k.press(key('Tab'), t + 2000, true)).toBe(null);
+    expect(k.press(key(' '), t + 2050, true)).toBe(null);
+  });
+
+  it('takes no answer from "y" and Enter typed together, as in a terminal', () => {
+    const k = new AnswerKeys();
+    expect(k.press(key('y'), 5000, true)).toBe('yes');
+    expect(k.press(key('Enter'), 5120, true)).toBe('typing');
+  });
+
   it('lets Shift come before a capital Y without calling it typing', () => {
     const k = new AnswerKeys();
     k.press(key('Shift'), 1000, true);

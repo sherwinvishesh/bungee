@@ -24,7 +24,7 @@ When Bungee is about to send, pay, publish or delete something for good, it open
 - **N** or **Esc** refuses, at once.
 - **No answer for a minute** is a no.
 
-The prompt can open while you are typing in another app. So a Y counts only on its own: not right after another key, and not if another key follows. If you were typing "you", nothing is allowed, and the prompt says so.
+The prompt can open while you are typing in another app. So a Y counts only on its own: not right after another key, and not if another key follows. If you were typing "you", nothing is allowed, and the prompt says so. Space and Enter are ignored in the middle of typing too.
 
 ## What you can say
 

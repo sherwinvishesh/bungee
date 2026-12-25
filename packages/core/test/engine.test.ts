@@ -331,6 +331,7 @@ describe('engine: a whole task', () => {
       expect(approver.asked).toHaveLength(1);
       // The person is told where it would land: that is why Bungee asks.
       expect(approver.asked[0]!.described).toContain('onto "Delete"');
+      expect(approver.asked[0]!.words).toBe('Drag "Climbing rope" onto "Delete"');
       expect(r.log()).toEqual([]);
     });
 

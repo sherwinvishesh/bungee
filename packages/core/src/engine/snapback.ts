@@ -8,7 +8,7 @@
 
 import type { DesktopDriver, ElementState, Snapshot, Target } from '@bungee/driver';
 import type { OsFamily } from '../instant/commands';
-import type { ModelAction } from '../actions/types';
+import { describeAction, type ModelAction } from '../actions/types';
 import { siteOf } from '../actions/web';
 import { placeOf, samePlace, SETTLED, type Journal, type ReversalResult, type Reversibility, type StepView, type Undo } from './journal';
 import type { FileUndo } from '../files/tools';
@@ -373,6 +373,33 @@ async function until(ctx: Ctx, test: () => Promise<boolean>): Promise<boolean> {
 /** A step in plain words for the person, with the name of what it touched. */
 export function say(s: StepView): string {
   return sayAction(s.action, s.target?.name || null) ?? s.described;
+}
+
+/**
+ * A step as a question to the person: 'Click "Send"'. The name is the one on the screen, never the model's word for it,
+ * and never a reference such as e8, which means nothing to a person.
+ */
+export function sayAsked(a: ModelAction, targetName: string | null, ontoName: string | null = null): string {
+  const it = targetName ? `"${clip(targetName)}"` : 'something with no name';
+  switch (a.do) {
+    case 'click':
+      if (!targetName && !('ref' in a)) return `Click the spot Bungee takes for "${clip(a.name)}"`;
+      return `${a.right ? 'Right-click' : a.double ? 'Double-click' : 'Click'} ${it}`;
+    case 'fill':
+      return `Fill in ${it} with ${a.text.length} characters`;
+    case 'type':
+      return `Type ${a.text.length} characters${targetName ? ` into ${it}` : ''}`;
+    case 'check':
+      return `Turn ${a.on ? 'on' : 'off'} ${it}`;
+    case 'select':
+      return `Choose "${clip(a.option)}" in ${it}`;
+    case 'set':
+      return `Set ${it} to ${a.value}`;
+    case 'drag':
+      return `Drag ${it} ${a.edge ? `to the ${a.edge} edge of` : 'onto'} ${ontoName ? `"${clip(ontoName)}"` : 'something with no name'}`;
+    default:
+      return describeAction(a);
+  }
 }
 
 /** What Bungee is doing now, for the bar: 'Clicking "Search"'. Never an order, which reads as one for the person ("Press enter"). */

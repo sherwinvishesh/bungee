@@ -28,7 +28,7 @@ import { caretGoal, keepBreaks, movingKey, numberReadings, opensSomething, ownSe
 import { decideFrame, DEFAULT_SIGHT, frameNote, type SightOptions } from './sight';
 import { resolveTarget } from './targeting';
 import { isWindowKey, planUndo } from './undo-plan';
-import { sayAction, sayDoing, snapBack, timeline, type SnapBackOptions, type SnapBackResult, type StepResult, type Timeline } from './snapback';
+import { sayAction, sayAsked, sayDoing, snapBack, timeline, type SnapBackOptions, type SnapBackResult, type StepResult, type Timeline } from './snapback';
 import { isFileAction, type FileAction, type FileTools } from '../files/tools';
 import { plain } from '../plain';
 
@@ -73,7 +73,10 @@ const MAX_TRIED = 6;
 export interface ApprovalRequest {
   task: string;
   action: ModelAction;
+  /** The step as the model and the trace word it, with references such as e8. */
   described: string;
+  /** The question's heading, for the person: what would happen, with the name the control has on the screen. */
+  words: string;
   app: string | null;
   target: { name: string; role: string; bounds?: SnapshotElement['bounds'] } | null;
   verdict: Verdict;
@@ -1274,7 +1277,7 @@ export class Engine {
       if (gen !== this.generation || r.ac.signal.aborted) return { kind: 'stale' };
       const picture = () => this.pictureOf(r, snap, el, res.point);
       // The person is asked about both ends of a drag: where it lands may be the reason for asking.
-      const answer = await this.ask(r, { task: r.task, action: a, described: onto ? `${described}: ${doing}` : described, app: app?.name ?? null, target: targetInfo, verdict, snapshotId: snap.id, picture });
+      const answer = await this.ask(r, { task: r.task, action: a, described: onto ? `${described}: ${doing}` : described, words: sayAsked(a, el?.name || null, onto?.element.name || null), app: app?.name ?? null, target: targetInfo, verdict, snapshotId: snap.id, picture });
       if (gen !== this.generation) return { kind: 'stale' };
       if (answer !== 'yes') {
         const why = answer === 'timeout' ? 'No answer came in time, so I did not do it.' : 'You said no.';
@@ -1505,7 +1508,7 @@ export class Engine {
     let approved = false;
     if (verdict.decision === 'ask') {
       this.setState(r.task, 'asking');
-      const answer = await this.ask(r, { task: r.task, action: a, described, app: null, target: targetInfo, verdict, snapshotId: snap.id });
+      const answer = await this.ask(r, { task: r.task, action: a, described, words: sayAsked(a, null), app: null, target: targetInfo, verdict, snapshotId: snap.id });
       if (gen !== this.generation) return { kind: 'stale' };
       if (answer !== 'yes') {
         const why = answer === 'timeout' ? 'No answer came in time, so I did not do it.' : 'You said no.';

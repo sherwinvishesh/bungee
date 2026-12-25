@@ -98,6 +98,20 @@ describe.skipIf(!ENABLED)('The approval prompt, from the keyboard', () => {
     expect(await line(p)).toMatch(/nothing was allowed/);
   });
 
+  it('stays open, unanswered, while someone types a sentence with spaces and Enter', async () => {
+    const p = await ask();
+    await pause(ARM_MS + 100);
+    await p.keyboard.type('hello there', { delay: 80 });
+    await p.keyboard.press('Enter');
+    await pause(SETTLE_MS + 200);
+    expect(await heard()).toEqual([]);
+    // After a pause, Enter is a no again: Don't allow has the focus.
+    await pause(QUIET_BEFORE_MS);
+    await p.keyboard.press('Enter');
+    await waitFor('the no', async () => (await heard()).length > 0, 1500);
+    expect((await heard())[0]!.answer).toBe('no');
+  });
+
   it('does not take a Y from the middle of a word, or before it is armed', async () => {
     const p = await ask();
     await p.keyboard.press('y');

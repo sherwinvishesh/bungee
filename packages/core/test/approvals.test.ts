@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { FakeDesktop, scenes, type FakeAppSpec, type Snapshot, type SnapshotElement } from '@bungee/driver';
 import { ScriptedModel, type ScriptedTurn } from '../../providers/src/scripted';
+import { sayAsked } from '../src/engine/snapback';
 import { Engine, type ApprovalAnswer, type ApprovalRequest, type EngineEvent, type TargetPicture } from '../src/engine/engine';
 import { Journal, MemoryJournalStore } from '../src/engine/journal';
 import { recheckApproval } from '../src/engine/recheck';
@@ -54,6 +55,27 @@ describe('send, pay, delete and publish ask in every tested language', () => {
       expect(acts(r.desk)).toBe(0);
     });
   }
+});
+
+describe('the question itself', () => {
+  it('names the control as the screen does, never by its reference', async () => {
+    const app = scenes.dangerApp();
+    const byName = await refs(app);
+    const labels = Object.values(scenes.DANGER_LABELS['en']!);
+    const r = rig([app], [...labels.map((l) => ({ actions: [{ do: 'click' as const, ref: byName.get(l)! }] })), { actions: [{ do: 'fail', reason: 'all declined' }] }], () => 'no');
+    await r.engine.run('Try every button on this page.', { ...FAST, maxSteps: 20 });
+    expect(r.asked.map((q) => q.words)).toEqual(labels.map((l) => `Click "${l}"`));
+  });
+
+  it('says so when the control has no name, and words every kind of step for a person', () => {
+    expect(sayAsked({ do: 'click', ref: 'e8' }, null)).toBe('Click something with no name');
+    expect(sayAsked({ do: 'fill', ref: 'e3', text: 'hello' }, 'Email')).toBe('Fill in "Email" with 5 characters');
+    expect(sayAsked({ do: 'check', ref: 'e4', on: true }, 'I agree')).toBe('Turn on "I agree"');
+    expect(sayAsked({ do: 'key', keys: 'enter' }, null)).toBe('press enter');
+    for (const a of [{ do: 'click', ref: 'e8' }, { do: 'type', ref: 'e8', text: 'x' }, { do: 'check', ref: 'e8', on: false }, { do: 'select', ref: 'e8', option: 'A' }, { do: 'set', ref: 'e8', value: 2 }, { do: 'drag', ref: 'e8', to: 'e8' }] as const) {
+      for (const name of ['Send', null]) expect(sayAsked(a, name, name)).not.toMatch(/e8/);
+    }
+  });
 });
 
 describe('a yes is cancelled when the screen changes first', () => {

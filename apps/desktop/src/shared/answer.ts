@@ -3,7 +3,8 @@
 //
 // The prompt takes the keyboard when it opens, and it may open while the person is typing in
 // another app. So a Y counts only when it stands alone: nothing typed just before it, and nothing
-// typed just after. A no needs less care, because a no never does anything.
+// typed just after. Space and Enter press the button in focus, so they are left out too while
+// someone is typing. A no needs less care, because a no never does anything.
 
 /** A letter this soon after another key is part of typing, not an answer. */
 export const QUIET_BEFORE_MS = 600;
@@ -19,7 +20,7 @@ export interface AnswerKey {
   altKey: boolean;
 }
 
-/** What a key press means to the prompt. `typing`: a Y or N in the middle of other keys, so it is ignored. */
+/** What a key press means to the prompt. `typing`: it came in the middle of other keys, so it is ignored. */
 export type AnswerMove = 'yes' | 'no' | 'typing' | 'early' | null;
 
 /** The letter pressed. On a layout without Latin letters, the key where Y or N sits on a Latin one. */
@@ -30,11 +31,13 @@ function letter(k: AnswerKey): string {
 }
 
 const HELD = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Fn', 'AltGraph']);
-/** Keys that move between the buttons or press the one in focus. They answer nothing by themselves here. */
-const BUTTON_KEYS = new Set(['Tab', 'Enter', ' ']);
+/** Keys that press the button in focus. */
+const PRESS_KEYS = new Set(['Enter', ' ']);
 
 export class AnswerKeys {
   private last = Number.NEGATIVE_INFINITY;
+  /** When something was last typed: a letter, a digit, a mark or Backspace. Not Tab, which moves between the buttons. */
+  private typed = Number.NEGATIVE_INFINITY;
 
   /** `armed`: the prompt has been up long enough for a yes. */
   press(k: AnswerKey, now: number, armed: boolean): AnswerMove {
@@ -43,7 +46,10 @@ export class AnswerKeys {
     // A key held down is one press, and it is no pause in the typing either.
     const alone = !k.repeat && now - this.last >= QUIET_BEFORE_MS;
     this.last = now;
-    if (k.repeat || k.ctrlKey || k.metaKey || k.altKey || BUTTON_KEYS.has(k.key)) return null;
+    // The space in "hello there" must not press Don't allow. After a pause, or after Tab, it presses the button as usual.
+    if (PRESS_KEYS.has(k.key)) return now - this.typed < QUIET_BEFORE_MS ? 'typing' : null;
+    if ([...k.key].length === 1 || k.key === 'Backspace') this.typed = now;
+    if (k.repeat || k.ctrlKey || k.metaKey || k.altKey) return null;
     const l = letter(k);
     if (l !== 'y' && l !== 'n') return null;
     if (!alone) return 'typing';

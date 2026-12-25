@@ -22,6 +22,7 @@ const keys = new AnswerKeys();
 let asking: { id: string; armedAt: number } | null = null;
 let settling: ReturnType<typeof setTimeout> | undefined;
 let tell: (k: ApprovalKey) => void = () => undefined;
+let ignoredSpace = false;
 
 function answerNow(answer: 'yes' | 'no'): void {
   if (!asking) return;
@@ -41,8 +42,9 @@ function onKey(e: KeyboardEvent): void {
     if (move !== 'no') tell('not-allowing');
   }
   if (move === null) return;
-  // A letter that answers must not also press a button or scroll.
+  // A key that is taken as an answer, or as typing, must not also press a button.
   e.preventDefault();
+  if (e.key === ' ') ignoredSpace = true;
   if (move === 'no') return answerNow('no');
   if (move === 'yes') {
     settling = setTimeout(() => {
@@ -58,6 +60,11 @@ function onKey(e: KeyboardEvent): void {
 
 window.addEventListener('click', note, true);
 window.addEventListener('keydown', onKey, true);
+// A button is pressed when Space comes up, not when it goes down, so an ignored Space is stopped there as well.
+window.addEventListener('keyup', (e) => {
+  if (e.key === ' ' && ignoredSpace) e.preventDefault();
+  if (e.key === ' ') ignoredSpace = false;
+}, true);
 ipcRenderer.on(APPROVE.show, (_e, v: ApprovalView) => {
   asking = { id: v.id, armedAt: performance.now() + v.armMs };
 });

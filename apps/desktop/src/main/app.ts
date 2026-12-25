@@ -961,7 +961,7 @@ function roleWords(role: string): string {
 function onApproval(id: string, r: Omit<ApprovalRequest, 'picture'>): void {
   const v: ApprovalView = {
     id,
-    action: sentence(r.described),
+    action: sentence(r.words),
     app: r.app,
     target: r.target ? `${r.target.name || 'An unnamed control'} (${roleWords(r.target.role)})` : null,
     why: r.verdict.why,
