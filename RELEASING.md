@@ -1,6 +1,6 @@
 # Releasing Bungee
 
-This is the maintainer's checklist for the first release and for those after it. There is no release and no npm package yet. Each step that reaches outside the maintainer's computer is the maintainer's to take.
+This is the maintainer's checklist for the first release and for those after it. Each step that reaches outside the maintainer's computer is the maintainer's to take.
 
 ## 1. Before anything leaves this computer
 
@@ -14,16 +14,12 @@ This is the maintainer's checklist for the first release and for those after it.
 - [ ] `node scripts/notices.mjs` leaves `THIRD_PARTY_NOTICES.md` unchanged.
 - [ ] The README's status table says what was really tested.
 
-## 2. The private repository
+## 2. The repository
 
-1. Create a **private** repository on GitHub. Do not make it public until step 6.
-2. Turn on private vulnerability reporting (Settings › Security). `SECURITY.md` points people there.
-3. Add the remote and push `main`:
-   ```sh
-   git remote add origin git@github.com:<you>/bungee.git
-   git push -u origin main
-   ```
-4. Watch the CI workflow (`.github/workflows/ci.yml`). It runs typecheck, lint, the fast suite and the build on Ubuntu 24.04, macOS 15 and Windows Server 2025, then packages the Mac app. Its actions are pinned to commits.
+1. The repository starts **private**. It has to be public before section 4: strangers download the app from its release, and `scripts/release.mjs` stops while it is private.
+2. Turn on private vulnerability reporting (Settings › Security) once it is public. `SECURITY.md` points people there.
+3. The branch that is released follows the repository's `main`, whatever it is called on your computer. Push with `git push origin HEAD:main`, and never force it.
+4. Watch the CI workflow (`.github/workflows/ci.yml`). It runs typecheck, lint, the fast suite and the build on macOS 15, then packages the Mac app. The same checks run on Ubuntu 24.04 and Windows Server 2025, which are not supported systems yet: they show what still breaks there and don't hold anything back. Its actions are pinned to commits.
 5. When it is green, update the README's status table: CI moves from "Not run" to "Verified in CI" for what it ran. **Windows stays at "Builds only"** until a Windows driver exists and has been tested on a Windows machine.
 
 ## 3. The first app release
@@ -39,20 +35,24 @@ This is the maintainer's checklist for the first release and for those after it.
    node scripts/pack-npm.mjs
    node scripts/check-release.mjs
    ```
-   It installs the packed launcher in a clean folder, installs the app from a local server, checks the signature and bundle id, and checks that a tampered zip is refused.
-4. Create a GitHub release for the tag `v<version>` and upload the zip, `bungee-release.json` and `SHA256SUMS`. Other platforms' files are added only when they are built and tested.
-5. The release location the launcher uses is the folder those three files are in, for example `https://github.com/<you>/bungee/releases/download/v<version>/`. Test it:
-   ```sh
-   npx ./release/bungee-irci-<version>.tgz install --release https://github.com/<you>/bungee/releases/download/v<version>/
-   ```
+   It installs the packed launcher in a clean folder, installs the app from a local server, checks the signature and bundle id, and checks that a tampered zip is refused. A launcher packed this way knows no download address, so never publish that tarball: section 4 packs the one that is published.
+4. Make sure `README.md`, `docs/setup/macos.md` and `CHANGELOG.md` describe the version that is about to be out, and commit. The release is made from this commit.
 
-The release list and the file come from the same place, so the checksum proves the download arrived intact, not who made it. Signing (step 5 below) is what proves the maker.
+The release itself is section 4. To try a release from its address without touching the Bungee you use, give it a folder of its own:
+
+```sh
+BUNGEE_INSTALL_DIR="$(mktemp -d)" npx ./release/bungee-irci-<version>.tgz install --release https://github.com/<you>/bungee/releases/download/v<version>/
+```
+
+Without `BUNGEE_INSTALL_DIR` it replaces the Bungee in `~/Applications`, asks it to quit first if it is running, and clears its switches in Privacy & Security.
+
+The published launcher carries the SHA-256 of its release's list, and the list carries the SHA-256 of the zip. So changing the files of a release changes nothing for people who install with that launcher: it refuses them. What ties the launcher to its maker is the npm account; signing (section 5) ties the app to them as well.
 
 ## 4. Publishing `bungee-irci` to npm
 
 The launcher downloads the Mac app from a GitHub release, so the app goes up first and npm last. One command does both, in that order.
 
-You need `gh` logged in (`gh auth login`), npm logged in with two-factor authentication on (`npm login`), and everything committed on `main`.
+You need `gh` logged in (`gh auth login`), npm logged in with two-factor authentication on (`npm login`), a public repository, everything committed, and a branch that contains everything on the repository's `main`.
 
 ```sh
 node scripts/release.mjs        # dry run: prints every command and runs none
@@ -63,16 +63,16 @@ It takes the repository's owner from `gh api user` (`--owner <login>` for an org
 
 1. checks `gh auth status` and `npm whoami`, and that the npm name is free or already yours;
 2. packages the app again if the zip is missing or older than the last change to the app;
-3. packs the launcher with the release's address built in (`scripts/pack-npm.mjs --release https://github.com/<owner>/bungee/releases/download/v<version>/ --repo <owner>/bungee`), so `npx bungee-irci` needs no options;
-4. writes the release list again (`scripts/release-manifest.mjs`);
-5. creates `<owner>/bungee` as a public repository if it does not exist, and pushes `main`;
-6. tags `v<version>` and creates the release with the zip, `bungee-release.json`, `SHA256SUMS` and the npm tarball;
-7. downloads the release list from GitHub and compares it with the local one, and checks the zip's size, exactly as the launcher will; nothing goes to npm unless this passes;
+3. writes the release list again (`scripts/release-manifest.mjs`);
+4. packs the launcher with the release's address and the list's hash built in (`scripts/pack-npm.mjs --release https://github.com/<owner>/bungee/releases/download/v<version>/ --repo <owner>/bungee --list release/bungee-release.json`), so `npx bungee-irci` needs no options;
+5. creates `<owner>/bungee` as a public repository if it does not exist, stops if it is not public, and pushes this commit to its `main`;
+6. tags `v<version>`, pushes the tag, and creates the release with the zip, `bungee-release.json`, `SHA256SUMS` and the npm tarball;
+7. downloads the release list and the zip from GitHub and checks both, as the launcher will; nothing goes to npm unless this passes;
 8. with `--homebrew`, the tap as in section 7;
-9. runs `npm publish release/bungee-irci-<version>.tgz --access public` (npm asks for your one-time code);
+9. runs `npm publish` on the tarball, by its full path (npm asks for your one-time code);
 10. prints `npx bungee-irci`.
 
-It stops before doing anything public if the working tree has changes, the branch is not `main`, the tag is on another commit, or the npm name belongs to someone else. Steps whose result is already there are skipped, so it can be run again after a failure. **Not tested** as of 25 December 2026: `--go` against GitHub and npm. Only the dry run had been run.
+It stops before doing anything public if the working tree has changes, the app and the launcher have different versions, `origin` is another repository, the repository's `main` is not part of this commit's history, the tag is on another commit, or the npm name belongs to someone else. Steps whose result is already there are skipped, so it can be run again after a failure. **Not tested** as of 25 December 2026: `--go` against GitHub and npm. Only the dry run had been run.
 
 The tarball is 38 KB with 5 files (`package.json`, `bungee.cjs`, `README.md`, `LICENSE`, `NOTICE`); `scripts/pack-npm.mjs` refuses to pack if the launcher bundles anything from `node_modules` or is larger than 1 MB. `node scripts/check-release.mjs` installs it offline and checks, among other things, that a launcher packed with `--release` installs from that release with no options.
 

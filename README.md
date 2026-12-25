@@ -4,7 +4,7 @@ Bungee is an open-source desktop agent: you type or say what you want, and it re
 
 It runs with a model on your own computer (nothing leaves it) or with a cloud model you choose. It is an independent, Apache-2.0-licensed alternative to OpenAI's Skydive. Bungee is an independent project and is not affiliated with OpenAI, Anthropic or Google.
 
-> **Status: 0.1.0, not yet released.** The macOS app is built and tested on one Mac (Apple silicon, macOS 26.3). Windows and Linux are not built yet. See [the status table](#status) before you rely on anything here.
+> **Status: 0.1.0, the first release.** It is early: the macOS app has been built and tested on one Mac (Apple silicon, macOS 26.3). Windows and Linux are not built yet. See [the status table](#status) before you rely on anything here.
 
 ![Bungee's bar asking before a step that sends something](docs/screenshots/bar-and-approval-dark.png)
 
@@ -20,26 +20,24 @@ There is no video yet. This is the demo the project is built around, and you can
 
 ## Install
 
-You need macOS 14 or later. The app is not signed with an Apple Developer ID yet, so the first launch needs one extra step (**Open Anyway** in Privacy & Security). [docs/setup/macos.md](docs/setup/macos.md) walks through it.
-
-**From source** (the only way today, since nothing has been published):
-
-```sh
-git clone https://github.com/sherwinvishesh/bungee.git bungee && cd bungee
-npm ci && npm run setup      # needs Node.js 22.12 or later, git, Xcode command line tools
-npm run dev                  # builds and stages "Bungee Dev"; run it again after a change
-open "build/Bungee Dev.app"  # starts it
-```
-
-**With the command line** (once a release exists; macOS 14 or later on Apple silicon):
+You need macOS 14 or later on Apple silicon, and Node.js 22.12 or later for the command.
 
 ```sh
 npx bungee-irci              # opens Bungee, or offers to download and install it
 ```
 
-Installed this way, Bungee goes into `~/Applications` and opens without the **Open Anyway** step below.
+The `bungee-irci` package is a 38 KB launcher with no dependencies. It runs nothing when installed and downloads nothing without asking. When you say yes, it fetches the app from this repository's release, accepts only the release it was published with, checks the download's size and SHA-256, and installs it into `~/Applications` for your user only.
 
-The `bungee-irci` package is a 38 KB launcher with no dependencies. It runs nothing when installed and downloads nothing without asking. When you say yes, it checks the download's size and SHA-256 against the release list, refuses anything that doesn't match, and installs for your user only. `bungee install --from-source` explains the source route.
+The app is not signed with an Apple Developer ID yet. Installed this way it opens normally. A zip you download from the release page in a browser needs one extra step (**Open Anyway** in Privacy & Security), and [docs/setup/macos.md](docs/setup/macos.md) walks through it.
+
+**From source:**
+
+```sh
+git clone https://github.com/sherwinvishesh/bungee.git && cd bungee
+npm ci && npm run setup      # needs Node.js 22.12 or later, git, Xcode command line tools
+npm run dev                  # builds and stages "Bungee Dev"; run it again after a change
+open "build/Bungee Dev.app"  # starts it
+```
 
 macOS will ask you to allow **Accessibility** (to read and press controls) and **Screen Recording** (only for pictures of the window Bungee is working in). The first-run window opens the right settings pane; you flip the switch.
 
@@ -166,7 +164,7 @@ Status words: **Verified here** (tested on the maintainer's Mac in this build), 
 | Homebrew cask | Builds only: installs from a local tap. Releases go out on npm, so it isn't offered |
 | Windows app | Not built (no desktop driver yet) |
 | Linux app | Not built (no desktop driver yet) |
-| CI workflow (macOS, Windows, Linux) | Not run (written; needs a repository) |
+| CI workflow | Written; no run has finished yet. macOS is the supported system; the Linux and Windows runs only show what still breaks there |
 | Instant commands (31 checked in the Playground, none called a model) | Verified here |
 | Click by name, type with read-back | Verified here |
 | Background mode leaves the front app and pointer alone | Verified here |

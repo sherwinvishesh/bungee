@@ -1,8 +1,8 @@
 # Changelog
 
-All notable changes are listed here, newest first. Versions follow semantic versioning once the first release is out.
+All notable changes are listed here, newest first. Versions follow semantic versioning.
 
-## 0.1.0 (not yet released)
+## 0.1.0 (25 December 2026)
 
 The first version. What works, and how well it was checked, is in the README's status table; the short form is below.
 

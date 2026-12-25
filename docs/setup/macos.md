@@ -10,12 +10,12 @@ Bungee needs macOS 14 or later. It was built and tested on an Apple silicon Mac 
 npx bungee-irci
 ```
 
-It looks for Bungee in `~/Applications` and `/Applications`. If it is not there, it says what it will download, how big it is and from where, and asks first. Then it downloads the zip, checks its SHA-256 against the release list, and installs `~/Applications/Bungee.app` for you only, with no admin password. A file whose checksum does not match is refused and nothing is installed. There is no public release yet, so for now point it at a release you built (`--release ./release`) or build from source.
+It looks for Bungee in `~/Applications` and `/Applications`. If it is not there, it says what it will download, how big it is and from where, and asks first. Then it downloads the zip, checks its SHA-256 against the release list, and installs `~/Applications/Bungee.app` for you only, with no admin password. A file whose checksum does not match is refused and nothing is installed. If you quit it half way, run it again.
 
 **From source** (Node.js 22.12 or later, git and the Xcode command line tools):
 
 ```sh
-git clone https://github.com/sherwinvishesh/bungee.git bungee && cd bungee
+git clone https://github.com/sherwinvishesh/bungee.git && cd bungee
 npm ci
 npm run setup
 node scripts/package.mjs

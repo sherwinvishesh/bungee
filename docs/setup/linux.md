@@ -4,7 +4,7 @@
 
 ## What exists
 
-- The engine, the safety gate, snap back, the model adapters and the command line are plain TypeScript and Node. The CI workflow runs typecheck, lint, the fast tests and the build on Ubuntu 24.04, but **it has not run yet**: it needs the repository on GitHub first.
+- The engine, the safety gate, snap back, the model adapters and the command line are plain TypeScript and Node. The CI workflow runs typecheck, lint, the fast tests and the build on Ubuntu 24.04 to show what still breaks there. No run has finished yet, and it does not hold a change back.
 - The control channel is a Unix socket in the private data folder (`~/.config/Bungee`, mode `0700`).
 - The bin for snap back follows the freedesktop.org trash spec (`~/.local/share/Trash`), with unit tests on temporary folders.
 - `npx bungee-irci` knows where a Linux build would go (`~/.local/share/bungee/Bungee.AppImage`, per user). There is no Linux build in any release yet.
