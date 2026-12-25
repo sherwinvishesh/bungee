@@ -574,6 +574,18 @@ describe('runs that go wrong', () => {
   });
 });
 
+describe('the bench clock', () => {
+  it('says the same Monday to every model, whatever day it is measured', async () => {
+    let told = '';
+    const model = new ScriptedModel({ turns: [{ actions: [{ do: 'fail', reason: 'looked' }] }] });
+    const stream = model.stream.bind(model);
+    model.stream = (req, signal) => ((told ||= JSON.stringify(req.messages)), stream(req, signal));
+    const task = TASKS[0]!;
+    await runTask(modelOf(() => model), task, 1, opts([task]));
+    expect(told).toContain('Now: Monday, 21 December 2026');
+  });
+});
+
 describe('prices', () => {
   it('the bench table matches the app price list, and unknown prices stay unknown', () => {
     for (const p of BENCH_PRICES) expect([p.kind, p.model, p.price]).toEqual([p.kind, p.model, priceOf(p.kind, p.model) ?? null]);

@@ -1008,11 +1008,11 @@ describe('engine: stopping, steering and pausing', () => {
   });
 
   it('press-only: a click is the whole task only when the other words ask for a press', () => {
-    for (const [request, name] of [['Click LM2.', 'lm2'], ['press the Play button', 'Play'], ['LM2', 'lm2'], ['Please tap on Save now', 'Save'], ['Klicke auf Speichern', 'Speichern'], ['clique sur Enregistrer', 'Enregistrer'], ['haz clic en Guardar', 'Guardar']] as const) {
+    for (const [request, name] of [['Click LM2.', 'lm2'], ['Choose LM2.', 'lm2'], ['select the second tab', 'Second'], ['Pick Harbour room, please', 'Harbour room'], ['Wähle Speichern aus', 'Speichern'], ['press the Play button', 'Play'], ['LM2', 'lm2'], ['Please tap on Save now', 'Save'], ['Klicke auf Speichern', 'Speichern'], ['clique sur Enregistrer', 'Enregistrer'], ['haz clic en Guardar', 'Guardar']] as const) {
       expect(asksOnlyToPress(request, name), request).toBe(true);
     }
     // The first step of what was asked is not what was asked.
-    for (const [request, name] of [['Set depart to Sintra.', 'Sintra'], ['enable printing', 'Printing'], ['star linen apron', 'Linen apron'], ['open 2025 receipts', '2025'], ['Duplicate the linen apron template.', 'Linen apron'], ['fill in the form and then press Submit', 'Submit'], ['Click LM2.', 'lm3'], ['click', '']] as const) {
+    for (const [request, name] of [['Set depart to Sintra.', 'Sintra'], ['enable printing', 'Printing'], ['star linen apron', 'Linen apron'], ['Choose Small in Size', 'Small'], ['select all rows and delete them', 'Delete'], ['open 2025 receipts', '2025'], ['Duplicate the linen apron template.', 'Linen apron'], ['fill in the form and then press Submit', 'Submit'], ['Click LM2.', 'lm3'], ['click', '']] as const) {
       expect(asksOnlyToPress(request, name), request).toBe(false);
     }
   });

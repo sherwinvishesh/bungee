@@ -75,6 +75,9 @@ function messageOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/** The day the bench's computer says it is: Monday 21 December 2026, ten in the morning. */
+export const BENCH_DAY = new Date(2026, 11, 21, 10);
+
 /** Runs one task once. Never throws. */
 export async function runTask(m: ModelUnderTest, task: BenchTask, run: number, o: BenchOptions): Promise<RunRecord> {
   const now = o.now ?? (() => performance.now());
@@ -152,7 +155,11 @@ export async function runTask(m: ModelUnderTest, task: BenchTask, run: number, o
     let first: number | null = null;
     let acted = 0;
     let measuring = false;
+    const began = Date.now();
     const engine = new Engine({
+      // Every run happens on the same Monday morning. "Move it to Thursday" is plain on a Monday and a fair
+      // question on a Friday, and a result must not depend on the day it was measured.
+      now: () => BENCH_DAY.getTime() + (Date.now() - began),
       driver: rec ? rec.driver(st.desk) : st.desk,
       model,
       journal: new Journal(new MemoryJournalStore()),

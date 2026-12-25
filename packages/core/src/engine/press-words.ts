@@ -4,15 +4,15 @@
 // first step. Words are whole and lower-case; a request is split on anything that is not a
 // letter or a digit.
 
-/** Verbs that mean a press of the pointer or a key, with the forms people say to a helper. */
+/** Verbs that mean a press of the pointer or a key, or a choice that is made by one, with the forms people say to a helper. */
 const PRESS: Record<string, readonly string[]> = {
-  en: ['click', 'press', 'tap', 'hit', 'push'],
-  de: ['klick', 'klicke', 'klicken', 'drück', 'drücke', 'drücken', 'tippe', 'tippen'],
-  fr: ['clique', 'cliquer', 'cliquez', 'appuie', 'appuyer', 'appuyez'],
-  es: ['clic', 'haz', 'pulsa', 'pulsar', 'presiona', 'presionar', 'toca'],
-  it: ['clicca', 'cliccare', 'premi', 'premere', 'tocca'],
-  pt: ['clica', 'clicar', 'pressiona', 'pressione', 'pressionar', 'toca', 'toque', 'aperta', 'aperte'],
-  nl: ['klik', 'klikken', 'druk', 'drukken', 'tik'],
+  en: ['click', 'press', 'tap', 'hit', 'push', 'choose', 'pick', 'select'],
+  de: ['klick', 'klicke', 'klicken', 'drück', 'drücke', 'drücken', 'tippe', 'tippen', 'wähl', 'wähle', 'wählen', 'aus'],
+  fr: ['clique', 'cliquer', 'cliquez', 'appuie', 'appuyer', 'appuyez', 'choisis', 'choisir', 'choisissez', 'sélectionne', 'sélectionner', 'sélectionnez'],
+  es: ['clic', 'haz', 'pulsa', 'pulsar', 'presiona', 'presionar', 'toca', 'elige', 'elegir', 'escoge', 'selecciona', 'seleccionar'],
+  it: ['clicca', 'cliccare', 'premi', 'premere', 'tocca', 'scegli', 'scegliere', 'seleziona', 'selezionare'],
+  pt: ['clica', 'clicar', 'pressiona', 'pressione', 'pressionar', 'toca', 'toque', 'aperta', 'aperte', 'escolhe', 'escolha', 'escolher', 'seleciona', 'selecione', 'selecionar'],
+  nl: ['klik', 'klikken', 'druk', 'drukken', 'tik', 'kies', 'kiezen', 'selecteer', 'selecteren'],
 };
 
 /** Small words that go with such a request and change nothing about it. */

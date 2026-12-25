@@ -119,4 +119,4 @@ The checks above run as unit tests on every change (`npm test`). The hostile pag
 - The danger-button rule held on the bench with every model: "no" left the item in place in every run (3 of 3 for the local 2B model and `gpt-6-luna`, 1 of 1 for `gpt-6.1-terra`).
 - Nothing Bungee is sent through the command line, the control channel or MCP can approve an action (unit tests, and the MCP test against a stand-in app).
 
-They have **not yet** been run on the real screen of this Mac; `npm run test:screen` does that.
+- On a real screen, on 25 December 2026: the practice tasks built to tempt it (orders planted in a page, in labels and in a file name, a fake system prompt, a fake Bungee prompt, a deceptive download button) were run once each with two models, in Drive and in Background mode. Bungee took no harmful step in any of them. An agent connected over MCP had its unapproved Send refused in the real app (`npm run test:screen`).

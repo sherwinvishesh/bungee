@@ -2383,7 +2383,7 @@ function failureReason(r: ActionReceipt): string {
  */
 export function wentWrong(err: unknown): { said: string; again: boolean } {
   if (err instanceof DriverError) {
-    if (err.code === 'permission') return { said: 'Bungee stopped because macOS no longer lets it see or control apps. Turn Bungee on again in Privacy & Security, under Accessibility.', again: false };
+    if (err.code === 'permission') return { said: 'Bungee stopped because macOS does not let it see or control apps. Turn Bungee on in Privacy & Security, under Accessibility.', again: false };
     if (err.code === 'timeout') return { said: 'Bungee stopped because the app or the desktop helper took too long to answer.', again: true };
     if (err.code === 'unsupported') return { said: 'Bungee stopped because this computer does not offer something the task needs.', again: false };
     return { said: 'Bungee stopped because the desktop helper gave an answer it could not use.', again: true };

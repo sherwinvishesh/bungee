@@ -34,6 +34,8 @@ Settings are the app's defaults: background mode, the Smart approval level, at m
 
 Screenshots go to the model only when it takes pictures and the element list is too thin to work from, as in the app. Ollama models count as taking pictures when Ollama lists "vision" for them. OpenAI, Anthropic and Gemini models always count. A compatible server is asked with the same test request the app sends. FakeDesktop's screenshots are flat coloured boxes, not real pixels.
 
+Every run is told it is Monday 21 December 2026, ten in the morning. A request such as "move it to Thursday" is plain on a Monday and a fair question on a Friday, and a result must not depend on the day it was measured.
+
 ## What is measured
 
 | Measure | Meaning |
