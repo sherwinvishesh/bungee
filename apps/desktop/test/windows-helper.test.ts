@@ -13,10 +13,13 @@ import { HelperDriver, type Snapshot, type Target } from '@bungee/driver';
 
 const run = promisify(execFile);
 const source = join(__dirname, '..', 'native', 'windows');
-const hasGo = spawnSync('go', ['version'], { stdio: 'ignore' }).status === 0;
+/** Go 1.24 or later. Whatever version is here is used as it is: a test must not download a compiler. */
+const local = { GOTOOLCHAIN: 'local' };
+const goHere = /^go1\.(\d+)/.exec(spawnSync('go', ['env', 'GOVERSION'], { encoding: 'utf8', env: { ...process.env, ...local } }).stdout ?? '');
+const hasGo = goHere !== null && Number(goHere[1]) >= 24;
 const dir = mkdtempSync(join(tmpdir(), 'bungee-windows-helper-'));
 const program = join(dir, process.platform === 'win32' ? 'helper.exe' : 'helper');
-const go = (args: string[], env: NodeJS.ProcessEnv = {}) => run('go', args, { cwd: source, env: { ...process.env, ...env }, timeout: 170_000 });
+const go = (args: string[], env: NodeJS.ProcessEnv = {}) => run('go', args, { cwd: source, env: { ...process.env, ...local, ...env }, timeout: 170_000 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe.skipIf(!hasGo)('the Windows helper on its own', () => {

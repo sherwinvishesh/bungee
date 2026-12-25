@@ -41,4 +41,4 @@ Bungee needs one stop that works from any app: Esc twice, the Stop button, the t
 
 - The listener needs Accessibility (or Input Monitoring) permission. Without it, Esc twice works only while Bungee's own window has focus, and `bungee doctor` and the engine's capability notes say so.
 - Another program that posts untagged input would look like the person to Bungee. That can only pause or stop Bungee, never approve anything, because approvals come only from a trusted click or key press in the approval window, which has to be in front.
-- Windows (a low-level keyboard hook that only listens, with a tag in `dwExtraInfo`) and X11 (XInput2 raw events) follow the same design. Neither is built. Wayland has no general way to listen to global input, so there the tray and `bungee stop` are the ways to stop.
+- Windows (a low-level keyboard hook that only listens, with a tag in `dwExtraInfo`) and X11 (XInput2 raw events) follow the same design. The Windows one is built and has never been run (ADR 0009); the X11 one is not built. Wayland has no general way to listen to global input, so there the tray and `bungee stop` are the ways to stop.

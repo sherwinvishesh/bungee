@@ -45,6 +45,7 @@ if (process.platform === 'darwin') {
   if (existsSync('/usr/bin/swiftc') || existsSync('/usr/bin/xcrun')) step('Building the macOS helper', process.execPath, [join(root, 'scripts', 'build-helper.mjs')]);
   else console.log('• Skipped the macOS helper: install the Xcode command line tools (xcode-select --install).');
 }
+if (process.platform === 'win32') step('Building the Windows helper (needs Go)', process.execPath, [join(root, 'scripts', 'build-helper.mjs')]);
 step('Building the app', process.execPath, [join(root, 'scripts', 'build.mjs')]);
 const devApp = process.platform === 'darwin' && !process.argv.includes('--no-dev-app');
 if (devApp) step('Making Bungee Dev.app', process.execPath, [join(root, 'scripts', 'dev-bundle.mjs')]);

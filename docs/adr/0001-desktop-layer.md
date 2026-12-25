@@ -42,7 +42,7 @@ agent-desktop stays a good reference for refs tied to a snapshot and for honest 
 
 ## Consequences
 
-- Windows and Linux need their own helpers, with the same JSON contract.
+- Windows and Linux need their own helpers, with the same JSON contract. The Windows one is described in ADR 0009.
 - The helper must be built with Xcode's command-line tools; `scripts/build-helper.mjs` does it during setup.
 - Measurement still owed: a snapshot median over many runs on Finder and a throwaway Chrome profile, and Electron's warm snapshot time.
 

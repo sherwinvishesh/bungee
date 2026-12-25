@@ -38,7 +38,7 @@ const ok = (name, pass, detail) => {
 };
 
 if (process.platform !== 'darwin') {
-  console.error('This check installs the Mac build, so it runs on macOS. Linux and Windows builds are not made yet.');
+  console.error('This check installs the Mac build, so it runs on macOS. The Windows build is not in a release yet, and there is no Linux build.');
   process.exit(2);
 }
 for (const p of [join(release, zipName), tarball]) {
