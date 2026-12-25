@@ -1,6 +1,6 @@
 # Bungee on Linux
 
-**Status: Builds only.** The Linux app is written and packaged for x64 and arm64. Its helper has been run on a Mac, against an X server in memory and apps played by the tests. It has never been run on a Linux computer, by anyone. There is no download: no release has a Linux build in it. If you build it yourself, expect things to break, keep an eye on what it does, and please report what happens.
+**Status: Builds only.** The Linux app is written and packaged for x64 and arm64. The arm64 one has been run in a container on a Mac, with a screen in memory. It has never been run on a Linux computer, by anyone. There is no download: no release has a Linux build in it. If you build it yourself, expect things to break, keep an eye on what it does, and please report what happens.
 
 ## Build it
 
@@ -34,18 +34,32 @@ Wayland does not let Bungee use the keyboard or the pointer, take pictures or he
 
 - **Apps that were open before Bungee** may not describe themselves until you open them again.
 - **Shortcuts with the Super key**, Alt+Tab and Alt+F2 are not sent. Ask Bungee for the app by name instead.
-- **Apps that run as root** are left alone.
+- **Apps that run as root** are left alone. So are the desktop's own questions, such as "may this app see your screen?".
+- **Old apps that describe nothing**, xterm among them, get no typing: Bungee can't tell whether they are asking for a password.
+- **In Background mode** some controls offer nothing to press, such as a checkbox in GTK 4. Bungee says so. Drive mode clicks them.
+- **Password fields:** some GTK 4 apps don't tell anyone that a field hides its text. Bungee goes by what the field shows and by its label. In an empty field without a label it types one character, sees that it is hidden, takes it back and stops.
 - **The sandbox:** some systems do not allow ordinary programs to make a sandbox of their own (Ubuntu 24.04 is one). There the AppImage starts Bungee's windows without Chromium's sandbox. They only ever load Bungee's own pages.
 - **Copied text** is gone when Bungee quits, unless your desktop has a clipboard manager.
 - **Your settings** are in `~/.config/Bungee`, readable only by you. Files that Bungee puts in the bin go to `~/.local/share/Trash`.
 
-## What has never been run on a Linux computer
+## What was run in the container
 
-- the helper on a real desktop, with a real window manager and real GTK, Qt, Electron or web apps
-- scaled screens and several screens; GTK 4 apps
-- noticing a locked screen, a password prompt of the system or an app that runs as root
-- opening apps, folders and web addresses
-- the Bungee app itself: its bar, tray icon, approval window, Settings, the speech library and the control channel
-- the AppImage, and installing it with `bungee`
+On 25 December 2026: Debian 13 for ARM, a screen in memory (Xvfb), the Openbox window manager, the accessibility service, two forms made for the test in GTK 3.24 and GTK 4.18, the text editor Mousepad, xterm, and Bungee from its AppImage, installed with `bungee install`. No network, and a small program in place of a model. The person's keys and clicks were sent to the X server by a tool.
 
-[ADR 0010](../adr/0010-linux-helper.md) says what was run, and how.
+- **The app:** its bar and shortcut, a task in another app, a task typed into the bar, practice pages in its Playground, snap back, and uninstalling.
+- **What it must not do:** it typed into no password field and told the model nothing that was in one, did nothing in an app on the excluded list and told the model nothing about it, and did nothing in its own window.
+- **What a person does:** N and Y in the approval prompt, Enter alone counts as no, Esc twice stops a task while another app is in front, and Bungee waits when the person types.
+
+## What has never been run
+
+- anything on a real Linux computer, and any real desktop: GNOME, KDE, Cinnamon, MATE, Xfce
+- the x64 AppImage
+- a Wayland session
+- Qt apps, Firefox, Chrome, LibreOffice, and apps from Flatpak or Snap
+- several screens, and scaling other than one test app at twice its size
+- the tray icon, Settings under lock (GNOME Keyring, KWallet), the microphone and the speech library
+- a real lock screen, a password prompt of the system, an app that runs as root
+- opening folders and web addresses
+- a real model
+
+[ADR 0010](../adr/0010-linux-helper.md) says how each part was checked.
