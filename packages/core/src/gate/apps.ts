@@ -4,6 +4,8 @@
 export interface AppRef {
   appId?: string;
   name?: string;
+  /** Every other name the system has for it. */
+  aliases?: string[];
 }
 
 export interface AppEntry {
@@ -103,11 +105,13 @@ const norm = (s: string | undefined) => (s ?? '').trim().toLowerCase();
 
 export function appMatches(app: AppRef | null | undefined, list: AppEntry[]): AppEntry | null {
   if (!app) return null;
-  const id = norm(app.appId);
-  const name = norm(app.name);
+  // On Linux an app has several names, and the first may come from a menu entry that anybody can write.
+  const others = (app.aliases ?? []).map(norm);
+  const ids = [norm(app.appId), ...others].filter(Boolean);
+  const names = [norm(app.name), ...others].filter(Boolean);
   for (const e of list) {
-    if (id && e.ids.some((x) => x.toLowerCase() === id)) return e;
-    if (name && norm(e.name) === name) return e;
+    if (e.ids.some((x) => ids.includes(x.toLowerCase()))) return e;
+    if (names.includes(norm(e.name))) return e;
   }
   return null;
 }

@@ -50,6 +50,9 @@ func (h *Helper) appJSON(pid int, exe, name string) Obj {
 func (h *Helper) appOf(w Window) Obj {
 	o := h.appJSON(w.PID, w.Exe, w.App)
 	o["appId"] = h.idOf(w)
+	if len(w.Also) > 0 && !h.playground.has(w.PID) {
+		o["aliases"] = w.Also
+	}
 	return o
 }
 
@@ -152,7 +155,7 @@ func (h *Helper) windowJSON(w Window, s Space, focused bool) Obj {
 	if privateTitle(w.Title) {
 		o["isPrivate"] = true
 	}
-	if isSystemPrompt(w.Exe) {
+	if isSystemPrompt(w.names()...) {
 		o["isSystemPrompt"] = true
 	}
 	// Windows does not say whether a window has unsaved work, so nothing is said about it either: the

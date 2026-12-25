@@ -555,6 +555,46 @@ describe.skipIf(process.platform === 'linux')('installing the Windows app', () =
   });
 });
 
+describe('installing the Linux app', () => {
+  it('puts the AppImage in place as a program, replaces it whole, and removes it', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'bungee-launcher-linux-'));
+    try {
+      const release = (name: string, body: string): string => {
+        const dir = join(tmp, name);
+        mkdirSync(dir);
+        const file = (arch: 'x64' | 'arm64', text: string) => {
+          const n = `Bungee-0.1.0-linux-${arch}.AppImage`;
+          writeFileSync(join(dir, n), text);
+          return { os: 'linux', arch, name: n, sha256: sha(Buffer.from(text)), size: text.length };
+        };
+        writeFileSync(join(dir, MANIFEST), JSON.stringify({ version: '0.1.0', files: [file('x64', body), file('arm64', `${body} for arm`)] }));
+        return dir;
+      };
+      const env = { BUNGEE_HOME: join(tmp, 'home'), XDG_DATA_HOME: join(tmp, 'share') };
+      let text = '';
+      const opened: string[] = [];
+      const io = (arch: 'x64' | 'arm64' = 'x64'): Io => ({
+        out: (s) => (text += s), err: (s) => (text += s), env, version: 'test', ask: async (q) => { text += q; return 'y'; },
+        launcher: { place: { os: 'linux', arch, env, osRelease: '6.8.0' }, open: (a) => opened.push(a) },
+      });
+      const app = join(env.XDG_DATA_HOME, 'bungee', 'Bungee.AppImage');
+      expect(await main(['install', '--release', release('one', 'first')], io())).toBe(EXIT.ok);
+      expect(text).toMatch(/not been tested on Linux[\s\S]*for Linux \(x64\)/);
+      expect(readFileSync(app, 'utf8')).toBe('first');
+      if (process.platform !== 'win32') expect(lstatSync(app).mode & 0o111).toBe(0o111);
+      expect(await main(['install', '--release', release('two', 'second'), '--yes'], io('arm64'))).toBe(EXIT.ok);
+      expect(readFileSync(app, 'utf8')).toBe('second for arm');
+      expect(readdirSync(join(env.XDG_DATA_HOME, 'bungee'))).toEqual(['Bungee.AppImage']);
+      expect(await main([], io())).toBe(EXIT.ok);
+      expect(opened).toEqual([app]);
+      expect(await main(['uninstall', '--yes'], io())).toBe(EXIT.ok);
+      expect(existsSync(app)).toBe(false);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the release list script', () => {
   it('lists a Windows build beside a Mac one, in the words the launcher reads', () => {
     const dir = mkdtempSync(join(tmpdir(), 'bungee-manifest-'));
@@ -563,10 +603,11 @@ describe('the release list script', () => {
       const { version } = JSON.parse(readFileSync(join(repo, 'apps', 'desktop', 'package.json'), 'utf8')) as { version: string };
       writeFileSync(join(dir, `Bungee-${version}-win-x64.zip`), 'windows');
       writeFileSync(join(dir, `Bungee-${version}-mac-arm64.zip`), 'mac');
+      writeFileSync(join(dir, `Bungee-${version}-linux-arm64.AppImage`), 'linux');
       writeFileSync(join(dir, `Bungee-9.9.9-win-x64.zip`), 'another version');
       execFileSync(process.execPath, [join(repo, 'scripts', 'release-manifest.mjs'), dir], { stdio: 'pipe' });
       const r = parseRelease(JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8')));
-      expect(r.files.map((f) => `${f.os} ${f.arch}`).sort()).toEqual(['darwin arm64', 'win32 x64']);
+      expect(r.files.map((f) => `${f.os} ${f.arch}`).sort()).toEqual(['darwin arm64', 'linux arm64', 'win32 x64']);
       expect(pickFile(r, 'win32', 'x64')).toMatchObject({ name: `Bungee-${version}-win-x64.zip`, sha256: sha(Buffer.from('windows')), size: 7 });
       expect(() => pickFile(r, 'win32', 'arm64')).toThrow(/no build for Windows on arm64/);
     } finally {

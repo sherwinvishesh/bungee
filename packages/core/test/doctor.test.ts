@@ -89,7 +89,7 @@ describe('doctor', () => {
       ),
     );
     expect(cs.system!.state).toBe('warn');
-    expect(cs.system!.detail).toMatch(/not built yet/);
+    expect(cs.system!.detail).toMatch(/built for Linux and has not been tested/);
     const win = byId(await doctor(probes({ os: 'win' })));
     expect(win.system!.state).toBe('warn');
     expect(win.system!.detail).toMatch(/built for Windows and has not been tested/);

@@ -35,7 +35,7 @@ func (h *Helper) screenshot(p Params) (any, error) {
 		if h.own.has(w.PID) {
 			return nil, fail("unsupported", "Bungee does not capture its own windows.")
 		}
-		if isSystemPrompt(w.Exe) {
+		if isSystemPrompt(w.names()...) {
 			return nil, fail("unsupported", "Bungee does not capture system prompts.")
 		}
 		var err error
@@ -91,7 +91,7 @@ func (h *Helper) gather(at Rect) *image.RGBA {
 	black(out, Rect{W: at.W, H: at.H})
 	var in []Window
 	for _, w := range h.desk.Windows() {
-		if w.Minimized || h.own.has(w.PID) || isSystemPrompt(w.Exe) || !w.Rect.Meets(at) {
+		if w.Minimized || h.own.has(w.PID) || isSystemPrompt(w.names()...) || !w.Rect.Meets(at) {
 			continue
 		}
 		in = append(in, w)

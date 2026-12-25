@@ -1,3 +1,5 @@
+//go:build linux || onmac
+
 // Windows, apps and the session on Linux.
 
 package main
@@ -44,7 +46,7 @@ func (d *desktop) Limits() Limits {
 		return Limits{}
 	}
 	return Limits{NoKeys: true, NoPointer: true, NoPictures: true, NoMoving: true, NoListening: true,
-		Why: "This is a Wayland session, which does not let Bungee use the keyboard or the pointer, take pictures or hear Esc. It works only with what an app offers by itself. Signing in to an X11 (Xorg) session gives it the rest."}
+		Why: "This is a Wayland session. It does not let Bungee type, use the pointer, take pictures or hear your keys, so pressing Esc twice does not stop Bungee here: use Stop in its bar or the tray. Bungee can only use what an app offers by itself. An X11 (Xorg) session gives it the rest."}
 }
 
 func (d *desktop) Start(events Events) error {
@@ -165,39 +167,22 @@ func pathOf(pid int) string {
 	return p
 }
 
-// identify is what the engine knows an app by: its .desktop name when one fits, or else its program's.
+// identify is what the engine knows an app by: its .desktop name when one fits, or else its program's. All
+// its other names go along, the program's own among them, because anybody can write a .desktop file.
 func (d *desktop) identify(pid int, instance, class string) App {
-	path := pathOf(pid)
-	exe := strings.ToLower(filepath.Base(path))
+	exe := strings.ToLower(filepath.Base(pathOf(pid)))
+	if exe == "." {
+		exe = ""
+	}
+	flatpak := ""
 	env, _ := os.ReadFile("/proc/" + itoa(pid) + "/environ")
 	for _, e := range strings.Split(string(env), "\x00") {
 		// A flatpak app says who it is, and its program's name inside says little.
-		if id, ok := strings.CutPrefix(e, "FLATPAK_ID="); ok && id != "" {
-			exe = strings.ToLower(id)
+		if id, ok := strings.CutPrefix(e, "FLATPAK_ID="); ok {
+			flatpak = strings.ToLower(id)
 		}
 	}
-	all := d.files()
-	match := func(test func(desktopFile) bool) (App, bool) {
-		if i := slices.IndexFunc(all, test); i >= 0 {
-			return App{PID: pid, Exe: all[i].ID, Name: all[i].Name}, true
-		}
-		return App{}, false
-	}
-	for _, test := range []func(desktopFile) bool{
-		func(f desktopFile) bool { return class != "" && strings.EqualFold(f.Class, class) },
-		func(f desktopFile) bool { return class != "" && strings.EqualFold(f.ID, class) },
-		func(f desktopFile) bool { return instance != "" && strings.EqualFold(f.ID, instance) },
-		func(f desktopFile) bool { return f.ID == exe },
-		func(f desktopFile) bool {
-			c := commandOf(f.Exec, "")
-			return len(c) > 0 && exe != "" && strings.EqualFold(filepath.Base(c[0]), exe)
-		},
-	} {
-		if a, ok := match(test); ok {
-			return a
-		}
-	}
-	return App{PID: pid, Exe: exe, Name: firstOf(class, exe)}
+	return nameApp(d.files(), pid, exe, flatpak, instance, class)
 }
 
 func (d *desktop) Windows() []Window {
@@ -235,7 +220,7 @@ func (d *desktop) Windows() []Window {
 		}
 		o.Dialog = slices.Contains(kinds, "DIALOG") || slices.Contains(state, "_NET_WM_STATE_MODAL")
 		a := d.identify(pid, instance, class)
-		o.Exe, o.App = a.Exe, a.Name
+		o.Exe, o.App, o.Also = a.Exe, a.Name, a.Also
 		out = append(out, o)
 	}
 	// A window waits while a modal dialog of its own is open.
@@ -256,7 +241,7 @@ func (d *desktop) framesAsWindows() []Window {
 		r := f.info.Rect
 		w := Window{ID: d.a11y.handleOf(f.ref), PID: f.bus.PID, Title: f.info.Name, Rect: Rect{W: r.W, H: r.H}, Minimized: f.bus.States.has(stIconified), Enabled: true, Dialog: f.info.Dialog || f.bus.Role == roleDialog || f.bus.Role == roleAlert}
 		a := d.identify(w.PID, "", "")
-		w.Exe, w.App = a.Exe, a.Name
+		w.Exe, w.App, w.Also = a.Exe, a.Name, a.Also
 		if f.bus.States.has(stActive) {
 			out = append([]Window{w}, out...)
 		} else {

@@ -56,7 +56,10 @@ type Window struct {
 	// PID is the process of the app itself. A Store app's window belongs to a frame process; this is the app inside it.
 	PID int
 	// Exe is the program's file name in lower case: "notepad.exe". The engine's safety lists know apps by it.
-	Exe   string
+	Exe string
+	// Also is every other name the system has for the app. The safety lists look at all of them: a menu entry
+	// with a name of its own must not hide a password manager behind it.
+	Also  []string
 	App   string
 	Title string
 	Class string
@@ -212,6 +215,7 @@ type App struct {
 	PID  int
 	Exe  string
 	Name string
+	Also []string
 	// Launch is how Windows starts it, for an installed app.
 	Launch string
 }

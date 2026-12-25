@@ -4,6 +4,7 @@ package main
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -59,6 +60,33 @@ func parseDesktopFile(path, text string) desktopFile {
 	}
 	d.Web = web && category
 	return d
+}
+
+// nameApp finds the .desktop file of a running app and gathers every name it goes by.
+func nameApp(all []desktopFile, pid int, exe, flatpak, instance, class string) App {
+	out := App{PID: pid, Exe: firstOf(flatpak, exe, strings.ToLower(class)), Name: firstOf(class, flatpak, exe)}
+	for _, test := range []func(desktopFile) bool{
+		func(f desktopFile) bool { return class != "" && strings.EqualFold(f.Class, class) },
+		func(f desktopFile) bool { return flatpak != "" && f.ID == flatpak },
+		func(f desktopFile) bool { return class != "" && strings.EqualFold(f.ID, class) },
+		func(f desktopFile) bool { return instance != "" && strings.EqualFold(f.ID, instance) },
+		func(f desktopFile) bool { return exe != "" && f.ID == exe },
+		func(f desktopFile) bool {
+			c := commandOf(f.Exec, "")
+			return len(c) > 0 && exe != "" && strings.EqualFold(filepath.Base(c[0]), exe)
+		},
+	} {
+		if i := slices.IndexFunc(all, test); i >= 0 {
+			out.Exe, out.Name = all[i].ID, all[i].Name
+			break
+		}
+	}
+	for _, n := range []string{exe, flatpak, strings.ToLower(instance), strings.ToLower(class)} {
+		if n != "" && n != out.Exe && !slices.Contains(out.Also, n) {
+			out.Also = append(out.Also, n)
+		}
+	}
+	return out
 }
 
 func unescape(s string) string {

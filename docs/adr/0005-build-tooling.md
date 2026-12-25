@@ -74,5 +74,5 @@ On the first launch, the main thread stayed in `_dyld_start`, with a 96 KB footp
 
 - Engine packages are tested in plain Node in about 1.5 s; no Electron is needed.
 - One bundler for everything keeps the build to one script.
-- Windows packaging goes through the same script (`--windows`, ADR 0009). Linux will too.
+- Windows packaging goes through the same script (`--windows`, ADR 0009), and so does Linux (`--linux`, ADR 0010).
 - Packages are not published separately. `bungee-irci` is its own bundle.

@@ -112,6 +112,7 @@ export interface FakeWindow {
 
 export interface FakeAppSpec {
   appId: string;
+  aliases?: string[];
   name: string;
   windows?: FakeWindowSpec[];
   behaviours?: Record<string, FakeBehaviour>;
@@ -126,6 +127,7 @@ export interface FakeAppSpec {
 
 export interface FakeApp {
   appId: string;
+  aliases?: string[];
   name: string;
   pid: number;
   windows: FakeWindow[];
@@ -281,6 +283,7 @@ export class FakeDesktop implements DesktopDriver {
     this.installed.set(spec.appId, spec);
     const app: FakeApp = {
       appId: spec.appId,
+      ...(spec.aliases ? { aliases: spec.aliases } : {}),
       name: spec.name,
       pid: ++pidCounter,
       windows: (spec.windows ?? []).map((w, i) => buildWindow(w, i)),
@@ -647,7 +650,7 @@ export class FakeDesktop implements DesktopDriver {
   }
 
   private appInfo(a: FakeApp): AppInfo {
-    return { name: a.name, appId: a.appId, pid: a.pid, frontmost: this.frontmost === a.appId, isOwn: a.isOwn };
+    return { name: a.name, appId: a.appId, ...(a.aliases ? { aliases: a.aliases } : {}), pid: a.pid, frontmost: this.frontmost === a.appId, isOwn: a.isOwn };
   }
 
   private windowInfo(a: FakeApp, w: FakeWindow): WindowInfo {

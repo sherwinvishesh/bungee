@@ -285,6 +285,8 @@ async function ready(): Promise<void> {
     });
     mark('engine');
     if (r.helper) setPermissions(r.helper.permissions);
+    // Said before the first task: on some desktops Esc can't stop Bungee, and a person has to know that.
+    if (r.helper?.limits.length) setView({ message: r.helper.limits.join(' '), tone: 'warn' });
     void refreshModelStatus();
     void refreshSpeech();
     // The last task is read back from the journal, so it can still be snapped back after a restart.

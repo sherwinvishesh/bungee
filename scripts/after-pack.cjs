@@ -11,13 +11,13 @@ const UNUSED = ['NSCameraUsageDescription', 'NSBluetoothAlwaysUsageDescription',
 
 exports.default = async function afterPack(context) {
   const windows = context.electronPlatformName === 'win32';
-  const speech = resolve(__dirname, '..', 'build', windows ? 'speech-windows' : 'speech', 'node_modules');
+  const speech = resolve(__dirname, '..', 'build', windows ? 'speech-windows' : context.electronPlatformName === 'linux' ? `speech-linux-${context.arch === 3 ? 'arm64' : 'x64'}` : 'speech', 'node_modules');
   if (existsSync(speech)) {
     const resources = context.electronPlatformName === 'darwin' ? join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, 'Contents', 'Resources') : join(context.appOutDir, 'resources');
     cpSync(speech, join(resources, 'speech', 'node_modules'), { recursive: true, verbatimSymlinks: true });
   }
   // Electron's own sample app, which nothing opens.
-  if (windows) rmSync(join(context.appOutDir, 'resources', 'default_app.asar'), { force: true });
+  if (context.electronPlatformName !== 'darwin') rmSync(join(context.appOutDir, 'resources', 'default_app.asar'), { force: true });
   if (context.electronPlatformName !== 'darwin') return;
   const plist = join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, 'Contents', 'Info.plist');
   for (const key of UNUSED) {

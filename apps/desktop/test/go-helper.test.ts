@@ -1,4 +1,4 @@
-// The Windows helper (apps/desktop/native/helper), as far as it can be tested without Windows: its
+// The Windows and Linux helper (apps/desktop/native/helper), as far as it can be tested without them: its
 // own Go tests, and the real HelperDriver talking to the real helper program over real pipes, with a
 // make-believe desktop behind it. Needs the Go compiler; skipped where there is none.
 
@@ -17,24 +17,32 @@ const source = join(__dirname, '..', 'native', 'helper');
 const local = { GOTOOLCHAIN: 'local' };
 const goHere = /^go1\.(\d+)/.exec(spawnSync('go', ['env', 'GOVERSION'], { encoding: 'utf8', env: { ...process.env, ...local } }).stdout ?? '');
 const hasGo = goHere !== null && Number(goHere[1]) >= 24;
-const dir = mkdtempSync(join(tmpdir(), 'bungee-windows-helper-'));
+const dir = mkdtempSync(join(tmpdir(), 'bungee-go-helper-'));
 const program = join(dir, process.platform === 'win32' ? 'helper.exe' : 'helper');
 const go = (args: string[], env: NodeJS.ProcessEnv = {}) => run('go', args, { cwd: source, env: { ...process.env, ...local, ...env }, timeout: 170_000 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-describe.skipIf(!hasGo)('the Windows helper on its own', () => {
+describe.skipIf(!hasGo)('the Windows and Linux helper on its own', () => {
   it('passes its own tests: every refusal, reading, acting, listening', async () => {
     const { stdout } = await go(['test', '-tags', 'fake', './...']);
     expect(stdout).toMatch(/^ok/);
   }, 180_000);
 
-  it('is sound code for Windows on both processors', async () => {
-    await Promise.all(['amd64', 'arm64'].map((arch) => go(['vet', '.'], { GOOS: 'windows', GOARCH: arch, CGO_ENABLED: '0' })));
+  // The accessibility bus with real D-Bus messages, and a whole session without an X server, as on Wayland.
+  // With an X server made for it (BUNGEE_X_TEST=1, see x11_test.go) the X11 half runs as well.
+  it.skipIf(process.platform === 'win32')('runs its Linux half on a bus of the test’s own', async () => {
+    const { stdout } = await go(['test', '-tags', 'fake,onmac', '-run', 'Bus|Session', '-v', '.']);
+    expect(stdout).toContain('--- PASS: TestTheAccessibilityBus');
+    expect(stdout).toContain('--- PASS: TestSessionOnWayland');
+  }, 180_000);
+
+  it('is sound code for Windows and Linux on both processors', async () => {
+    await Promise.all(['windows', 'linux'].flatMap((os) => ['amd64', 'arm64'].map((arch) => go(['vet', '.'], { GOOS: os, GOARCH: arch, CGO_ENABLED: '0' }))));
   }, 180_000);
 });
 
 // Built with -tags fake, so that there is a make-believe desktop behind it on every system.
-describe.skipIf(!hasGo)('the driver and the Windows helper', () => {
+describe.skipIf(!hasGo)('the driver and the helper', () => {
   const open: HelperDriver[] = [];
   beforeAll(async () => {
     await go(['build', '-tags', 'fake', '-o', program, '.']);

@@ -115,14 +115,11 @@ func (d *doing) left(most float64) float64 {
 // allowed is the last word on an app before anything is done to it, whatever the engine decided.
 func (d *doing) allowed(pid int) *Receipt {
 	var no Receipt
-	exe := ""
-	if a, ok := d.desk.AppOf(pid); ok {
-		exe = a.Exe
-	}
+	app, _ := d.desk.AppOf(pid)
 	switch {
 	case d.own.has(pid):
 		no = ownWindow
-	case isSystemPrompt(exe):
+	case isSystemPrompt(append([]string{app.Exe}, app.Also...)...):
 		no = bad("not-supported", "That is a system security prompt. Only you can answer it.")
 	case d.desk.Elevated(pid):
 		no = bad("permission-missing", "That app runs as administrator, and Bungee can't use it. Open it the normal way, or do this step yourself.")

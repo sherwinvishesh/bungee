@@ -553,12 +553,12 @@ func (h *Helper) snapshot(p Params) (any, error) {
 	h.lastPID = win.PID
 	front, _ := h.frontWindow()
 	empty["window"] = h.windowJSON(win, s, win.ID == front.ID)
-	if isSystemPrompt(win.Exe) {
+	if isSystemPrompt(win.names()...) {
 		return done(empty, &snap{pid: win.PID, window: win.ID})
 	}
 	w, open := h.read(win, s, begun+timeout, limit)
 	o := empty
-	if slices.Contains(settingsApps, win.Exe) {
+	if slices.ContainsFunc(win.names(), func(n string) bool { return slices.Contains(settingsApps, n) }) {
 		o["window"].(Obj)["title"] = settingsTitle(win.Title, w)
 	}
 	if w.out != nil {

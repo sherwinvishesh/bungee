@@ -4,6 +4,8 @@
 - Date: 25 December 2026
 - Scope: `apps/desktop/native/helper`, how it is built and packaged, and what it does differently from the Mac helper (ADR 0001)
 
+The Linux helper came after this and shares everything here but the Windows calls (ADR 0010).
+
 ## Context
 
 The engine sees a desktop only through `DesktopDriver`, and `HelperDriver` speaks to a native program over JSON lines. Windows needs its own such program, with the same messages. The project has no Windows computer yet, so the helper has to be written, built and tested as far as possible without one.

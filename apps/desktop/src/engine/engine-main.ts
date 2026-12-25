@@ -304,7 +304,8 @@ async function start(c: EngineConfig): Promise<void> {
     if (process.env.BUNGEE_BUILD !== 'release' && process.env.BUNGEE_GAUNTLET === '1') {
       openDoor(join(c.dataDir, 'gauntlet.sock'), readToken(tokenPath(c.dataDir)), d);
     }
-    send({ t: 'ready', helper: { version: hello.version, pid: hello.pid, permissions: hello.permissions } });
+    const limits = await d.limits().catch(() => []);
+    send({ t: 'ready', helper: { version: hello.version, pid: hello.pid, permissions: hello.permissions, limits } });
   } catch (e) {
     send({ t: 'ready', helper: null, problem: (e as Error).message });
   }

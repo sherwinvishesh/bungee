@@ -23,6 +23,8 @@ describe('HelperDriver', () => {
     const caps = await d.capabilities();
     expect(caps).toMatchObject({ platform: 'darwin', screenshots: false, displays: [{ scale: 2 }] });
     expect(caps.notes.join(' ')).toContain('Screen Recording is off');
+    // The Mac helper has no limits of its own to tell.
+    expect(await d.limits()).toEqual([]);
   });
 
   it('paints over the secure fields from the latest look in every screenshot', async () => {

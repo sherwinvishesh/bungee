@@ -600,7 +600,7 @@ async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall
         await new Promise((r) => setTimeout(r, 1500));
       },
       confirm: async (r, f) => {
-        const untested = here.os === 'win32' ? 'The Windows app is built, and has not been tested on Windows.\n' : '';
+        const untested = here.os === 'darwin' ? '' : `The ${osWords(here.os)} app is built, and has not been tested on ${osWords(here.os)}.\n`;
         const ok = await yes(p, io, `${untested}Download Bungee ${r.version} for ${osWords(here.os)} (${here.arch}), ${sizeWords(f.size)}, from ${describeLocation(l)}, and install it for you only?`);
         if (ok === null) throw new LauncherError('needs-yes', 'Nobody is here to say yes. Add --yes to download and install without a question.');
         return ok;

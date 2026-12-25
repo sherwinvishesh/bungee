@@ -58,6 +58,10 @@ func openAccessibility(session *dbus.Conn) (*accessibility, error) {
 	if err := status.Call("org.a11y.Bus.GetAddress", 0).Store(&address); err != nil || address == "" {
 		return nil, errors.New("this desktop's accessibility service (at-spi2-core) is not running")
 	}
+	return joinAccessibility(address)
+}
+
+func joinAccessibility(address string) (*accessibility, error) {
 	conn, err := dbus.Connect(address)
 	if err != nil {
 		return nil, errors.New("this desktop's accessibility service did not let Bungee in")

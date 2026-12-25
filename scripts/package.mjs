@@ -3,14 +3,15 @@
 //
 //   node scripts/package.mjs            this platform and architecture
 //   node scripts/package.mjs --windows  the Windows app (x64), from any system with Go
+//   node scripts/package.mjs --linux [--arch arm64]   the Linux app (x64 unless asked), the same way
 //
 // Output goes to ./release/. On macOS: a zip of Bungee.app, signed ad hoc unless
 // the environment names an Apple Developer ID (scripts/signing.mjs; RELEASING.md
 // says what each means for people downloading it).
 //
 // The Windows app is an unsigned zip in ./release/windows/, with a release list of its
-// own. It stays out of ./release/ because scripts/release.mjs publishes the list it finds
-// there and uploads only the Mac zip.
+// own, and the Linux app an AppImage in ./release/linux/. They stay out of ./release/
+// because scripts/release.mjs publishes the list it finds there and uploads only the Mac zip.
 //
 // The app is staged first in build/release-app/ with only what it runs: the
 // minified bundles and a package.json with no dependencies. esbuild has already
@@ -34,28 +35,31 @@ const appPkg = JSON.parse(readFileSync(join(root, 'apps', 'desktop', 'package.js
 const electronVersion = JSON.parse(readFileSync(join(root, 'node_modules', 'electron', 'package.json'), 'utf8')).version;
 const version = appPkg.version;
 const windows = process.platform === 'win32' || process.argv.includes('--windows');
-if (!windows && process.platform !== 'darwin') {
-  console.error('Packaging is wired up for macOS and Windows (--windows). Linux comes with its driver.');
-  process.exit(1);
-}
-const stage = join(root, 'build', windows ? 'release-app-windows' : 'release-app');
-const out = windows ? join(root, 'release', 'windows') : join(root, 'release');
+const linux = !windows && (process.platform === 'linux' || process.argv.includes('--linux'));
+const elsewhere = windows ? 'windows' : linux ? 'linux' : null;
+const cpu = process.argv.includes('--arch') ? process.argv[process.argv.indexOf('--arch') + 1] : elsewhere ? 'x64' : process.arch;
+if (cpu !== 'x64' && cpu !== 'arm64') throw new Error('--arch takes x64 or arm64.');
+if (windows && cpu !== 'x64') throw new Error('The Windows app is for x64 only.');
+const forThem = elsewhere ? [`--${elsewhere}`, '--arch', cpu] : [];
+const stage = join(root, 'build', elsewhere ? `release-app-${elsewhere}` : 'release-app');
+const out = elsewhere ? join(root, 'release', elsewhere) : join(root, 'release');
 const helperName = windows ? 'bungee-helper.exe' : 'bungee-helper';
-const helper = join(root, 'build', 'helper', helperName);
+const helperFile = linux && process.platform !== 'linux' ? `bungee-helper-linux-${cpu}` : helperName;
+const helper = join(root, 'build', 'helper', helperFile);
 
 // Before the slow part, so settings that can't work stop it here.
-const signing = windows ? null : signingFrom(process.env);
+const signing = elsewhere ? null : signingFrom(process.env);
 // Never let electron-builder look through the keychain for a signing identity: it gets the one named, or none.
 process.env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
 
 console.log('• Building release bundles');
 run(node, [join(root, 'scripts', 'build.mjs'), '--release']);
 // Always from source: a helper left from an earlier build would ship without its latest fixes.
-console.log(`• Building the ${windows ? 'Windows' : 'macOS'} helper`);
-run(node, [join(root, 'scripts', 'build-helper.mjs'), ...(windows ? ['--windows'] : [])]);
+console.log(`• Building the ${windows ? 'Windows' : linux ? 'Linux' : 'macOS'} helper`);
+run(node, [join(root, 'scripts', 'build-helper.mjs'), ...forThem]);
 console.log('• Staging the speech library');
-run(node, [join(root, 'scripts', 'stage-speech.mjs'), ...(windows ? ['--windows'] : [])]);
-const speech = join(root, 'build', windows ? 'speech-windows' : 'speech');
+run(node, [join(root, 'scripts', 'stage-speech.mjs'), ...forThem]);
+const speech = join(root, 'build', windows ? 'speech-windows' : linux ? `speech-linux-${cpu}` : 'speech');
 
 console.log('• Staging the app');
 rmSync(stage, { recursive: true, force: true });
@@ -63,12 +67,14 @@ mkdirSync(stage, { recursive: true });
 cpSync(join(root, 'apps', 'desktop', 'dist'), join(stage, 'dist'), { recursive: true, filter: (p) => !p.endsWith('.map') });
 writeFileSync(
   join(stage, 'package.json'),
-  JSON.stringify({ name: 'bungee', productName: 'Bungee', version, description: 'An open-source desktop agent.', author: 'Bungee contributors', license: 'Apache-2.0', main: 'dist/main.cjs' }, null, 2) + '\n',
+  JSON.stringify({ name: 'bungee', productName: 'Bungee', ...(linux ? { desktopName: 'bungee.desktop' } : {}), version, description: 'An open-source desktop agent.', author: 'Bungee contributors', license: 'Apache-2.0', main: 'dist/main.cjs' }, null, 2) + '\n',
 );
 
 let icon;
 if (windows) {
   icon = join(root, 'apps', 'desktop', 'assets', 'icon.ico');
+} else if (linux) {
+  icon = join(root, 'apps', 'desktop', 'assets', 'icon.png');
 } else {
   const iconset = join(stage, 'res', 'icon.iconset');
   mkdirSync(iconset, { recursive: true });
@@ -87,12 +93,13 @@ const licences = join(stage, 'res', 'THIRD_PARTY_LICENSES.txt');
 mkdirSync(dirname(licences), { recursive: true });
 run(process.execPath, [join(root, 'scripts', 'notices.mjs'), '--check', '--licenses', licences]);
 
-/** Electron's own build for Windows, checked against the checksums inside the electron package. */
-async function electronForWindows() {
-  if (process.platform === 'win32') return join(root, 'node_modules', 'electron', 'dist');
+/** Electron's own build for another system, checked against the checksums inside the electron package. */
+async function electronForThem() {
+  const platform = windows ? 'win32' : 'linux';
+  if (process.platform === platform && process.arch === cpu) return join(root, 'node_modules', 'electron', 'dist');
   const fromElectron = createRequire(join(root, 'node_modules', 'electron', 'package.json'));
-  console.log(`• Fetching Electron ${electronVersion} for Windows`);
-  return fromElectron('@electron/get').downloadArtifact({ version: electronVersion, artifactName: 'electron', platform: 'win32', arch: 'x64', checksums: fromElectron('./checksums.json') });
+  console.log(`• Fetching Electron ${electronVersion} for ${windows ? 'Windows' : 'Linux'} (${cpu})`);
+  return fromElectron('@electron/get').downloadArtifact({ version: electronVersion, artifactName: 'electron', platform, arch: cpu, checksums: fromElectron('./checksums.json') });
 }
 
 const voice = 'Bungee listens only while you hold the talk shortcut, so you can say what to do.';
@@ -101,7 +108,7 @@ const config = {
   productName: 'Bungee',
   copyright: 'Copyright © 2026 Sherwin Vishesh Jathanna. Apache-2.0 licence.',
   electronVersion,
-  electronDist: windows ? await electronForWindows() : join(root, 'node_modules', 'electron', 'dist'),
+  electronDist: elsewhere ? await electronForThem() : join(root, 'node_modules', 'electron', 'dist'),
   directories: { output: out, buildResources: join(stage, 'res') },
   files: ['dist/**/*', 'package.json'],
   asar: true,
@@ -127,6 +134,14 @@ const config = {
     grantFileProtocolExtraPrivileges: false,
   },
   afterPack: join(root, 'scripts', 'after-pack.cjs'),
+  ...(linux
+    ? {
+        // The runtime that needs nothing installed: the older one asks for FUSE 2, which new systems no longer have.
+        toolsets: { appimage: '1.0.3' },
+        appImage: { artifactName: `Bungee-${version}-linux-${cpu}.AppImage` },
+        linux: { target: 'AppImage', icon, category: 'Utility', executableName: 'bungee', synopsis: 'An open-source desktop agent', syncDesktopName: true, desktop: { entry: { StartupWMClass: 'Bungee', Comment: 'Say what you want done, and snap back what was done' } } },
+      }
+    : {}),
   ...(windows ? { win: { target: 'dir', icon, signExecutable: false, requestedExecutionLevel: 'asInvoker' } } : {}),
   mac: {
     target: 'dir',
@@ -140,13 +155,12 @@ const config = {
   publish: null,
 };
 
-const cpu = windows ? 'x64' : process.arch;
 const arch = cpu === 'arm64' ? Arch.arm64 : Arch.x64;
-const platform = windows ? Platform.WINDOWS : Platform.MAC;
+const platform = windows ? Platform.WINDOWS : linux ? Platform.LINUX : Platform.MAC;
 
-console.log(`• Packaging with electron-builder (Electron ${electronVersion}, ${windows ? 'Windows ' : ''}${cpu})`);
+console.log(`• Packaging with electron-builder (Electron ${electronVersion}, ${windows ? 'Windows ' : linux ? 'Linux ' : ''}${cpu})`);
 const t = Date.now();
-await build({ projectDir: stage, config, targets: platform.createTarget(['dir'], arch), publish: 'never' });
+await build({ projectDir: stage, config, targets: platform.createTarget([linux ? 'AppImage' : 'dir'], arch), publish: 'never' });
 
 /** The fuses as they are in a finished program, or an error when one is not as intended. */
 async function fusesOf(exe) {
@@ -167,9 +181,45 @@ async function fusesOf(exe) {
   return Object.entries(fuseState).map(([k, v]) => `${k}=${v}`).join(' ');
 }
 
-if (windows) {
-  await finishWindows();
+if (elsewhere) {
+  await (windows ? finishWindows() : finishLinux());
   process.exit(0);
+}
+
+/** Checks the unpacked Linux app that went into the AppImage. Nothing here runs it. */
+async function finishLinux() {
+  const app = join(out, cpu === 'arm64' ? 'linux-arm64-unpacked' : 'linux-unpacked');
+  const all = readdirSync(app, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
+  for (const p of ['bungee', 'resources/app.asar', `resources/helper/${helperName}`, 'resources/THIRD_PARTY_LICENSES.txt', `resources/speech/node_modules/sherpa-onnx-linux-${cpu}/package.json`]) {
+    if (!existsSync(join(app, p))) throw new Error(`${p} is missing from the Linux app.`);
+  }
+  // Every program in it is one for Linux and this processor.
+  const programs = all.map((p) => [p, elfOf(p)]).filter(([p, kind]) => kind !== null || /\.(so(\.\d+)*|node)$/.test(p));
+  const wrong = programs.filter(([, kind]) => kind !== cpu);
+  if (wrong.length) throw new Error(`Not for Linux on ${cpu}: ${wrong.map(([p, kind]) => `${p} (${kind})`).join(', ')}`);
+  if (!(statSync(join(app, 'resources', 'helper', helperName)).mode & 0o111)) throw new Error('The helper is not marked as a program.');
+  const fuses = await fusesOf(join(app, 'bungee'));
+  const image = join(out, `Bungee-${version}-linux-${cpu}.AppImage`);
+  if (elfOf(image) !== cpu) throw new Error(`${image} is not an AppImage for ${cpu}.`);
+  run(node, [join(root, 'scripts', 'release-manifest.mjs'), out]);
+  rmSync(app, { recursive: true, force: true });
+  console.log(`
+Packaged in ${((Date.now() - t) / 1000).toFixed(1)} s
+  ${image}  (${(statSync(image).size / 1048576).toFixed(0)} MB, ${programs.length} programs and libraries, all for Linux on ${cpu})
+  On Linux, install it with: node packages/cli/dist/bungee.cjs install --release ./release/linux
+  not signed; not run on Linux by this script; fuses: ${fuses}`);
+}
+
+/** Which processor a Linux program is for, from its own header. Null for a file that is no program. */
+function elfOf(path) {
+  const fd = openSync(path, 'r');
+  try {
+    const b = Buffer.alloc(20);
+    if (readSync(fd, b, 0, 20, 0) < 20 || b.toString('latin1', 0, 4) !== '\x7fELF') return null;
+    return { 62: 'x64', 183: 'arm64', 3: 'x86' }[b.readUInt16LE(18)] ?? 'unknown';
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** Checks the unpacked Windows app and zips it. Nothing here runs it: that takes a Windows computer. */

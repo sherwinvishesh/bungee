@@ -227,10 +227,14 @@ var systemPrompts = []string{
 	"smartscreen.exe", "winlogon.exe", "userinit.exe", "useraccountcontrolsettings.exe",
 	"polkit-gnome-authentication-agent-1", "polkit-kde-authentication-agent-1", "org.kde.polkit-kde-authentication-agent-1", "lxpolkit", "mate-polkit",
 	"polkit-mate-authentication-agent-1", "lxqt-policykit-agent", "gcr-prompter", "ssh-askpass", "ksshaskpass", "kwalletd5", "kwalletd6", "kdesu", "gksu",
-	"pinentry", "pinentry-gtk-2", "pinentry-gnome3", "pinentry-qt", "pinentry-qt5", "pinentry-x11", "gnome-keyring-ask",
+	"pinentry", "pinentry-gtk-2", "pinentry-gnome3", "pinentry-qt", "pinentry-qt5", "pinentry-qt6", "pinentry-x11", "pinentry-fltk", "org.gnupg.pinentry-qt", "org.gnupg.pinentry-qt5", "gnome-keyring-ask",
 }
 
-func isSystemPrompt(exe string) bool { return slices.Contains(systemPrompts, exe) }
+func isSystemPrompt(names ...string) bool {
+	return slices.ContainsFunc(names, func(n string) bool { return slices.Contains(systemPrompts, strings.ToLower(n)) })
+}
+
+func (w Window) names() []string { return append([]string{w.Exe}, w.Also...) }
 
 // privateTitle finds the mark some browsers put inside a private window's title, before their own name.
 // The marks at the end of a title are looked for by the engine's side, for every system.

@@ -28,7 +28,9 @@ npm run dev            # rebuild and stage Bungee Dev after a change
 | `npm run clean-room` | The similarity check against `./references/` | The reference clones |
 | `node scripts/package.mjs` | The Mac app and its zip in `release/` | macOS |
 | `node scripts/package.mjs --windows` | The Windows app and its zip in `release/windows/`. It has never been run on Windows | Go 1.24 or later, on any system |
-| `go test ./...` in `apps/desktop/native/helper` | The Windows helper's own tests, on a make-believe desktop (add `-tags fake` on Windows). `npm test` runs them too when Go is there | Go |
+| `node scripts/package.mjs --linux [--arch arm64]` | The Linux app, an AppImage in `release/linux/`. It has never been run on a Linux computer | Go 1.24 or later, on any system |
+| `go test -tags fake ./...` in `apps/desktop/native/helper` | The Windows and Linux helper's own tests, on a make-believe desktop. `npm test` runs them too when Go is there | Go |
+| `BUNGEE_X_TEST=1 xvfb-run -a go test -tags fake -run X11 -v .`, there too | The Linux helper on a real X server that draws into memory | Go, Linux and Xvfb |
 | `node scripts/check-release.mjs` | The packed npm launcher installs the Mac app from a local server, and refuses a tampered one | A packaged app and `node scripts/pack-npm.mjs` |
 
 The desktop tests act only in Bungee's own Playground, in a sandbox folder inside the project, and in TextEdit, Calculator or Finder windows the test opened itself. They never touch other apps.

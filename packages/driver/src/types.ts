@@ -62,6 +62,8 @@ export interface AppInfo {
   name: string;
   /** macOS bundle identifier, Windows AppUserModelID or executable, Linux desktop id. */
   appId: string;
+  /** Every other name the system has for the app, in lower case. The safety lists look at all of them. */
+  aliases?: string[];
   pid: number;
   frontmost: boolean;
   /** Bungee's own process (bar, overlay, approval prompt). Never acted on. */

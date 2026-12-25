@@ -148,7 +148,8 @@ func (a *xapp) nameOf(at xproto.Atom) string {
 	return r.Name
 }
 
-func TestX11(t *testing.T) {
+// newXApp joins the server the test was given, as an app and as the window manager.
+func newXApp(t *testing.T) *xapp {
 	if os.Getenv("BUNGEE_X_TEST") != "1" {
 		t.Skip("set BUNGEE_X_TEST=1 and DISPLAY to an X server made for this")
 	}
@@ -156,6 +157,7 @@ func TestX11(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(c.Close)
 	atoms := map[string]xproto.Atom{}
 	var lock sync.Mutex
 	a := &xapp{c: c, t: t, root: xproto.Setup(c).DefaultScreen(c).Root}
@@ -163,34 +165,39 @@ func TestX11(t *testing.T) {
 		lock.Lock()
 		defer lock.Unlock()
 		if atoms[n] == 0 {
-			r, err := xproto.InternAtom(c, false, uint16(len(n)), n).Reply()
-			if err != nil {
-				t.Error(err)
-				return 0
+			if r, err := xproto.InternAtom(c, false, uint16(len(n)), n).Reply(); err == nil {
+				atoms[n] = r.Atom
 			}
-			atoms[n] = r.Atom
 		}
 		return atoms[n]
 	}
 	if err := xtest.Init(c); err != nil {
 		t.Fatal(err)
 	}
+	go a.hear()
+	return a
+}
+
+// stack puts windows on each other, the last one on top and in front, and tells it the way window managers do.
+func (a *xapp) stack(on ...xproto.Window) {
+	var n []uint32
+	for _, w := range on {
+		n = append(n, uint32(w))
+		xproto.ConfigureWindow(a.c, w, xproto.ConfigWindowStackMode, []uint32{xproto.StackModeAbove})
+	}
+	a.set(a.root, "_NET_CLIENT_LIST_STACKING", xproto.AtomWindow, 32, words(n...))
+	a.set(a.root, "_NET_ACTIVE_WINDOW", xproto.AtomWindow, 32, words(n[len(n)-1]))
+	xproto.SetInputFocus(a.c, xproto.InputFocusParent, on[len(on)-1], xproto.TimeCurrentTime)
+	time.Sleep(200 * time.Millisecond)
+}
+
+func TestX11(t *testing.T) {
+	a := newXApp(t)
+	c, stack := a.c, a.stack
 	below := a.window("Notes ✓", "Notes", 100, 80, 300, 200, 0x3366CC)
 	above := a.window("Vault", "Vault", 300, 150, 300, 200, 0xCC3333)
-	stack := func(on ...xproto.Window) {
-		var n []uint32
-		for _, w := range on {
-			n = append(n, uint32(w))
-			xproto.ConfigureWindow(c, w, xproto.ConfigWindowStackMode, []uint32{xproto.StackModeAbove})
-		}
-		a.set(a.root, "_NET_CLIENT_LIST_STACKING", xproto.AtomWindow, 32, words(n...))
-		a.set(a.root, "_NET_ACTIVE_WINDOW", xproto.AtomWindow, 32, words(n[len(n)-1]))
-		xproto.SetInputFocus(c, xproto.InputFocusParent, on[len(on)-1], xproto.TimeCurrentTime)
-	}
-	go a.hear()
 	time.Sleep(200 * time.Millisecond)
 	stack(below, above)
-	time.Sleep(200 * time.Millisecond)
 
 	told := &wrote{}
 	x, err := openX(told)

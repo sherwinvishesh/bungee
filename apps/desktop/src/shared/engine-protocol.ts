@@ -113,7 +113,7 @@ export type EngineMethod = 'submit' | 'snap-back' | 'timeline' | 'report' | 'sto
 export type SpeechMethod = 'speech-status' | 'speech-download' | 'speech-cancel-download' | 'speech-remove' | 'speech-prepare' | 'speech-transcribe';
 
 export type FromEngine =
-  | { t: 'ready'; helper: { version: number; pid: number; permissions: PermissionStatus } | null; problem?: string }
+  | { t: 'ready'; helper: { version: number; pid: number; permissions: PermissionStatus; limits: string[] } | null; problem?: string }
   | { t: 'reply'; id: number; ok: true; r: unknown }
   | { t: 'reply'; id: number; ok: false; msg: string }
   | { t: 'event'; e: EngineEvent }

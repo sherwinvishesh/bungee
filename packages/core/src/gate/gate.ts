@@ -66,6 +66,7 @@ export type GateCategory =
 export interface GateApp {
   appId?: string;
   name?: string;
+  aliases?: string[];
   isOwn?: boolean;
 }
 

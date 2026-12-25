@@ -8,8 +8,9 @@
 //
 //   node scripts/stage-speech.mjs
 //   node scripts/stage-speech.mjs --windows   the Windows (x64) build, into build/speech-windows
+//   node scripts/stage-speech.mjs --linux [--arch arm64]   a Linux build, into build/speech-linux-<arch>
 //
-// npm installs only this system's own build. The Windows one is fetched from npm when it is not
+// npm installs only this system's own build. Another one is fetched from npm when it is not
 // there, and taken only if it matches the SHA-512 in package-lock.json.
 
 import { execFileSync } from 'node:child_process';
@@ -20,8 +21,10 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const windows = process.platform === 'win32' || process.argv.includes('--windows');
-const out = join(root, 'build', windows ? 'speech-windows' : 'speech');
-const native = windows ? 'sherpa-onnx-win-x64' : `sherpa-onnx-${process.platform}-${process.arch}`;
+const linux = !windows && process.argv.includes('--linux');
+const asked = process.argv.includes('--arch') ? process.argv[process.argv.indexOf('--arch') + 1] : 'x64';
+const out = join(root, 'build', windows ? 'speech-windows' : linux ? `speech-linux-${asked}` : 'speech');
+const native = windows ? 'sherpa-onnx-win-x64' : linux ? `sherpa-onnx-linux-${asked}` : `sherpa-onnx-${process.platform}-${process.arch}`;
 const packages = ['sherpa-onnx-node', native];
 const fetched = join(root, 'build', 'fetched');
 
@@ -50,7 +53,7 @@ async function fetchLocked(name) {
   execFileSync('tar', ['-xzf', tgz, '--strip-components', '1', '-C', to]);
   rmSync(tgz);
 }
-if (windows) await fetchLocked(native);
+if (windows || linux) await fetchLocked(native);
 
 const missing = packages.filter((p) => !version(p));
 if (missing.length > 0) {
