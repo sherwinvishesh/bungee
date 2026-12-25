@@ -48,7 +48,7 @@ export const KINDS: readonly KindInfo[] = [
     needsKey: true,
     takesUrl: false,
     defaultModel: 'gpt-6-luna',
-    suggestions: ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-5-mini'],
+    suggestions: ['gpt-6-luna', 'gpt-6.1-terra'],
     keyHelp: 'Create a key at platform.openai.com, under API keys.',
   },
   {
@@ -58,7 +58,7 @@ export const KINDS: readonly KindInfo[] = [
     needsKey: true,
     takesUrl: false,
     defaultModel: 'claude-haiku-5-5',
-    suggestions: ['claude-haiku-5-5', 'claude-sonnet-5-5'],
+    suggestions: ['claude-haiku-5-5', 'claude-sonnet-5-6'],
     keyHelp: 'Create a key at console.anthropic.com, under API keys.',
   },
   {
@@ -67,8 +67,9 @@ export const KINDS: readonly KindInfo[] = [
     blurb: 'Uses your Gemini API key and is billed to it.',
     needsKey: true,
     takesUrl: false,
-    defaultModel: 'gemini-2.5-flash-lite',
-    suggestions: ['gemini-2.5-flash-lite', 'gemini-2.5-flash'],
+    // Google offers the 2.5 models only to accounts that used them before, so a new key would fail with one.
+    defaultModel: 'gemini-3.5-flash-lite',
+    suggestions: ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
     keyHelp: 'Create a key in Google AI Studio.',
   },
   {
@@ -117,7 +118,10 @@ export function typedUrl(v: string): string {
   const s = v.trim();
   if (!s || /^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return s;
   const host = (/^\[[^\]]*\]|^[^/:?#]*/.exec(s)?.[0] ?? '').toLowerCase();
-  const near = host === 'localhost' || host.startsWith('[') || !host.includes('.') || host.endsWith('.local') || /^(?:127|10|192\.168|169\.254|172\.(?:1[6-9]|2\d|3[01]))\./.test(host);
+  // The same places whereIs() in the providers package counts as this computer or the local network.
+  const near = host.startsWith('[')
+    ? /^\[(?:::1\]|f[cd]|fe80)/.test(host)
+    : host === 'localhost' || !host.includes('.') || /\.(?:local|lan|home\.arpa|localhost)$/.test(host) || /^(?:127\.|10\.|0\.0\.0\.0$|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(host);
   return `${near ? 'http' : 'https'}://${s}`;
 }
 

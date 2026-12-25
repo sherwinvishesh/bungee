@@ -37,7 +37,7 @@ export const DEFAULT_MODEL: Record<ProviderKind, string> = {
   openai: 'gpt-6-luna',
   'openai-compatible': '',
   anthropic: 'claude-haiku-5-5',
-  gemini: 'gemini-2.5-flash-lite',
+  gemini: 'gemini-3.5-flash-lite',
 };
 
 export class MissingKey extends Error {

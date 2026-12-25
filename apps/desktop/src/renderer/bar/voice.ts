@@ -13,6 +13,8 @@ const MIN_SAMPLES = RATE / 4;
 export const HOLD_MS = TALK_HOLD_MS;
 /** People let go as the last word ends, so listening carries on a moment longer. */
 const TAIL_MS = 220;
+/** Longer than the audio process takes to wake on a busy computer. */
+const OPEN_MS = 10_000;
 
 export interface VoiceBridge {
   voiceBegin(): Promise<VoiceStart>;
@@ -65,6 +67,8 @@ export class PushToTalk {
   private phase: 'idle' | 'starting' | 'listening' | 'hearing' = 'idle';
   private mic: Mic | null = null;
   private pending: 'send' | 'cancel' | null = null;
+  /** Ends the wait for the microphone when the hold is dropped. */
+  private dropped: (() => void) | null = null;
   /** What started listening, so only the same thing stops it: the key in this page, the button, or the key held in any app. */
   by: 'key' | 'button' | 'global' | null = null;
 
@@ -100,7 +104,7 @@ export class PushToTalk {
       return this.idle();
     }
     try {
-      this.mic = await this.open();
+      this.mic = await this.openInTime();
     } catch (e) {
       this.bridge.voiceCancel();
       return this.fail(micProblem(e));
@@ -115,6 +119,7 @@ export class PushToTalk {
   release(send: boolean): void {
     if (this.phase === 'starting') {
       this.pending = send ? 'send' : 'cancel';
+      if (!send) this.dropped?.();
       return;
     }
     if (this.phase !== 'listening' || !this.mic) return;
@@ -186,6 +191,30 @@ export class PushToTalk {
       await ctx.close();
     } catch {
       // Only slower the first time.
+    }
+  }
+
+  /**
+   * The microphone, or an error if the system does not hand it over in good time: without a limit the
+   * bar would say it is getting ready for as long as the system stays silent. One that comes too late,
+   * or after the hold was dropped, is closed again at once.
+   */
+  private async openInTime(): Promise<Mic> {
+    const opening = this.open();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const givenUp = new Promise<null>((r) => {
+      timer = setTimeout(() => r(null), OPEN_MS);
+      this.dropped = () => r(null);
+      if (this.pending === 'cancel') r(null);
+    });
+    try {
+      const mic = await Promise.race([opening, givenUp]);
+      if (mic) return mic;
+      void opening.then((late) => this.close(late)).catch(() => undefined);
+      throw new Error('The microphone did not start.');
+    } finally {
+      clearTimeout(timer);
+      this.dropped = null;
     }
   }
 

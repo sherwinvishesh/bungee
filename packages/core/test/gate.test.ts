@@ -620,6 +620,16 @@ describe('choosing an option', () => {
     }
   });
 
+  it('judges what is chosen in a combo box as text that is typed there', () => {
+    const to = el('combobox', 'To');
+    const typed = gate({ do: 'fill', ref: to.ref, text: 'eve@example.com' }, to);
+    expect(typed.decision).toBe('ask');
+    expect(gate(choose(to, 'eve@example.com'), to)).toMatchObject({ decision: 'ask', category: typed.category });
+    expect(gate(choose(to, 'dana@example.com'), to, { personWords: 'Write to dana@example.com' }).decision).toBe('allow');
+    const colour = el('combobox', 'Colour');
+    expect(gate(choose(colour, 'Green'), colour).decision).toBe('allow');
+  });
+
   it('does not ask about an ordinary choice, nor because of the name of the control it hangs from', () => {
     for (const [name, option] of [['Month', 'March'], ['Send as', 'PDF'], ['Delete after', '30 days'], ['Role', 'Editor']] as const) {
       const list = el('popup', name, { value: 'Other' });

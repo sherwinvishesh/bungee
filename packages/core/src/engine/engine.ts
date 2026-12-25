@@ -17,7 +17,7 @@ import { appMatches, DEFAULT_EXCLUDED_APPS, type AppEntry } from '../gate/apps';
 import { WELL_KNOWN_FOLDERS, type InstantStep, type OsFamily } from '../instant/commands';
 import { basic } from '../gate/normalise';
 import { ProviderError, type ChatMessage, type ContentPart, type ModelProvider, type TurnEvent, type TurnRequest, type Usage } from '../model/types';
-import { placeOf, samePlace, type Journal, type Reversibility, type Undo } from './journal';
+import { JournalError, placeOf, samePlace, type Journal, type Reversibility, type Undo } from './journal';
 import { beforeBlock, contextBlock, DEFAULT_SCREEN, describeScreen, fileToolsBlock, inMenuBar, instructionsFor, pastBlock, retryBlock, screenBlock, spokenBlock, type ScreenOptions } from './prompt';
 import { resolveFlags, tryOut, type Flags } from './flags';
 import { findPlanted } from './planted';
@@ -485,7 +485,7 @@ export class Engine {
     this.snapping = ac;
     this.generation += 1;
     try {
-      const result = await snapBack(this.d.driver, this.d.journal, { ...o, os: this.d.os, signal: ac.signal, files: this.d.files ?? null, onStep: (of, s) => this.emit({ type: 'snap-step', of, result: s }) });
+      const result = await snapBack(this.d.driver, this.d.journal, { ...tryOut(DEFAULT_TASK.flags), ...o, os: this.d.os, signal: ac.signal, files: this.d.files ?? null, onStep: (of, s) => this.emit({ type: 'snap-step', of, result: s }) });
       this.emit({ type: 'snap-end', result });
       return result;
     } finally {
@@ -1188,7 +1188,7 @@ export class Engine {
       return { kind: 'not-acted', note: `Not done: ${described}. ${why} Go by another sign on the screen, or tell the person what you could not confirm.` };
     }
     // `line-end`: the text already ends with a line break and the caret is after it, on an empty last line.
-    if (a.do === 'key' && r.o.flags['line-end'] && el && res.target && !el.secure && parseCombo(a.keys).canonical === 'enter') {
+    if (a.do === 'key' && r.o.flags['line-end'] && r.turns > 0 && el && res.target && !el.secure && parseCombo(a.keys).canonical === 'enter') {
       const at = await this.d.driver.readState(res.target).catch(() => null);
       const text = at?.value;
       if (typeof text === 'string' && text.endsWith('\n') && at?.selection && at.selection.start === at.selection.end && at.selection.end >= text.length) {
@@ -1649,7 +1649,10 @@ export class Engine {
         if (found?.running) return { kind: 'activateApp', appId: found.running.appId };
         if (found) return { kind: 'openApp', name: found.name };
         // A bundle id ("com.apple.TextEdit") is the helper's to look up.
-        if (/^[\w-]+(\.[\w-]+){2,}$/.test(a.app.trim())) return { kind: 'openApp', name: a.app.trim() };
+        const byId = /^[\w-]+(\.[\w-]+){2,}$/.test(a.app.trim());
+        // Left alone on purpose is not the same as not there, and an id is no way round it.
+        if (this.isExcluded({ appId: a.app.trim(), name: a.app.trim() }, o)) return { problem: `"${plain(a.app)}" is on the list of apps Bungee leaves alone. Tell the person that; they can change the list in Settings` };
+        if (byId) return { kind: 'openApp', name: a.app.trim() };
         return { problem: `there is no app called "${plain(a.app)}" on this computer. Check the list of apps for its exact name` };
       }
       case 'go':
@@ -2369,9 +2372,9 @@ export function wentWrong(err: unknown): { said: string; again: boolean } {
     if (err.code === 'unsupported') return { said: 'Bungee stopped because this computer does not offer something the task needs.', again: false };
     return { said: 'Bungee stopped because the desktop helper gave an answer it could not use.', again: true };
   }
-  const code = (err as NodeJS.ErrnoException | null)?.code;
+  const code = err instanceof JournalError ? ((err.cause as NodeJS.ErrnoException | undefined)?.code ?? 'EIO') : null;
   if (code === 'ENOSPC') return { said: 'Bungee stopped because the disk is full, so it could not write down its steps. Free some space and try again.', again: true };
-  if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS' || code === 'ENOENT') return { said: 'Bungee stopped because it could not write in its own folder. Run bungee doctor to see where that is.', again: true };
+  if (code) return { said: 'Bungee stopped because it could not write in its own folder. Run bungee doctor to see where that is.', again: true };
   return { said: 'Bungee stopped because something unexpected went wrong inside it.', again: true };
 }
 

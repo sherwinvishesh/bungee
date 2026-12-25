@@ -8,7 +8,8 @@
 //   4. the same build with one byte changed is refused and nothing is installed,
 //   5. a launcher packed with a release address installs from it with no options,
 //   6. nothing made for tests is inside the build: not the door the test runner uses,
-//      the recorder, the code that answers approvals, nor the practice apps.
+//      the recorder, the code that answers approvals, nor the practice apps,
+//   7. that launcher refuses its own release once the app and the list are swapped.
 //
 //   node scripts/check-release.mjs
 //
@@ -17,6 +18,7 @@
 // test-results/release-check.json. Leaves nothing behind outside the project.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { closeSync, copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -133,13 +135,25 @@ try {
 
   // 5. The same launcher packed for a release knows where to download from.
   const baked = join(tmp, 'baked');
-  execFileSync(process.execPath, [join(root, 'scripts', 'pack-npm.mjs'), '--release', `${base}/good/`, '--dest', baked], { stdio: 'ignore' });
+  execFileSync(process.execPath, [join(root, 'scripts', 'pack-npm.mjs'), '--release', `${base}/good/`, '--list', join(release, 'bungee-release.json'), '--dest', baked], { stdio: 'ignore' });
   const prefix2 = join(tmp, 'prefix2');
   mkdirSync(prefix2);
   const inst2 = spawnSync('npm', ['install', '--prefix', prefix2, '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', join(baked, `bungee-irci-${version}.tgz`)], { encoding: 'utf8', env: { ...process.env, npm_config_cache: join(tmp, 'npm-cache') } });
   const plain = inst2.status === 0 ? await run(['install', '--yes', '--json'], join(prefix2, 'node_modules', '.bin', 'bungee')) : { code: -1, out: inst2.stderr };
   ok('a launcher packed with --release installs from that release with no options', plain.code === 0 && existsSync(app), plain.out.trim().split('\n').slice(-1)[0]);
   rmSync(env.BUNGEE_INSTALL_DIR, { recursive: true, force: true });
+  // 7. Someone who can change the release swaps both the app and the list that vouches for it.
+  const theirs = JSON.parse(manifest.toString('utf8'));
+  for (const f of theirs.files) if (f.name === zipName) f.sha256 = createHash('sha256').update(readFileSync(bad)).digest('hex');
+  routes['/good/bungee-release.json'] = Buffer.from(JSON.stringify(theirs));
+  routes[`/good/${zipName}`] = bad;
+  const asked = requests.length;
+  const other = await run(['install', '--yes', '--json'], join(prefix2, 'node_modules', '.bin', 'bungee'));
+  ok(
+    'that launcher refuses the same address once the list there is another one, and downloads nothing',
+    other.code === 1 && requests.length === asked + 1 && /not the one this launcher was published with/.test(other.out) && (!existsSync(env.BUNGEE_INSTALL_DIR) || readdirSync(env.BUNGEE_INSTALL_DIR).length === 0),
+    other.out.trim().split('\n').slice(-1)[0],
+  );
   const tampered = await run(['install', '--release', `${base}/bad`, '--yes', '--json']);
   let msg = '';
   try {

@@ -103,6 +103,28 @@ describe('the engine host', () => {
     expect(said).toEqual([]);
   });
 
+  it('keeps what is asked during a restart for the new engine', async () => {
+    const { h } = host();
+    void h.start();
+    children[0]!.ready();
+    children[0]!.postMessage = function (this: Child, m) {
+      this.sent.push(m);
+    };
+    const again = h.restart();
+    const asked = h.call<string>('permissions');
+    expect(children[0]!.sent.map((m) => m.t)).toEqual(['shutdown']);
+    children[0]!.emit('exit', 0);
+    await vi.advanceTimersByTimeAsync(0);
+    children[1]!.ready();
+    await vi.advanceTimersByTimeAsync(0);
+    await again;
+    expect(h.waiting).toBe(true);
+    const call = children[1]!.sent.find((m) => m.t === 'call')!;
+    children[1]!.emit('message', { t: 'reply', id: call.id, ok: true, r: 'yes' });
+    expect(await asked).toBe('yes');
+    expect(h.waiting).toBe(false);
+  });
+
   it('restarts for a fresh answer from the system without calling it a problem', async () => {
     const { h, said } = host();
     void h.start();

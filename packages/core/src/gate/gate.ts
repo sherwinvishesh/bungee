@@ -189,17 +189,19 @@ function buildCtx(input: GateInput): Ctx {
   // Choosing from a pop-up presses the option, not the control it hangs from: a button's menu of
   // commands is chosen from the same way as a list of settings. So the option is what is judged, as
   // if it had been clicked in the open menu.
-  if (action.do === 'select' && target) {
+  const types = action.do === 'select' && target?.role === 'combobox';
+  if (action.do === 'select' && target && !types) {
     const { value: _value, description: _description, nativeRole: _nativeRole, isDefault: _isDefault, ...rest } = target;
     target = { ...rest, role: 'menuitem', name: action.option, parent: target.ref };
   }
 
-  const text = action.do === 'fill' || action.do === 'type' ? action.text : null;
+  // A combo box is written into: what is chosen there is judged as text, like anything else that is typed.
+  const text = action.do === 'fill' || action.do === 'type' ? action.text : types && action.do === 'select' ? action.option : null;
   const pressesEnter = (key !== null && key.key === 'enter') || (text !== null && /[\r\n]/.test(text));
 
   let activates = false;
   if (action.do === 'click') activates = !action.right;
-  else if (action.do === 'select') activates = true;
+  else if (action.do === 'select') activates = !types;
   else if (action.do === 'check') activates = action.on;
   else if (key && (key.key === 'enter' || key.key === 'space') && key.mods.size === 0 && target && PRESSABLE.has(target.role)) activates = true;
 

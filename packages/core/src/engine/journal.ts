@@ -190,6 +190,9 @@ export class MemoryJournalStore implements JournalStore {
   }
 }
 
+/** The journal could not be written, which is Bungee's own trouble and not that of the file a task was about. */
+export class JournalError extends Error {}
+
 /**
  * JSON lines in a file only the user can read. Each record is written and
  * fsynced before `append` returns. A torn last line (a crash mid-write) is
@@ -203,12 +206,16 @@ export class FileJournalStore implements JournalStore {
   }
 
   append(r: JournalRecord): void {
-    const fd = openSync(this.path, 'a', 0o600);
     try {
-      writeSync(fd, `${JSON.stringify(r)}\n`);
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
+      const fd = openSync(this.path, 'a', 0o600);
+      try {
+        writeSync(fd, `${JSON.stringify(r)}\n`);
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+    } catch (e) {
+      throw new JournalError('The journal could not be written.', { cause: e });
     }
   }
 

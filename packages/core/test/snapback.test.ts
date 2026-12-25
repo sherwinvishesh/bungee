@@ -369,6 +369,21 @@ describe('snap back: rules (14.3)', () => {
     expect(sb.summary).toBe('Snapped back 1 step.');
   });
 
+  it('looks again the way the task looked, so that everything goes by the same names', async () => {
+    const ref = await refsOf([mixApp()]);
+    const r = await rig([mixApp()], oneByOne([{ do: 'fill', ref: ref('Title'), text: 'one' }]));
+    const during: unknown[] = [];
+    const { snapshot } = r.desk;
+    r.desk.snapshot = (o) => (during.push(o.tryOut), snapshot.call(r.desk, o));
+    await r.engine.run('One field.', FAST);
+    const task = during.at(-1);
+    during.length = 0;
+    r.desk.forgetSnapshots();
+    await r.engine.snapBack();
+    expect(during.length).toBeGreaterThan(0);
+    for (const t of during) expect(t).toEqual(task);
+  });
+
   it('says how much is still changed when the person stops it half way', async () => {
     const ref = await refsOf([mixApp()]);
     const r = await rig(

@@ -225,6 +225,14 @@ export function retryAfterMs(e: unknown, nowMs = Date.now()): number | null {
 
 const NO_CREDIT = /quota|billing|credit|insufficient|exceeded your current/i;
 
+/** The wait in Google's own error details: {"@type": "…RetryInfo", "retryDelay": "39s"}, somewhere in the body the SDK passes on. */
+function retryDelayMs(e: unknown): number | null {
+  const o = e as { message?: unknown; error?: unknown } | null;
+  const body = `${typeof o?.message === 'string' ? o.message : ''} ${o?.error && typeof o.error === 'object' ? JSON.stringify(o.error) : ''}`;
+  const m = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(body);
+  return m ? Number(m[1]) * 1000 : null;
+}
+
 /** "Please retry in 39.5s", "try again in 1m2s", "in 850ms": the wait some vendors put only in the words. */
 export function saidRetryMs(msg: string): number | null {
   const m = /(?:retry|try again) (?:in|after) (?:(\d+)m(?!s))?\s*(?:(\d+(?:\.\d+)?)\s*(ms|s\b|sec))?/i.exec(msg);
@@ -237,7 +245,7 @@ function clip(s: string, n = 200): string {
   return one.length > n ? `${one.slice(0, n)}…` : one;
 }
 
-function serverMessage(e: unknown): string {
+function serverMessage(e: unknown, most = 200): string {
   if (!e || typeof e !== 'object') return '';
   const o = e as { error?: unknown; message?: unknown };
   const inner = o.error && typeof o.error === 'object' ? (o.error as { message?: unknown }).message : o.error;
@@ -257,7 +265,7 @@ function serverMessage(e: unknown): string {
     }
   }
   // Some servers echo part of a rejected key. Never pass anything key-like on.
-  return clip(m.replace(/\b(sk|key|AIza)[-_A-Za-z0-9]{6,}/g, '[key]'));
+  return clip(m.replace(/\b(sk|key|AIza)[-_A-Za-z0-9]{6,}/g, '[key]'), most);
 }
 
 function err(code: ProviderErrorCode, message: string, retryAfter: number | null = null): ProviderError {
@@ -300,8 +308,8 @@ export function classify(e: unknown, wire: Wire | null, c: ErrorContext, signal?
     if (status === 429 || status === 402) {
       // A limit that lifts within the minute is a matter of waiting, whatever else the message talks about:
       // some vendors send the same words about quota and billing for "too many this minute" and for "no credit".
-      const soon = status === 429 ? (after ?? saidRetryMs(msg)) : null;
-      const lifts = soon !== null && soon <= 65_000 && !/per ?day|daily|insufficient_quota|credit balance/i.test(msg);
+      const soon = status === 429 ? (after ?? saidRetryMs(serverMessage(holder, 4000)) ?? retryDelayMs(holder)) : null;
+      const lifts = soon !== null && soon <= 65_000 && !/per ?day|daily|insufficient_quota|credit balance/i.test(serverMessage(holder, 4000));
       if (status === 402 || (!lifts && NO_CREDIT.test(msg))) return err('quota', `Your ${c.vendor} account is out of credit or has reached its limit.`);
       return err('rate-limit', `${c.vendor} is limiting requests right now.`, soon);
     }

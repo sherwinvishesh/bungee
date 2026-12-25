@@ -530,7 +530,7 @@ async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall
     let last = 0;
     const result = await install(l, here, {
       // Only the address this launcher was published for is tied to one list. An address the person names is theirs to trust.
-      pinned: c.release === undefined && !io.env.BUNGEE_RELEASE_URL ? DEFAULT_RELEASE_SHA256 : null,
+      pinned: c.release === null && !io.env.BUNGEE_RELEASE_URL ? DEFAULT_RELEASE_SHA256 : null,
       // A running Bungee is asked to quit first, so it is not replaced while it runs. A chosen install
       // folder is a test or a second copy, and the Bungee that is running is not it.
       beforeReplace: async () => {

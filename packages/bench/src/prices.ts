@@ -1,7 +1,7 @@
 // What a run costs. Prices are US dollars per million tokens. The numbers are the
 // ones the app already uses, in packages/providers/src/shared/pricing.ts, which took
-// them from each vendor's public pricing page on 18 December 2026. Copied here on
-// 20 December 2026. A model with no price in this repository gets null and the
+// them from each vendor's public pricing page on 25 December 2026. Copied here the
+// same day. A model with no price in this repository gets null and the
 // results say "not known": no price is guessed. Models on this computer or the local
 // network cost 0.
 
@@ -14,8 +14,7 @@ export const PRICE_SOURCE = `packages/providers/src/shared/pricing.ts (vendor pr
 export const BENCH_PRICES: ReadonlyArray<{ kind: string; model: string; price: Price | null }> = [
   { kind: 'openai', model: 'gpt-6-luna', price: { input: 0.1, cachedInput: 0.01, output: 0.5 } },
   { kind: 'anthropic', model: 'claude-haiku-5-5', price: { input: 0.1, cachedInput: 0.01, output: 0.5 } },
-  // Not in this repository's price table.
-  { kind: 'gemini', model: 'gemini-2.5-flash-lite', price: null },
+  { kind: 'gemini', model: 'gemini-3.5-flash-lite', price: { input: 0.3, cachedInput: 0.03, output: 2.5 } },
 ];
 
 export type PriceInfo =

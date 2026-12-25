@@ -211,7 +211,8 @@ describe.each(SHAPES)('$name adapter', (shape) => {
 
   it('a limit that lifts within the minute is waited for, though the vendor says the same words as for no credit', async () => {
     const s = await server();
-    const message = 'You exceeded your current quota, please check your plan and billing details. Please retry in 0.4s.';
+    // As long as the real one, with the wait at its end.
+    const message = `You exceeded your current quota, please check your plan and billing details. For more information on this error, head to the documentation. ${'* Quota exceeded for metric: generate_content_free_tier_requests, limit: 15. '.repeat(3)}Please retry in 0.4s.`;
     s.reply({ status: 429, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ error: { message, status: 'RESOURCE_EXHAUSTED' } }) }, { ...ok, body: shape.replay });
     expect(actionsOf(await run(shape.make(s.url))).length).toBeGreaterThan(0);
     expect(s.requests).toHaveLength(2);

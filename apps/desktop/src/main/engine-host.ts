@@ -45,6 +45,7 @@ export class EngineHost {
   private starting: Promise<Ready> | null = null;
   private stopping = false;
   private helperDied = false;
+  private leaving: Promise<void> | null = null;
   /** Bungee is quitting. Nothing may start the engine again. */
   private over = false;
   private failures = 0;
@@ -60,6 +61,11 @@ export class EngineHost {
     return this.readyInfo;
   }
 
+  /** Something was asked and has not been answered yet. */
+  get waiting(): boolean {
+    return this.pending.size > 0;
+  }
+
   get pid(): number | null {
     return this.child?.pid ?? null;
   }
@@ -70,6 +76,8 @@ export class EngineHost {
   }
 
   start(): Promise<Ready> {
+    // What is asked while one engine is on its way out is for the next one, not for the one that is leaving.
+    if (this.leaving && !this.over) return this.leaving.then(() => this.start());
     if (this.starting) return this.starting;
     if (this.over) return Promise.reject(new EngineStopped('Bungee is quitting.'));
     if (this.failures >= TRIES && Date.now() - this.failedAt < REST_MS) return Promise.reject(new EngineStopped(CANT_START));
@@ -190,7 +198,7 @@ export class EngineHost {
     const child = this.child;
     if (!child) return;
     this.stopping = true;
-    await new Promise<void>((resolve) => {
+    this.leaving = new Promise<void>((resolve) => {
       const t = setTimeout(() => {
         child.kill();
         resolve();
@@ -200,7 +208,8 @@ export class EngineHost {
         resolve();
       });
       this.post({ t: 'shutdown' });
-    });
+    }).finally(() => (this.leaving = null));
+    await this.leaving;
   }
 
   private post(m: ToEngine): void {

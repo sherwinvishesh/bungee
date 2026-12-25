@@ -1,5 +1,5 @@
 // Standard prices in US dollars per million tokens, from each vendor's public
-// pricing page as read on 18 December 2026. Models not listed here show usage
+// pricing page as read on 25 December 2026. Models not listed here show usage
 // without a cost. Local models cost nothing.
 
 import type { Usage } from '@bungee/core';
@@ -10,7 +10,7 @@ export interface Price {
   output: number;
 }
 
-export const PRICES_AS_OF = '2026-12-18';
+export const PRICES_AS_OF = '2026-12-25';
 
 const TABLE: Record<string, Record<string, Price>> = {
   openai: {
@@ -26,6 +26,12 @@ const TABLE: Record<string, Record<string, Price>> = {
   // Prompts up to 100,000 tokens; Bungee's prompts stay well under that.
   anthropic: {
     'claude-haiku-5-5': { input: 0.1, cachedInput: 0.01, output: 0.5 },
+    'claude-sonnet-5-6': { input: 2, cachedInput: 0.1, output: 10 },
+  },
+  gemini: {
+    'gemini-3.5-flash-lite': { input: 0.3, cachedInput: 0.03, output: 2.5 },
+    // The price from 1 January 2027. Until then it is half that, so a cost shown is never too low.
+    'gemini-3.8-flash': { input: 1.5, cachedInput: 0.15, output: 7.5 },
   },
 };
 

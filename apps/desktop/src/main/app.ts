@@ -430,18 +430,17 @@ async function resetPermissions(): Promise<{ ok: boolean; message: string }> {
 /** What macOS says now. Screen Recording is seen only by a new process, so while it reads off the engine is started again. */
 async function freshPermissions(): Promise<PermissionStatus | null> {
   const now = await engine.call<PermissionStatus>('permissions', {}, 5000).catch(() => null);
-  if (process.platform !== 'darwin' || !now || permissionWord(now.screenRecording) === 'granted' || view.busy) return now;
+  // Not while anything else is waiting for the engine: a download, a model test or a key check would be lost.
+  if (process.platform !== 'darwin' || !now || permissionWord(now.screenRecording) === 'granted' || view.busy || engine.waiting) return now;
   return (await engine.restart().catch(() => null))?.helper?.permissions ?? now;
 }
 
-/** The person is back from System Settings: look again, once each time they return. */
+/** The person is back from System Settings: look again, once for each time they were sent there. */
 async function backFromSettings(): Promise<void> {
   if (!sentToScreenRecording || quitting || view.busy) return;
   sentToScreenRecording = false;
   const now = await freshPermissions();
-  if (!now) return;
-  setPermissions(now);
-  if (permissionWord(now.screenRecording) !== 'granted') sentToScreenRecording = true;
+  if (now) setPermissions(now);
 }
 
 async function refreshPermissions(): Promise<void> {
@@ -785,6 +784,7 @@ function onEvent(e: EngineEvent): void {
       setView({ busy: false, paused: false, step: '', status: w.status, tone: w.tone, message: e.result.summary, offer, asking, hint: e.result.status === 'failed' || e.result.status === 'limit' ? tooLong(1) : '' });
       keepDisplayAwake(false);
       pendingFrom = null;
+      if (modelStatus?.problem) void refreshModelStatus();
       void refreshTimeline();
       if (asking) void showBar(true);
       return;
@@ -1802,8 +1802,9 @@ const handlers: Record<string, ControlHandler> = {
     return { message: r.message, key: keys.status(m.kind) };
   },
   playground: (p) => launchPlayground(typeof p.scene === 'string' ? p.scene : undefined),
-  'playground-close': () => {
-    closePlayground();
+  'playground-close': async () => {
+    // Answered once it is really gone: a new one started before that finds the old one's lock and shows nothing.
+    await playgroundGone();
     return true;
   },
   selftest: (_p, ctx) => {

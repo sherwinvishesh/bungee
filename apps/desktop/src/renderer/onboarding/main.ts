@@ -197,17 +197,23 @@ async function setUpBrain(): Promise<boolean> {
   if (brain === 'key') {
     const kind = provider();
     if (keyInput.value.trim() && !(await saveKey())) return false;
-    if (badKey === kind) {
-      say(navMsg, `${kindInfo(kind).label} did not accept that key, so nothing would work yet. Paste another one, or choose a different brain.`, 'warn');
-      keyInput.focus();
-      return false;
-    }
     if (!view?.keys[kind]?.saved) {
       say(navMsg, `Paste your ${kindInfo(kind).label} key first.`, 'warn');
       keyInput.focus();
       return false;
     }
     const v = await bungee.setModel({ kind, model: kindInfo(kind).defaultModel });
+    // It failed its check before. The account may have been put right since, so it is tried again rather than turned away.
+    if (badKeys.has(kind)) {
+      say(navMsg, 'Checking the key…');
+      const c = await bungee.check();
+      if (!c.ok) {
+        say(navMsg, `${c.message} ${c.paste ? 'Paste the key again' : 'Put that right and press Continue again'}, or choose a different brain.`, 'warn');
+        keyInput.focus();
+        return false;
+      }
+      badKeys.delete(kind);
+    }
     return accept(v, navMsg);
   }
   return connectServer();
@@ -354,8 +360,8 @@ keyForm.addEventListener('submit', (e) => {
   void saveKey();
 });
 
-/** The provider whose saved key failed its check. It is not something to go on with. */
-let badKey: ModelKind | null = null;
+/** The providers whose saved key failed its last check. Not something to go on with unasked. */
+const badKeys = new Set<ModelKind>();
 
 async function saveKey(): Promise<boolean> {
   const key = keyInput.value.trim();
@@ -377,14 +383,14 @@ async function saveKey(): Promise<boolean> {
       say(keyMsg, 'Checking the key…');
       const c = await bungee.check();
       if (!c.ok) {
-        badKey = kind;
+        badKeys.add(kind);
         // The help line would say that a key is saved and to continue, which is just what won't work.
         keyHelp.textContent = kindInfo(kind).keyHelp;
-        say(keyMsg, c.paste ? `${c.message} Paste the key again.` : `${c.message} When that is sorted out, paste the key again.`, 'bad');
+        say(keyMsg, c.paste ? `${c.message} Paste the key again.` : `${c.message} When that is sorted out, press Continue: the key is saved and is checked again.`, 'bad');
         keyInput.focus();
         return false;
       }
-      badKey = null;
+      badKeys.delete(kind);
       if (c.checked) say(keyMsg, `${r.message} It works: Bungee will use ${v.model.label}.`, 'good');
       else say(keyMsg, `${r.message} Bungee will use ${v.model.label}, but couldn’t check the key just now: ${c.message} It’s tried again with the first task.`, 'warn');
     }

@@ -34,6 +34,8 @@ export interface SnapBackOptions {
   onStep?: (task: string, s: StepResult) => void;
   /** For steps made with the file tools. */
   files?: FileReverser | null;
+  /** The behaviours the task's own looks were made with. A look made another way can name or count things differently. */
+  tryOut?: string[];
 }
 
 export interface StepResult {
@@ -114,7 +116,7 @@ export async function snapBack(driver: DesktopDriver, journal: Journal, o: SnapB
 
   const snapId = `${task.task}~snap~${Date.now().toString(36)}`;
   journal.startTask(snapId, { request: `Snap back: ${task.request}`, provider: 'none', level: 'none', mode: 'background', snapBackOf: task.task });
-  const ctx: Ctx = { driver, os: o.os, waitMs: o.waitMs ?? 3000, snaps: new Map(), ourClipboardStamp: null, files: o.files ?? null };
+  const ctx: Ctx = { driver, os: o.os, waitMs: o.waitMs ?? 3000, snaps: new Map(), ourClipboardStamp: null, files: o.files ?? null, ...(o.tryOut ? { tryOut: o.tryOut } : {}) };
   const steps: StepResult[] = [];
   let stoppedAt: StepResult | null = null;
   for (const s of todo) {
@@ -148,6 +150,7 @@ interface Ctx {
   /** The clipboard stamp after snap back itself last set it, so an older step's restore is not mistaken for the person's copy. */
   ourClipboardStamp: string | null;
   files: FileReverser | null;
+  tryOut?: string[];
 }
 
 const READ_BACK_TRIES = 8;
@@ -351,7 +354,7 @@ function isOther(s: StepView, t: Target): boolean {
 async function look(ctx: Ctx, where: { window: string } | { appId: string }, appId: string): Promise<Snapshot | null> {
   const key = 'window' in where ? `w:${where.window}` : `a:${where.appId}`;
   if (!ctx.snaps.has(key)) {
-    const snap = await ctx.driver.snapshot({ ...where, maxElements: 3000, timeoutMs: 1500 }).catch(() => null);
+    const snap = await ctx.driver.snapshot({ ...where, maxElements: 3000, timeoutMs: 1500, ...(ctx.tryOut ? { tryOut: ctx.tryOut } : {}) }).catch(() => null);
     // A window id can be reused by another app. Only the same app counts.
     ctx.snaps.set(key, snap && snap.app?.appId === appId ? snap : null);
   }

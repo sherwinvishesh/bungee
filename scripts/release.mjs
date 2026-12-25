@@ -25,6 +25,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { gunzipSync } from 'node:zlib';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -146,6 +147,21 @@ function mustBePublic(r) {
 }
 
 /** Reads the release list and the zip's size from GitHub, as the launcher will. Retries while GitHub catches up. */
+/** A launcher accepts only the list it was published with. One that is out can't be changed, so a new zip needs a new version. */
+function checkPublishedLauncher() {
+  const to = mkdtempSync(join(tmpdir(), 'bungee-npm-'));
+  try {
+    const packed = read('npm', ['pack', `${npmName}@${cliVersion}`, '--pack-destination', to, '--silent']);
+    if (packed === null) fail(`\nStopped: could not download ${npmName} ${cliVersion} from npm to look at it.`);
+    const code = gunzipSync(readFileSync(join(to, packed.split('\n').at(-1))));
+    const ours = createHash('sha256').update(readFileSync(manifest)).digest('hex');
+    if (!code.includes(ours)) fail(`\nStopped: ${npmName} ${cliVersion} on npm was published with another release list, so it would refuse this zip for everyone. Bump the version (RELEASING.md section 3) and release that.`);
+    console.log(`   ${npmName} ${cliVersion} on npm accepts this release.`);
+  } finally {
+    rmSync(to, { recursive: true, force: true });
+  }
+}
+
 async function checkDownload() {
   const ours = JSON.parse(readFileSync(manifest, 'utf8'));
   const file = ours.files.find((f) => f.os === 'darwin' && f.arch === 'arm64');
@@ -213,6 +229,13 @@ const steps = [
   },
   { say: 'Add it as the origin remote', if: 'only if the repository existed and there is no origin remote', cmd: ['git', 'remote', 'add', 'origin', remoteUrl], when: () => (appRepoExisted && !origin) || 'not needed' },
   { say: 'Check that it is public', fn: () => mustBePublic(repo), show: `gh repo view ${repo} --json visibility   (stops unless PUBLIC)` },
+  {
+    say: `Check that the ${npmName} ${cliVersion} already on npm accepts this release`,
+    if: 'only if that version is on npm',
+    show: `npm pack ${npmName}@${cliVersion}   (stops if it was published with another release list)`,
+    fn: checkPublishedLauncher,
+    when: () => npmPublished || 'it is not on npm yet',
+  },
   { say: 'Push this commit to main', cmd: ['git', 'push', 'origin', 'HEAD:refs/heads/main'] },
   { say: `Tag ${tag} on this commit`, cmd: ['git', 'tag', tag], local: true, when: () => !tagAt || 'the tag is there' },
   { say: `Push the tag`, cmd: ['git', 'push', 'origin', `refs/tags/${tag}`] },

@@ -67,6 +67,38 @@ describe('push-to-talk that cannot start', () => {
     expect(t.ptt.busy).toBe(false);
   });
 
+  describe('a microphone that never answers', () => {
+    const silent = () => {
+      vi.useFakeTimers();
+      vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: () => new Promise(() => undefined) } });
+      return setup(async () => ({ ok: true }));
+    };
+    afterEach(() => vi.useRealTimers());
+
+    it('is given up on, said so, and the next hold starts afresh', async () => {
+      const t = silent();
+      const started = t.ptt.start('global');
+      t.ptt.release(true);
+      await vi.advanceTimersByTimeAsync(11_000);
+      await started;
+      expect(t.shown.at(-1)).toBe('problem: The microphone didn’t start. Try again, or type instead.');
+      expect(t.cancelled()).toBe(1);
+      expect(t.ptt.busy).toBe(false);
+    });
+
+    it('does not keep the bar when the hold is dropped', async () => {
+      const t = silent();
+      const started = t.ptt.start('global');
+      await vi.advanceTimersByTimeAsync(10);
+      t.ptt.release(false);
+      await vi.advanceTimersByTimeAsync(0);
+      await started;
+      expect(t.hidden()).toBe(1);
+      expect(t.ptt.busy).toBe(false);
+      expect(t.shown.filter((s) => s.startsWith('problem'))).toEqual([]);
+    });
+  });
+
   it('still says the microphone is not allowed when nothing dropped the hold', async () => {
     vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: () => Promise.reject(new DOMException('denied', 'NotAllowedError')) } });
     const t = setup(async () => ({ ok: true }));

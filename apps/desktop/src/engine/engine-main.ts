@@ -95,8 +95,12 @@ class CurrentModel implements ModelProvider {
     if (inner === this.inner && typeof c.vision === 'boolean') this.vision = c.vision;
     return c;
   }
-  stream(req: Parameters<ModelProvider['stream']>[0], signal: AbortSignal) {
-    return this.inner.stream(req, signal);
+  async *stream(req: Parameters<ModelProvider['stream']>[0], signal: AbortSignal) {
+    for await (const ev of this.inner.stream(req, signal)) {
+      // It answers, so it is there, whatever an earlier look found.
+      this.absent = false;
+      yield ev;
+    }
   }
   get usable(): boolean {
     return !(this.inner instanceof NoModel);
@@ -230,8 +234,16 @@ function useFiles(f: FilesConfig): void {
 const approver = new WindowApprover();
 const model = new CurrentModel();
 
+/** What went wrong inside goes to the log. It can hold a path, so it leaves this process with nothing else. */
+function withoutCause<T extends { cause?: string }>(r: T): T {
+  if (r.cause === undefined) return r;
+  console.error(`A task ended with an unexpected error: ${r.cause}`);
+  const { cause: _cause, ...rest } = r;
+  return rest as T;
+}
+
 function onEvent(e: EngineEvent): void {
-  send({ t: 'event', e });
+  send({ t: 'event', e: e.type === 'task-end' ? { ...e, result: withoutCause(e.result) } : e });
 }
 
 /** Stops passing the talk key on, when it is being passed on. */
@@ -319,7 +331,7 @@ function taskOptions(o: SubmitOptions): Partial<TaskOptions> & { homeDir: string
 let requests: Requests | null = null;
 
 function submit(text: string, o: SubmitOptions): Promise<SubmitOutcome> {
-  return requests!.submit(text, o);
+  return requests!.submit(text, o).then((out) => ('result' in out && out.kind !== 'snap-back' ? { ...out, result: withoutCause(out.result) } : out) as SubmitOutcome);
 }
 
 function snapBackNow(h: SnapBackHow): Promise<SubmitOutcome> {

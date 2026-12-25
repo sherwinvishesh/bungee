@@ -5,7 +5,7 @@ import { ScriptedModel, type ScriptStep } from '../../providers/src/scripted';
 import { DEFAULT_TASK, Engine, type ApprovalAnswer, type ApprovalRequest, type Approver, type EngineDeps, type EngineEvent, onlyNames, asksOnlyToPress, withPlusKey, type TaskOptions, arithmeticSlip, countInRequest, limitText, requestedSum, resultNotShown } from '../src/engine/engine';
 import { FLAGS, onlyFlags } from '../src/engine/flags';
 import { INSTRUCTIONS } from '../src/engine/prompt';
-import { Journal, MemoryJournalStore } from '../src/engine/journal';
+import { Journal, JournalError, MemoryJournalStore } from '../src/engine/journal';
 import { sayDoing } from '../src/engine/snapback';
 import type { ModelAction } from '../src/actions/types';
 import { ProviderError, type TurnRequest } from '../src/model/types';
@@ -1410,14 +1410,14 @@ describe('engine: preview, limits and failures', () => {
       const journal = r.journal as unknown as Record<string, () => void>;
       const works = journal[broken]!;
       journal[broken] = () => {
-        throw Object.assign(new Error("ENOSPC: no space left on device, write '/Users/someone/Library/journal.jsonl'"), { code: 'ENOSPC' });
+        throw new JournalError('The journal could not be written.', { cause: Object.assign(new Error("ENOSPC: no space left on device, write '/Users/someone/Library/journal.jsonl'"), { code: 'ENOSPC' }) });
       };
       const res = await r.engine.run('anything', FAST);
       expect(res.summary).not.toContain('/Users/');
       if (broken === 'startTask') {
         expect(res.status).toBe('failed');
         expect(res.summary).toContain('the disk is full');
-        expect(res.cause).toContain('ENOSPC');
+        expect(res.cause).toContain('journal');
         expect(r.desk.recorded).toHaveLength(0);
       }
       expect(r.engine.busy).toBe(false);
@@ -1463,6 +1463,9 @@ describe('engine: preview, limits and failures', () => {
     const off = await said(new DriverError('permission', 'AXError -25211'));
     expect(off.summary).toContain('Privacy & Security');
     expect(off.offer).not.toBe('again');
+    // A file the task was about is not Bungee's own folder.
+    const file = await said(Object.assign(new Error("EPERM: operation not permitted, scandir '/Users/someone/Desktop'"), { code: 'EPERM' }));
+    expect(file.summary).not.toMatch(/own folder|Users/);
     const odd = await said(new Error('Cannot read properties of undefined (reading foo)'));
     expect(odd.summary).not.toContain('undefined');
     expect(odd.cause).toContain('undefined');
@@ -1833,6 +1836,15 @@ describe('instant commands and the network guard', () => {
     const res = await r.engine.runInstant('open downloads', [{ kind: 'openFolder', folder: 'downloads' }], { ...FAST, homeDir: '/Users/test' });
     expect(res.status).toBe('done');
     expect(r.desk.recorded[0]!.action).toEqual({ kind: 'openPath', path: '/Users/test/Downloads' });
+  });
+
+  it('says an app is left alone on purpose, not that it is missing, and an id is no way round it', async () => {
+    for (const app of ['1Password', 'com.1password.1password']) {
+      const r = await rig([scenes.togglesApp()], [{ actions: [{ do: 'open', app }] }, { actions: [{ do: 'fail', reason: 'left alone' }] }]);
+      await r.engine.run(`Open ${app}`, FAST);
+      expect(told(r.model.requests[1]), app).toContain('list of apps Bungee leaves alone');
+      expect(r.desk.recorded, app).toHaveLength(0);
+    }
   });
 
   it('says so when the driver will not open what is at the path, and counts nothing as done', async () => {
