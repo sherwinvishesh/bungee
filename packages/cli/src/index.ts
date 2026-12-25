@@ -8,6 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { appDataDir, ControlClient, ControlError, controlEndpoint, doctor, doctorText, osKind, probeLmStudio, probeOllama, readToken, saveReport, tokenPath, type AppName, type DoctorProbes } from '@bungee/core';
 import { serveMcp } from '@bungee/mcp';
+import { AGENT_IDS, AGENT_NAMES, AgentError, agentPlace, agentState, connectAgent, connectPlan, disconnectAgent, serveCommand, type AgentPlace } from './agents';
 import { EXIT, exitForStatus, HELP, parseArgs, UsageError, type Command, type Parsed } from './args';
 import { nodeProbes } from './doctor';
 import { modelNameOk, pullOllama, PullError } from './models';
@@ -28,6 +29,10 @@ export interface Io {
   stdio?: { input: Readable; output: Writable };
   /** Asks the person a yes-or-no question in the terminal. Absent when nobody can answer. */
   ask?(question: string): Promise<string>;
+  /** The file this command was started from, as it was called. */
+  self?: string | undefined;
+  /** Stand-ins for the coding agents on this computer, for tests. */
+  agents?: AgentPlace;
   /** Whether standard error is a terminal, for the progress bar. */
   tty?: boolean;
   /** Stand-ins for tests: where this is, how commands run, how the app opens. */
@@ -320,6 +325,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
     print(p, io, { servers }, lines.join('\n') || 'No local model server is running here. Install Ollama or LM Studio, or pull a model from Bungee’s first-run window.');
     return EXIT.ok;
   }
+  if (c0.cmd === 'connect' || c0.cmd === 'disconnect') return connection(c0, p, io);
   if (p.command.cmd === 'mcp') {
     if (!io.stdio) {
       io.err('bungee mcp needs standard input and output.\n');
@@ -400,6 +406,52 @@ async function report(c: Extract<Command, { cmd: 'report' }>, p: Parsed, io: Io,
     return EXIT.ok;
   } catch (e) {
     return fail('not-saved', `Couldn't save it there: ${(e as Error).message}`, EXIT.failed);
+  }
+}
+
+/** bungee connect and disconnect: Bungee's tools in a coding agent the person already uses. */
+async function connection(c: Extract<Command, { cmd: 'connect' | 'disconnect' }>, p: Parsed, io: Io): Promise<number> {
+  const here = io.agents ?? agentPlace(io.env);
+  const serve = serveCommand({ self: io.self, execPath: process.execPath, path: io.env.PATH ?? '', dev: p.dev });
+  const me = serve.command === 'npx' ? 'npx bungee-irci' : 'bungee';
+  if (c.agent === null) {
+    const all = await Promise.all(AGENT_IDS.map((a) => agentState(a, here)));
+    const line = (s: (typeof all)[number]) => `${s.name.padEnd(13)}${s.connected ? 'connected' : s.found ? `not connected. To connect it: ${me} connect ${s.agent}` : 'not found here'}`;
+    print(p, io, { agents: all }, all.map(line).join('\n'));
+    return EXIT.ok;
+  }
+  const name = AGENT_NAMES[c.agent];
+  try {
+    if (c.cmd === 'disconnect') {
+      if (c.preview) {
+        const { connected } = await agentState(c.agent, here);
+        print(p, io, { agent: c.agent, wouldDisconnect: connected }, connected ? `Would take Bungee out of ${name}.` : `Bungee is not connected to ${name}, so there is nothing to do.`);
+        return EXIT.ok;
+      }
+      const was = await disconnectAgent(c.agent, here);
+      print(p, io, { agent: c.agent, connected: false, was }, was ? `${name} can no longer use Bungee.` : `Bungee was not connected to ${name}.`);
+      return EXIT.ok;
+    }
+    if (c.preview) {
+      print(p, io, { agent: c.agent, serve }, connectPlan(c.agent, here, serve));
+      return EXIT.ok;
+    }
+    await connectAgent(c.agent, here, serve);
+    print(
+      p,
+      io,
+      { agent: c.agent, connected: true, serve },
+      `${name} can now use Bungee.\n\n` +
+        `1. Open Bungee, and keep it open.\n2. Start a new ${name} session.\n3. Ask for something in an app, for example: Use Bungee to open Calculator and work out 12 × 7.\n\n` +
+        `${name} does the thinking, so Bungee needs no key for this. Sending, paying, deleting for good and the like still ask you, in Bungee’s own window.\nTo undo this: ${me} disconnect ${c.agent}`,
+    );
+    return EXIT.ok;
+  } catch (e) {
+    const code = e instanceof AgentError ? e.code : 'failed';
+    const msg = e instanceof Error ? e.message : String(e);
+    if (p.json) io.out(`${JSON.stringify({ error: code, message: msg })}\n`);
+    else io.err(`${msg}\n`);
+    return code === 'not-found' || code === 'unreadable' ? EXIT.needsPerson : EXIT.failed;
   }
 }
 

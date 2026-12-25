@@ -1,5 +1,7 @@
 // Parsing the bungee command line. Pure, so it is easy to test.
 
+import { AGENT_IDS, type AgentId } from './agents';
+
 export type Command =
   | { cmd: 'run'; task: string; preview: boolean; app: string | null }
   | { cmd: 'stop' | 'status' | 'permissions' | 'show' | 'hide' | 'quit' | 'help' | 'version' | 'playground-close' | 'doctor' | 'mcp' | 'selftest' }
@@ -18,6 +20,8 @@ export type Command =
   | { cmd: 'uninstall'; data: boolean; yes: boolean }
   | { cmd: 'models'; action: 'list' }
   | { cmd: 'models-pull'; name: string; yes: boolean }
+  | { cmd: 'connect'; agent: AgentId | null; preview: boolean }
+  | { cmd: 'disconnect'; agent: AgentId; preview: boolean }
   | { cmd: 'bench'; args: string[] }
   | { cmd: 'trace'; args: string[] };
 
@@ -93,7 +97,12 @@ Usage:
                                from the command line. --session keeps it until Bungee quits
   bungee key <provider> remove Remove a saved key
   bungee show | hide           Show or hide the bar
-  bungee mcp                   Serve Bungee's tools to another agent over MCP (stdio).
+  bungee connect               Show which coding agents are here and can use Bungee
+  bungee connect claude-code | codex | antigravity [--preview]
+                               Let that agent use your apps through Bungee. It brings its
+                               own model, so Bungee needs no key for it
+  bungee disconnect <agent>    Take Bungee out of that agent again
+  bungee mcp                   Serve Bungee's tools to any other agent over MCP (stdio).
                                Every step goes through Bungee's rules; with Bungee closed,
                                steps are previews only
   bungee quit                  Quit Bungee
@@ -116,6 +125,15 @@ Exit codes:
 
 Approvals are never given from here. Bungee asks you in its own window.
 `;
+
+/** An agent by the names people use for it: "claude", "Claude Code", "claude-code". */
+function agentNamed(words: string[]): AgentId {
+  const said = words.join('-').toLowerCase();
+  const id = said === 'claude' ? 'claude-code' : said === 'agy' ? 'antigravity' : said;
+  const known = AGENT_IDS.find((a) => a === id);
+  if (!known) throw new UsageError(`Bungee can connect to ${AGENT_IDS.join(', ')}.${said ? ` For ${words.join(' ')}, or` : ' For'} any other agent that takes MCP servers, add this command to it: bungee mcp`);
+  return known;
+}
 
 export function parseArgs(argv: string[]): Parsed {
   // The bench and its traces have their own options, so everything after the word goes to them untouched.
@@ -205,6 +223,10 @@ export function parseArgs(argv: string[]): Parsed {
     case 'mcp':
     case 'selftest':
       return noArgs(verb);
+    case 'connect':
+      return { ...base, command: { cmd: 'connect', agent: rest.length ? agentNamed(rest) : null, preview: flags.preview } };
+    case 'disconnect':
+      return { ...base, command: { cmd: 'disconnect', agent: agentNamed(rest), preview: flags.preview } };
     case 'steps':
       if (rest.length) throw new UsageError('bungee steps takes no words after it.');
       return { ...base, command: { cmd: 'steps' } };

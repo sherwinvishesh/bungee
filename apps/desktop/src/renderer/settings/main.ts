@@ -924,6 +924,19 @@ function render(v: SettingsView): void {
   $('data-dir').textContent = v.dataDir;
 }
 
+// The commands for coding agents. Bungee's windows have no clipboard permission, so the text is
+// selected and copied the plain way; if that fails it is left selected, ready for ⌘C.
+for (const b of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
+  b.addEventListener('click', () => {
+    const picked = getSelection();
+    if (!picked) return;
+    picked.selectAllChildren($(b.dataset.copy!));
+    const ok = document.execCommand('copy');
+    if (ok) picked.removeAllRanges();
+    $('agents-msg').textContent = ok ? 'Copied. Paste it in Terminal and press Return.' : 'The command is selected. Copy it with ⌘C.';
+  });
+}
+
 // The rail marks the section in view.
 const links = [...document.querySelectorAll<HTMLAnchorElement>('.rail-link')];
 const spy = new IntersectionObserver(

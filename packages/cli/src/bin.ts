@@ -64,6 +64,7 @@ main(process.argv.slice(2), {
   env: process.env,
   version: typeof BUNGEE_VERSION === 'string' ? BUNGEE_VERSION : 'dev',
   readSecret,
+  self: process.argv[1],
   stdio: { input: process.stdin, output: process.stdout },
   ...(process.stdin.isTTY ? { ask } : {}),
   tty: Boolean(process.stderr.isTTY),

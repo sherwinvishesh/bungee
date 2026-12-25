@@ -22,8 +22,9 @@
     <a href="#voice" class="rail-link" data-for="voice"><span class="idx">04</span>Voice</a>
     <a href="#files" class="rail-link" data-for="files"><span class="idx">05</span>Files</a>
     <a href="#access" class="rail-link" data-for="access"><span class="idx">06</span>Permissions</a>
-    <a href="#diagnostics" class="rail-link" data-for="diagnostics"><span class="idx">07</span>Diagnostics</a>
-    <a href="#about" class="rail-link" data-for="about"><span class="idx">08</span>About</a>
+    <a href="#agents" class="rail-link" data-for="agents"><span class="idx">07</span>Coding agents</a>
+    <a href="#diagnostics" class="rail-link" data-for="diagnostics"><span class="idx">08</span>Diagnostics</a>
+    <a href="#about" class="rail-link" data-for="about"><span class="idx">09</span>About</a>
   </nav>
 
   <main id="main" class="main">
@@ -206,8 +207,20 @@
       <p id="perm-msg" class="msg" role="status" aria-live="polite"></p>
     </section>
 
+    <section id="agents" class="sec" aria-labelledby="h-agents">
+      <h2 id="h-agents" class="sec-title"><span class="tag">07</span>Coding agents</h2>
+      <p class="lead">Let a coding agent you already use work in your apps through Bungee. It brings its own model, so Bungee needs no key for it. Sending, paying and the like still ask you, in Bungee’s own window.</p>
+      <div class="perm-list">
+        <div class="perm"><div><strong>Claude Code</strong><p class="help"><code class="cmdline" id="cmd-claude-code">npx bungee-irci connect claude-code</code></p></div><button class="btn" type="button" data-copy="cmd-claude-code" aria-label="Copy the command for Claude Code">Copy</button></div>
+        <div class="perm"><div><strong>Codex</strong><p class="help"><code class="cmdline" id="cmd-codex">npx bungee-irci connect codex</code></p></div><button class="btn" type="button" data-copy="cmd-codex" aria-label="Copy the command for Codex">Copy</button></div>
+        <div class="perm"><div><strong>Antigravity</strong><p class="help"><code class="cmdline" id="cmd-antigravity">npx bungee-irci connect antigravity</code></p></div><button class="btn" type="button" data-copy="cmd-antigravity" aria-label="Copy the command for Antigravity">Copy</button></div>
+      </div>
+      <p id="agents-msg" class="msg" role="status" aria-live="polite"></p>
+      <p class="help">Run the command in Terminal once, then start a new session in that agent and keep Bungee open. What Bungee shows an agent goes to that agent’s own model, so the apps you exclude under What leaves this computer stay hidden from it too. To undo it, use <code class="cmdline">disconnect</code> in place of <code class="cmdline">connect</code>.</p>
+    </section>
+
     <section id="diagnostics" class="sec" aria-labelledby="h-diagnostics">
-      <h2 id="h-diagnostics" class="sec-title"><span class="tag">07</span>Diagnostics</h2>
+      <h2 id="h-diagnostics" class="sec-title"><span class="tag">08</span>Diagnostics</h2>
       <p class="lead">The same checks as <code>bungee doctor</code> in a terminal. Nothing leaves this computer while they run.</p>
       <div class="row-actions"><button id="run-checks" class="btn primary" type="button">Run checks</button><span id="checks-summary" class="msg" role="status" aria-live="polite"></span></div>
       <ul id="checks" class="checks" aria-label="Check results"></ul>
@@ -216,7 +229,7 @@
     </section>
 
     <section id="about" class="sec" aria-labelledby="h-about">
-      <h2 id="h-about" class="sec-title"><span class="tag">08</span>About</h2>
+      <h2 id="h-about" class="sec-title"><span class="tag">09</span>About</h2>
       <div class="kv">
         <span class="tag">Version</span><span id="version" class="mono"></span>
         <span class="tag">Data folder</span><span id="data-dir" class="mono path"></span>
