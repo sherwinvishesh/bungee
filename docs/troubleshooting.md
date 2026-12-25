@@ -20,6 +20,7 @@ Start with `bungee doctor`. It checks the common causes below and prints a fix f
 - **Two windows at once when asking for a permission.** Fixed: Bungee now shows the system's request the first time and opens the pane only on later presses.
 - **It works from names only and misses things drawn in a picture.** Screen Recording is off, or Settings › What leaves › Screenshots is set to Never. Small local models also cannot click from a picture alone; a larger or cloud model can.
 - **"The screen is locked."** Bungee refuses every action while the screen is locked, so typed keys can never reach the lock screen. Unlock it and ask again.
+- **A step "needs the real pointer".** Dragging, double-clicking, and controls that appear only under the pointer can't be used from the background. Bungee tries another way first. If it offers Drive mode, click the offer to run the same task again with the real pointer.
 - **A shortcut "needs Drive mode".** An app in the background often ignores key presses, and its document commands (Undo, Select All) are greyed out until it is in front. Switch to Drive mode for that task, or bring the app forward.
 
 ## The model

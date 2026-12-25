@@ -57,6 +57,8 @@ Bungee sits as a small pill at the bottom centre of the screen. **Hold ⌥ (Opti
 | `fill in the sign-up form in the Playground` | A model task: look, act, check, repeat |
 | `undo that` / `snap back` / `snap back to step 3` | Reverses the last step, the last task, or back to a step |
 
+**Two ways of working.** Bungee starts in **Background** mode: it presses and fills things without moving your pointer or bringing the app to the front, so you can keep working. Some things can't be done that way, such as dragging, double-clicking, or a menu that appears only under the pointer. Bungee then looks for another way, and if there is none it offers **Drive** mode, in which it uses the real pointer and keyboard. You can switch in the bar at any time, or with `bungee mode drive`.
+
 **Stop at any time:** press **Esc twice**, click Stop, use the tray, or run `bungee stop`. In Drive mode, moving your own mouse pauses Bungee.
 
 ## How it works
