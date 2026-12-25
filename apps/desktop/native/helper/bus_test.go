@@ -246,6 +246,8 @@ type busForm struct {
 	kit  string
 	// corner is where the window is, for an app that tells only places inside it.
 	corner [2]int32
+	// quiet apps leave the names of actions out of the list, as Chromium does.
+	quiet bool
 	// others are more apps on this bus.
 	others []ref
 }
@@ -363,10 +365,14 @@ type actionWords struct{ Name, Description, Key string }
 func (a busAction) GetActions() ([]actionWords, *dbus.Error) {
 	var out []actionWords
 	for _, x := range a.n.actions {
+		if a.n.app.quiet {
+			x = ""
+		}
 		out = append(out, actionWords{Name: x})
 	}
 	return out, nil
 }
+func (a busAction) GetName(i int32) (string, *dbus.Error) { return a.n.actions[i], nil }
 func (a busAction) DoAction(i int32) (bool, *dbus.Error) {
 	what := a.n.actions[i]
 	a.n.app.note(what + " " + a.n.name)

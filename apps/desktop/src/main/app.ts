@@ -1624,7 +1624,9 @@ function updateTray(): void {
 function launchPlayground(scene?: string, page?: string): { pid: number; stateLog: string } {
   const stateLog = join(playgroundDataDir(), 'state.jsonl');
   if (playground?.pid && playground.exitCode === null && playground.signalCode === null) return { pid: playground.pid, stateLog };
-  const args = [...(process.defaultApp && process.argv[1] ? [process.argv[1]] : []), '--playground', `--state-log=${stateLog}`, ...(scene ? [`--scene=${scene}`] : []), ...(page ? [`--page=${page}`] : [])];
+  // Where Linux does not let Chromium build its sandbox, the AppImage starts Bungee without one. A second process without the switch would not start at all.
+  const same = process.platform === 'linux' && process.argv.includes('--no-sandbox') ? ['--no-sandbox'] : [];
+  const args = [...(process.defaultApp && process.argv[1] ? [process.argv[1]] : []), ...same, '--playground', `--state-log=${stateLog}`, ...(scene ? [`--scene=${scene}`] : []), ...(page ? [`--page=${page}`] : [])];
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
   const child = spawn(process.execPath, args, { stdio: 'ignore', env });

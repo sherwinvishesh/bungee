@@ -198,6 +198,10 @@ func (w *walker) walk(n Node, up *Info, depth int, parent string, dialog bool, f
 		}
 		return
 	}
+	if (role == "text" || role == "heading") && w.inPages && !i.Bare {
+		w.within(n, &i, depth, mine, dialogHere, formHere, 0)
+		return
+	}
 	if slices.Contains(leafRoles, role) && !(role == "popup" && i.Expand == Expanded) {
 		return
 	}
@@ -206,6 +210,22 @@ func (w *walker) walk(n Node, up *Info, depth int, parent string, dialog bool, f
 	}
 	for _, c := range n.Children() {
 		w.walk(c, &i, depth, mine, dialogHere, formHere)
+	}
+}
+
+// within lists the controls inside a text of a web page: the link in a heading or a sentence, and the field
+// that its label is wrapped around. The words around them are in the text already.
+func (w *walker) within(n Node, up *Info, depth int, parent string, dialog bool, form string, down int) {
+	for _, c := range n.Children() {
+		switch i := c.Info(); {
+		case i.Bare || down > 6:
+			c.Release()
+		case i.Type == ctText || i.Type == ctGroup:
+			w.within(c, up, depth, parent, dialog, form, down+1)
+			c.Release()
+		default:
+			w.walk(c, up, depth, parent, dialog, form)
+		}
 	}
 }
 

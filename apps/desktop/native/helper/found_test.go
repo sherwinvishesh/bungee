@@ -72,6 +72,7 @@ func TestWhoGuardedAndBoxedAppsAre(t *testing.T) {
 func TestTheBusWithAppsThatMisbehave(t *testing.T) {
 	where := startBus(t)
 	f := newBusForm(t, where, 0, 0)
+	f.do(func() { f.quiet = true })
 	// An app that never answers.
 	hung, err := dbus.Connect(where)
 	if err != nil {
@@ -109,6 +110,9 @@ func TestTheBusWithAppsThatMisbehave(t *testing.T) {
 	}
 	if kids["Town"] == nil || kids["Town"].info.Type != ctEdit {
 		t.Error("a field goes by its label")
+	}
+	if !kids["Send"].info.Can.Has(CanInvoke) || kids["Send"].Invoke() != nil || !slices.Contains(f.notes(), "Click Send") {
+		t.Errorf("an action whose name is not in the list: %q, %v", kids["Send"].bus.Actions, f.notes())
 	}
 	if kids[term.name].info.ReadOnly {
 		t.Error("a terminal takes keys")

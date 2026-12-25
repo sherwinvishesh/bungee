@@ -195,6 +195,7 @@ func (b seenOnBus) info() Info {
 		i.ScrollsV, i.ScrollsH = true, true
 	}
 	i.Dialog = has(stModal) && m.kind == ctWindow
+	i.Bare = b.Role == roleStatic
 	return i
 }
 

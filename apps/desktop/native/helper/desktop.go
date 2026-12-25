@@ -133,6 +133,8 @@ type Info struct {
 	Offscreen bool
 	Dialog    bool
 	ReadOnly  bool
+	// Bare is a piece of text that never has anything in it.
+	Bare bool
 	// Return is set for a dialog's default button.
 	Return   bool
 	Can      Can

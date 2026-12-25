@@ -13,7 +13,9 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/signal"
 	"strconv"
+	"syscall"
 )
 
 func main() {
@@ -31,7 +33,17 @@ func main() {
 			}
 		}
 	}
-	if err := newHelper(newDesktop(), os.Stdout, os.Getpid(), own).run(os.Stdin); err != nil {
+	h := newHelper(newDesktop(), os.Stdout, os.Getpid(), own)
+	// Told to end from outside, it still lets go of every key and puts back what it changed.
+	told := make(chan os.Signal, 1)
+	signal.Notify(told, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	go func() {
+		<-told
+		h.releaseAll()
+		h.desk.Stop()
+		os.Exit(0)
+	}()
+	if err := h.run(os.Stdin); err != nil {
 		diag("could not start: " + err.Error())
 		os.Exit(1)
 	}

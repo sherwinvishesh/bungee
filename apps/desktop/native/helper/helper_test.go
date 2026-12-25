@@ -388,6 +388,32 @@ func TestPagesInsideTabsAndListsToldTwice(t *testing.T) {
 	}
 }
 
+// On a web page a label is wrapped around its field, and links sit in headings and sentences.
+func TestControlsInsideTheTextsOfAPage(t *testing.T) {
+	t.Parallel()
+	r := setup(t)
+	at := func(y float64) Rect { return Rect{150, y, 300, 20} }
+	page := r.d.node(ctDocument, "Page", Rect{100, 600, 500, 150}, 0)
+	page.info.Framework = "webkit"
+	bare := r.d.node(ctText, "Full name", at(610), 0)
+	bare.info.Bare = true
+	page.add(
+		r.d.node(ctText, "Full name", at(610), 0).add(bare, r.d.node(ctGroup, "", at(610), 0).add(r.d.node(ctEdit, "Full name", at(612), CanValue|CanText))),
+		r.d.node(ctText, "Read the terms first", at(640), 0).add(r.d.node(ctHyperlink, "terms", at(640), CanInvoke)),
+	)
+	r.d.find(1).root.add(page)
+	r.look(nil)
+	n := map[string]int{}
+	for _, e := range r.elements() {
+		n[e["role"].(string)+" "+e["name"].(string)]++
+	}
+	for want, times := range map[string]int{"text Full name": 1, "textfield Full name": 1, "text Read the terms first": 1, "link terms": 1} {
+		if n[want] != times {
+			t.Errorf("%s: %d times, not %d (%v)", want, n[want], times, n)
+		}
+	}
+}
+
 // Some fields say only by what they show that they are for a password, and an empty one shows nothing.
 func TestAFieldThatHidesItsFirstCharacterGetsNoSecond(t *testing.T) {
 	t.Parallel()

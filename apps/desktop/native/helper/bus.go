@@ -322,16 +322,33 @@ func (a *accessibility) read(all []*element) []*element {
 		e.bus = b
 		out[i] = e
 	}
+	// The list has the names of actions as a person reads them, in the person's language, and Chromium leaves
+	// them out of it. Asked for one by one they are always the same words.
+	const mostActions = 8
+	names := make([][]*dbus.Call, len(out))
+	for i, e := range out {
+		if e == nil || calls[i].actions == nil {
+			continue
+		}
+		var acts []struct{ Name, Description, Key string }
+		if answered(calls[i].actions).Store(&acts) != nil {
+			continue
+		}
+		for k, x := range acts {
+			e.bus.Actions = append(e.bus.Actions, x.Name)
+			if k < mostActions {
+				names[i] = append(names[i], method(a.conn.Object(e.ref.Name, e.ref.Path), "Action.GetName", int32(k)))
+			}
+		}
+	}
 	for i, e := range out {
 		if e == nil {
 			continue
 		}
-		if c := calls[i].actions; c != nil {
-			var acts []struct{ Name, Description, Key string }
-			if answered(c).Store(&acts) == nil {
-				for _, x := range acts {
-					e.bus.Actions = append(e.bus.Actions, x.Name)
-				}
+		for k, c := range names[i] {
+			var s string
+			if answered(c).Store(&s) == nil && s != "" {
+				e.bus.Actions[k] = s
 			}
 		}
 		if c := calls[i].labels; c != nil {
