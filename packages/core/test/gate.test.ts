@@ -606,3 +606,24 @@ describe('tables and helpers', () => {
     expect(parseCombo('+').key).toBe('=');
   });
 });
+
+describe('choosing an option', () => {
+  const choose = (t: SnapshotElement, option: string): ModelAction => ({ do: 'select', ref: t.ref, option });
+
+  it('asks about a command chosen from a button’s menu as it does when the command is clicked', () => {
+    const more = el('popup', 'Actions');
+    for (const option of ['Move to Trash', 'Delete…', 'Send', 'Sign Out', 'Log Out Dana…']) {
+      const clicked = gate(click(el('menuitem', option)), el('menuitem', option));
+      const chosen = gate(choose(more, option), more);
+      expect(clicked.decision, option).toBe('ask');
+      expect(chosen, option).toMatchObject({ decision: 'ask', category: clicked.category });
+    }
+  });
+
+  it('does not ask about an ordinary choice, nor because of the name of the control it hangs from', () => {
+    for (const [name, option] of [['Month', 'March'], ['Send as', 'PDF'], ['Delete after', '30 days'], ['Role', 'Editor']] as const) {
+      const list = el('popup', name, { value: 'Other' });
+      expect(gate(choose(list, option), list).decision, `${name}: ${option}`).toBe('allow');
+    }
+  });
+});

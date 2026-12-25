@@ -1,5 +1,5 @@
-// Changing the bar's shortcut in Settings, in the real app (brief section 9.7:
-// "shortcuts (rebindable, with a clear message if one is taken)").
+// Changing the bar's shortcut in Settings, in the real app: any shortcut can be chosen, with a
+// clear message if one is taken.
 //
 // Keys are pressed with Playwright, which delivers them to the Settings page
 // only; nothing reaches the rest of the system. Whether a shortcut is registered

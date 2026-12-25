@@ -2,7 +2,7 @@
 // Every step works from the keyboard. A key typed here goes to the main process once and is never shown again.
 
 import type { PermissionView } from '../../shared/ipc';
-import { kindInfo, type KeyCheck, type LocalServerView, type ModelChoice, type ModelKind, type ProbeView, type PullProgress, type SettingsView } from '../../shared/models';
+import { kindInfo, typedUrl, type KeyCheck, type LocalServerView, type ModelChoice, type ModelKind, type ProbeView, type PullProgress, type SettingsView } from '../../shared/models';
 
 interface Bridge {
   get(): Promise<SettingsView>;
@@ -197,6 +197,11 @@ async function setUpBrain(): Promise<boolean> {
   if (brain === 'key') {
     const kind = provider();
     if (keyInput.value.trim() && !(await saveKey())) return false;
+    if (badKey === kind) {
+      say(navMsg, `${kindInfo(kind).label} did not accept that key, so nothing would work yet. Paste another one, or choose a different brain.`, 'warn');
+      keyInput.focus();
+      return false;
+    }
     if (!view?.keys[kind]?.saved) {
       say(navMsg, `Paste your ${kindInfo(kind).label} key first.`, 'warn');
       keyInput.focus();
@@ -349,6 +354,9 @@ keyForm.addEventListener('submit', (e) => {
   void saveKey();
 });
 
+/** The provider whose saved key failed its check. It is not something to go on with. */
+let badKey: ModelKind | null = null;
+
 async function saveKey(): Promise<boolean> {
   const key = keyInput.value.trim();
   if (!key) return true;
@@ -369,11 +377,14 @@ async function saveKey(): Promise<boolean> {
       say(keyMsg, 'Checking the key…');
       const c = await bungee.check();
       if (!c.ok) {
-        say(keyMsg, `${c.message} Paste the key again.`, 'bad');
-        renderKeyHelp();
+        badKey = kind;
+        // The help line would say that a key is saved and to continue, which is just what won't work.
+        keyHelp.textContent = kindInfo(kind).keyHelp;
+        say(keyMsg, c.paste ? `${c.message} Paste the key again.` : `${c.message} When that is sorted out, paste the key again.`, 'bad');
         keyInput.focus();
         return false;
       }
+      badKey = null;
       if (c.checked) say(keyMsg, `${r.message} It works: Bungee will use ${v.model.label}.`, 'good');
       else say(keyMsg, `${r.message} Bungee will use ${v.model.label}, but couldn’t check the key just now: ${c.message} It’s tried again with the first task.`, 'warn');
     }
@@ -397,7 +408,8 @@ serverForm.addEventListener('submit', (e) => {
 });
 
 async function connectServer(): Promise<boolean> {
-  const baseUrl = serverUrl.value.trim();
+  const baseUrl = typedUrl(serverUrl.value);
+  if (baseUrl) serverUrl.value = baseUrl;
   const model = serverModel.value.trim();
   if (!baseUrl || !model) {
     say(serverMsg, baseUrl ? 'Type the model’s name.' : 'Type your server’s address.', 'warn');
@@ -472,9 +484,10 @@ function stopPermissions(): void {
 
 /** Continuing without Accessibility is allowed, after one plain warning. */
 function permissionsOk(): boolean {
-  if (!perms || perms.accessibility === 'granted' || warnedAx) return true;
+  if (perms?.accessibility === 'granted' || warnedAx) return true;
   warnedAx = true;
-  say(navMsg, 'Bungee can’t click or type until Accessibility is on. You can turn it on later. Press Continue again to go on.', 'warn');
+  if (!perms) say(navMsg, 'Bungee can’t check its permissions right now. Press Continue again to go on; you can turn them on later in Settings.', 'warn');
+  else say(navMsg, 'Bungee can’t click or type until Accessibility is on. You can turn it on later. Press Continue again to go on.', 'warn');
   return false;
 }
 

@@ -1,5 +1,5 @@
 {
-"about": "Transcripts from spike S3 (ADR 0003): each phrase spoken by six macOS `say` voices, 16 kHz, recognised by Parakeet TDT 0.6B v2 int8 through sherpa-onnx. \"noisy\" has 10 dB brown-ish noise mixed in. Indexes are 1-based.",
+"about": "Transcripts made for ADR 0003: each phrase spoken by six macOS `say` voices, 16 kHz, recognised by Parakeet TDT 0.6B v2 int8 through sherpa-onnx. \"noisy\" has 10 dB brown-ish noise mixed in. Indexes are 1-based.",
 "phrases": [
 "open Calculator",
 "open TextEdit",

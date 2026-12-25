@@ -1,6 +1,6 @@
 // Where Bungee keeps its per-user files, and where its control channel lives.
 // The app, the CLI and the MCP server all use these, so whichever starts first
-// creates the folder with user-only permissions (brief section 10.8).
+// creates the folder with user-only permissions.
 
 import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync, statSync } from 'node:fs';

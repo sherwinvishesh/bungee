@@ -3,7 +3,7 @@
 
 import { achieved } from '../../shared/measured';
 import { prettyShortcut, shortcutFromKeys, shortcutProblem } from '../../shared/shortcut';
-import { kindInfo, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type KeyCheck, type KindInfo, type ModelChoice, type ModelKind, type ProbeView, type SettingsView } from '../../shared/models';
+import { kindInfo, typedUrl, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type KeyCheck, type KindInfo, type ModelChoice, type ModelKind, type ProbeView, type SettingsView } from '../../shared/models';
 
 interface Bridge {
   get(): Promise<SettingsView>;
@@ -301,7 +301,7 @@ apply.addEventListener('click', async () => {
   try {
     if (keyInput.value.trim() && !(await saveKey(view?.lockKeys === true && view.secureStorage === false))) return;
     const choice: ModelChoice = { kind: draft, model };
-    if (info.takesUrl && baseUrl.value.trim()) choice.baseUrl = baseUrl.value.trim();
+    if (info.takesUrl && baseUrl.value.trim()) choice.baseUrl = baseUrl.value = typedUrl(baseUrl.value);
     const v = await bungee.setModel(choice);
     delete typed[draft];
     render(v);

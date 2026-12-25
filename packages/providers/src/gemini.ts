@@ -1,12 +1,14 @@
 // Google's Gemini API, with an API key.
 
 import { FinishReason, GoogleGenAI, ThinkingLevel, type Content, type GenerateContentResponse, type ThinkingConfig } from '@google/genai';
-import type { ChatMessage, ProviderInfo, TurnEvent, TurnRequest } from '@bungee/core';
+import { ProviderError, type ChatMessage, type ProviderInfo, type TurnEvent, type TurnRequest } from '@bungee/core';
 import { brief, HttpProvider, type CommonOptions } from './shared/base';
 import { openWire, type Wire } from './shared/http';
 import { costOf, priceOf } from './shared/pricing';
 import { base64 } from './shared/png';
 import { runTurn } from './shared/turn';
+
+const REFUSED: ReadonlySet<FinishReason> = new Set([FinishReason.SAFETY, FinishReason.PROHIBITED_CONTENT, FinishReason.BLOCKLIST, FinishReason.SPII, FinishReason.RECITATION]);
 
 const GEMINI_URL = 'https://generativelanguage.googleapis.com';
 
@@ -72,6 +74,8 @@ export class GeminiProvider extends HttpProvider {
         read: (c) => {
           const u = c.usageMetadata;
           const finish = c.candidates?.[0]?.finishReason;
+          // A refusal comes as a reason with no text. Unsaid, it would look like an empty answer worth asking for again.
+          if (c.promptFeedback?.blockReason || (finish && REFUSED.has(finish))) throw new ProviderError('bad-request', 'Google Gemini declined to answer this request.');
           const text = c.candidates?.[0]?.content?.parts?.flatMap((p) => (p.text && !p.thought ? [p.text] : [])).join('') ?? '';
           return {
             ...(text ? { text } : {}),

@@ -209,6 +209,34 @@ describe.each(SHAPES)('$name adapter', (shape) => {
     expect(s.requests).toHaveLength(1);
   });
 
+  it('a limit that lifts within the minute is waited for, though the vendor says the same words as for no credit', async () => {
+    const s = await server();
+    const message = 'You exceeded your current quota, please check your plan and billing details. Please retry in 0.4s.';
+    s.reply({ status: 429, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ error: { message, status: 'RESOURCE_EXHAUSTED' } }) }, { ...ok, body: shape.replay });
+    expect(actionsOf(await run(shape.make(s.url))).length).toBeGreaterThan(0);
+    expect(s.requests).toHaveLength(2);
+  });
+
+  it('an account with no money on it is reported as that when the answer is a 400', async () => {
+    const s = await server();
+    s.reply({ status: 400, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the API. Please go to Plans & Billing.' } }) });
+    expect(await run(shape.make(s.url)).catch((e: unknown) => e)).toMatchObject({ code: 'quota' });
+  });
+
+  it('a model that declines says so once, and is not asked again', async () => {
+    const event = (type: string, data: object): string => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+    const body: Record<string, string> = {
+      openai: event('response.refusal.done', { refusal: 'No.', item_id: 'i', output_index: 0, content_index: 0, sequence_number: 1 }),
+      gemini: `data: ${JSON.stringify({ promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } })}\n\n`,
+    };
+    if (!body[shape.name]) return;
+    const s = await server();
+    s.reply({ ...ok, body: body[shape.name]! });
+    const err = await run(shape.make(s.url)).catch((e: unknown) => e);
+    expect((err as Error).message).toMatch(/declined to answer this request/);
+    expect(s.requests).toHaveLength(1);
+  });
+
   it('a refusal that arrives inside an open stream is reported for what it is, not as a stop', async () => {
     // As recorded from the real server on 23 December 2026: the stream opens with 200, then says there is no credit.
     if (shape.name !== 'openai') return;

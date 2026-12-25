@@ -1,8 +1,9 @@
 // The bungee command. It talks to a running Bungee over the local control
 // channel (a user-only socket with a token) and never approves anything.
 
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, rmSync } from 'node:fs';
+import { release as osRelease } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { appDataDir, ControlClient, ControlError, controlEndpoint, doctor, doctorText, osKind, probeLmStudio, probeOllama, readToken, saveReport, tokenPath, type AppName, type DoctorProbes } from '@bungee/core';
@@ -10,7 +11,7 @@ import { serveMcp } from '@bungee/mcp';
 import { EXIT, exitForStatus, HELP, parseArgs, UsageError, type Command, type Parsed } from './args';
 import { nodeProbes } from './doctor';
 import { modelNameOk, pullOllama, PullError } from './models';
-import { ASK_RECORD, clearPrivacy, DEFAULT_RELEASE, describeLocation, exec, findApp, FROM_SOURCE, install, LauncherError, openApp, osWords, ownsPrivacy, progressBar, releaseLocation, sizeWords, type Exec, type Place } from './launcher';
+import { ASK_RECORD, clearPrivacy, DEFAULT_RELEASE, DEFAULT_RELEASE_SHA256, describeLocation, exec, findApp, FROM_SOURCE, install, LauncherError, openApp, osWords, ownsPrivacy, progressBar, realArch, releaseLocation, sizeWords, type Exec, type Place } from './launcher';
 
 export * from './args';
 
@@ -360,7 +361,14 @@ export async function main(argv: string[], io: Io): Promise<number> {
 function place(io: Io): Place {
   if (io.launcher?.place) return io.launcher.place;
   const os = process.platform === 'darwin' || process.platform === 'win32' ? process.platform : 'linux';
-  return { os, arch: process.arch === 'arm64' ? 'arm64' : 'x64', env: io.env };
+  const hasAppleSilicon = () => {
+    try {
+      return execFileSync('/usr/sbin/sysctl', ['-n', 'hw.optional.arm64'], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }).trim() === '1';
+    } catch {
+      return false;
+    }
+  };
+  return { os, arch: realArch(os, process.arch, hasAppleSilicon), env: io.env, osRelease: osRelease() };
 }
 
 async function yes(p: Parsed, io: Io, question: string): Promise<boolean | null> {
@@ -514,10 +522,26 @@ async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall
       ),
     );
   }
+  // The bar is on a line of its own; an error must not be written onto the end of it.
+  let barOpen = false;
+  let quitFirst = false;
   try {
     const l = releaseLocation(where);
     let last = 0;
     const result = await install(l, here, {
+      // Only the address this launcher was published for is tied to one list. An address the person names is theirs to trust.
+      pinned: c.release === undefined && !io.env.BUNGEE_RELEASE_URL ? DEFAULT_RELEASE_SHA256 : null,
+      // A running Bungee is asked to quit first, so it is not replaced while it runs. A chosen install
+      // folder is a test or a second copy, and the Bungee that is running is not it.
+      beforeReplace: async () => {
+        if (!ownsPrivacy(here)) return;
+        const client = await connect({ ...p, timeoutMs: 3000 }, io).catch(() => null);
+        if (!client) return;
+        await client.call('quit').catch(() => undefined);
+        client.close();
+        quitFirst = true;
+        await new Promise((r) => setTimeout(r, 1500));
+      },
       confirm: async (r, f) => {
         const ok = await yes(p, io, `Download Bungee ${r.version} for ${osWords(here.os)} (${here.arch}), ${sizeWords(f.size)}, from ${describeLocation(l)}, and install it for you only?`);
         if (ok === null) throw new LauncherError('needs-yes', 'Nobody is here to say yes. Add --yes to download and install without a question.');
@@ -528,6 +552,7 @@ async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall
         const now = Date.now();
         if (done < total && now - last < 100) return;
         last = now;
+        barOpen = done < total;
         io.err(`\r${progressBar(done, total)}${done >= total ? '\n' : ''}`);
       },
       ...(io.launcher?.fetch ? { fetch: io.launcher.fetch } : {}),
@@ -536,19 +561,23 @@ async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall
     if (!result) return EXIT.stopped;
     // The old build's switches would show "on" and mean nothing for this one.
     const privacy = result.newBuild && ownsPrivacy(here) ? await forget(result.app) : null;
-    const lists =
-      privacy === true
+    // With no Bungee there before, there is nothing to explain: the entries are cleared quietly in case one was deleted by hand.
+    const lists = !result.replaced
+      ? ''
+      : privacy === true
         ? ' It is a new build, so any old Bungee switches in Privacy & Security were cleared: turn Bungee on when it asks.'
         : privacy === false
           ? ' It is a new build: if a switch in Privacy & Security shows Bungee on but Bungee says it is off, remove Bungee there with the minus button and turn it on again.'
           : '';
+    const quit = quitFirst && c.cmd !== 'open' ? ' Bungee was running and was asked to quit first: open it again with bungee.' : '';
     say(
       { installed: result.app, version: result.release.version, sha256: result.file.sha256, ...(privacy !== null ? { privacyCleared: privacy } : {}) },
-      `Installed Bungee ${result.release.version} at ${result.app}. Its checksum matched.${lists}`,
+      `Installed Bungee ${result.release.version} at ${result.app}. Its checksum matched.${lists}${quit}`,
     );
     if (c.cmd === 'open') (io.launcher?.open ?? ((a: string) => openApp(a, here.os)))(result.app);
     return EXIT.ok;
   } catch (e) {
+    if (barOpen) io.err('\n');
     return fail(e);
   }
 }

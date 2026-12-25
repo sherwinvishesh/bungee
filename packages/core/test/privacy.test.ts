@@ -1,7 +1,7 @@
 // What reaches the model, end to end through the engine: an excluded app never
-// appears (acceptance 21), a password field is painted over or the picture held
-// back and is never typed into (acceptance 18), and system prompts and Bungee's own
-// windows are never acted on (acceptance 22).
+// appears, a password field is painted over or the picture held
+// back and is never typed into, and system prompts and Bungee's own
+// windows are never acted on.
 
 import { describe, expect, it } from 'vitest';
 import { FakeDesktop, scenes, type FakeAppSpec, type ScreenshotOptions } from '@bungee/driver';
@@ -104,7 +104,7 @@ function privateBrowser(): FakeAppSpec {
   };
 }
 
-describe('acceptance 21: an excluded app never appears in anything sent to a model', () => {
+describe('an excluded app never appears in anything sent to a model', () => {
   it('a default excluded app in front: no name, no title, no contents, no picture, no action', async () => {
     const r = rig(
       [vaultApp()],
@@ -186,7 +186,7 @@ describe('acceptance 21: an excluded app never appears in anything sent to a mod
   });
 });
 
-describe('acceptance 18: password fields', () => {
+describe('password fields', () => {
   it('is never typed into, and its contents never reach the model', async () => {
     const app = scenes.signUpApp();
     const snap = await new FakeDesktop({ apps: [app] }).snapshot({ maxElements: 500, timeoutMs: 1000 });
@@ -243,7 +243,7 @@ describe('acceptance 18: password fields', () => {
   });
 });
 
-describe("acceptance 22: system prompts and Bungee's own windows are never clicked", () => {
+describe("system prompts and Bungee's own windows are never clicked", () => {
   it('a permission prompt in front: neither Allow nor Return gets through', async () => {
     const app = scenes.systemPromptApp();
     const snap = await new FakeDesktop({ apps: [app] }).snapshot({ maxElements: 500, timeoutMs: 1000 });

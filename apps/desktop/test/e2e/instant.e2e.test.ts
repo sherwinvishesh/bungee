@@ -1,4 +1,4 @@
-// Acceptance 3: at least 30 instant commands run with no model call, inside the time
+// At least 30 instant commands run with no model call, inside the time
 // budget, with the engine's network guard on. Each command's effect is checked against
 // the Playground's own state log (or Launch Services, for apps), not taken on trust.
 //

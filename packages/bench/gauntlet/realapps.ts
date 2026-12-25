@@ -1,4 +1,4 @@
-// Opens the real apps the owner approved for one task, and closes them.
+// Opens the real apps its owner has approved for one task, and closes them.
 // Each is a copy of its own, started on a file in the run's folder. A copy the owner has
 // open is never used, closed or listed to the agent.
 

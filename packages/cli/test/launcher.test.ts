@@ -1,13 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { EXIT, main, type Io } from '../src/index';
-import { exec, MANIFEST, parseRelease, pickFile, progressBar, releaseLocation, type Place, type Release } from '../src/launcher';
+import { exec, install, MANIFEST, parseRelease, pickFile, progressBar, readRelease, realArch, reasonOf, releaseLocation, sweepLeftovers, tooOld, type Place, type Release } from '../src/launcher';
 
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 const good = { version: '0.1.0', files: [{ os: 'darwin', arch: 'arm64', name: 'Bungee-0.1.0-mac-arm64.zip', sha256: 'a'.repeat(64), size: 10 }] };
@@ -46,6 +46,35 @@ describe('the release list', () => {
   it('draws a progress bar', () => {
     expect(progressBar(0, 100, 10)).toBe('[··········]   0%  1 KB of 1 KB');
     expect(progressBar(60 * 1048576, 120 * 1048576, 10)).toBe('[#####·····]  50%  60 MB of 120 MB');
+  });
+});
+
+describe('the computer it runs on', () => {
+  it('sees Apple silicon behind a Node built for Intel', () => {
+    expect(realArch('darwin', 'x64', () => true)).toBe('arm64');
+    expect(realArch('darwin', 'x64', () => false)).toBe('x64');
+    expect(realArch('darwin', 'arm64', () => false)).toBe('arm64');
+    expect(realArch('linux', 'x64', () => true)).toBe('x64');
+  });
+
+  it('tells an Intel Mac why there is no build for it', () => {
+    expect(() => pickFile(parseRelease(good), 'darwin', 'x64')).toThrow(/Apple silicon.*Intel/);
+  });
+
+  it('knows a macOS that is too old, and assumes nothing when the version is not known', () => {
+    const at = (osRelease?: string): Place => ({ os: 'darwin', arch: 'arm64', env: {}, ...(osRelease ? { osRelease } : {}) });
+    expect(tooOld(at('22.6.0'))).toMatch(/macOS 14/);
+    expect(tooOld(at('23.0.0'))).toBeNull();
+    expect(tooOld(at('25.3.0'))).toBeNull();
+    expect(tooOld(at())).toBeNull();
+  });
+
+  it('gives the reason of a failure in plain words, from the cause Node hides', () => {
+    const failed = (code: string) => new TypeError('fetch failed', { cause: Object.assign(new Error(`${code} x`), { code }) });
+    expect(reasonOf(failed('ENOTFOUND'))).toMatch(/internet connection/);
+    expect(reasonOf(failed('UND_ERR_SOCKET'))).toBe('the connection was dropped');
+    expect(reasonOf(Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }))).toBe('the disk is full');
+    expect(reasonOf(Object.assign(new Error('x'), { name: 'TimeoutError' }))).toBe('it took too long');
   });
 });
 
@@ -215,7 +244,7 @@ describe.skipIf(process.platform !== 'darwin')('installing from a release server
     expect(t.text()).toMatch(/no public release to download yet[\s\S]*--release[\s\S]*--from-source/);
     const s = io(env);
     expect(await main(['install', '--from-source'], s)).toBe(EXIT.ok);
-    expect(s.text()).toMatch(/npm ci[\s\S]*package\.mjs[\s\S]*bungee install --release \.\/release/);
+    expect(s.text()).toMatch(/npm ci[\s\S]*package\.mjs[\s\S]*node packages\/cli\/dist\/bungee\.cjs install --release \.\/release/);
   });
 
   it('uninstalls the app, and the settings only when asked', async () => {
@@ -236,6 +265,82 @@ describe.skipIf(process.platform !== 'darwin')('installing from a release server
     expect(existsSync(env.BUNGEE_HOME)).toBe(false);
     // A chosen install folder is a test or a second copy; the system's lists belong to every copy.
     expect([...t.cleared, ...u.cleared]).toEqual([]);
+  });
+
+  const BUILD = 'Bungee-0.1.0-mac-arm64.zip';
+  const chosen = (name: string) => {
+    const d = join(tmp, name);
+    mkdirSync(join(d, 'home'), { recursive: true });
+    return { dir: join(d, 'apps'), env: { BUNGEE_HOME: join(d, 'home'), BUNGEE_INSTALL_DIR: join(d, 'apps') } };
+  };
+
+  it('stops before any download on a macOS that is too old', async () => {
+    const { dir, env } = chosen('old-mac');
+    const where = serve('old-mac', release([{ name: BUILD, body: zip }]), { [BUILD]: zip });
+    const t = io(env, undefined, { os: 'darwin', arch: 'arm64', env, osRelease: '22.6.0' });
+    expect(await main(['install', '--release', where, '--yes'], t)).toBe(EXIT.failed);
+    expect(t.text()).toMatch(/needs macOS 14/);
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it('never replaces another app that has the same name', async () => {
+    const { dir, env } = chosen('stranger');
+    mkdirSync(dir);
+    execFileSync('/bin/cp', ['-R', join(tmp, 'b', 'Bungee.app'), dir]);
+    const where = serve('stranger', release([{ name: BUILD, body: zip }]), { [BUILD]: zip });
+    const t = io(env);
+    expect(await main(['install', '--release', where, '--yes'], t)).toBe(EXIT.failed);
+    expect(t.text()).toMatch(/it is not Bungee/);
+    expect(readFileSync(join(dir, 'Bungee.app', 'Contents', 'Info.plist'), 'utf8')).toContain('com.example.other');
+  });
+
+  it('refuses a release list other than the one it was published with', async () => {
+    const { env } = chosen('pinned');
+    const list = release([{ name: BUILD, body: zip }]);
+    const l = releaseLocation(serve('pinned', list, { [BUILD]: zip }));
+    expect((await readRelease(l, fetch, sha(Buffer.from(JSON.stringify(list))))).version).toBe('0.1.0');
+    const swapped = releaseLocation(serve('pinned', release([{ name: BUILD, body: foreignZip }]), { [BUILD]: foreignZip }));
+    let asked = false;
+    const go = install(swapped, { os: 'darwin', arch: 'arm64', env }, { pinned: sha(Buffer.from(JSON.stringify(list))), confirm: async () => (asked = true) });
+    await expect(go).rejects.toThrow(/not the one this launcher was published with/);
+    expect(asked).toBe(false);
+  });
+
+  it('says in plain words that a download broke off, on a line of its own, and leaves nothing', async () => {
+    const { dir, env } = chosen('dropped');
+    const big = Buffer.alloc(400_000, 1);
+    const where = serve('dropped', release([{ name: BUILD, body: big }]), {});
+    const t = io(env);
+    t.tty = true;
+    t.launcher!.fetch = async (u, init) => {
+      if (!String(u).endsWith('.zip')) return fetch(u, init);
+      let sent = false;
+      return new Response(
+        new ReadableStream({
+          pull(c) {
+            if (sent) return c.error(new TypeError('terminated', { cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }) }));
+            sent = true;
+            c.enqueue(new Uint8Array(big.subarray(0, 200_000)));
+          },
+        }),
+      );
+    };
+    expect(await main(['install', '--release', where, '--yes'], t)).toBe(EXIT.failed);
+    expect(t.text()).toMatch(/\n[^\r\n]*stopped at 195 KB of 391 KB: the connection was dropped\. Nothing was installed\. Run the same command again\./);
+    expect(t.text()).not.toMatch(/terminated/);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('clears what an interrupted install left behind, and nothing else', () => {
+    const dir = join(tmp, 'leftovers');
+    const old = new Date(Date.now() - 2 * 60 * 60_000);
+    for (const n of ['.bungee-install-old', '.bungee-install-new', 'Bungee.app.old-123', 'Bungee.app', 'Other.app.old-1']) {
+      mkdirSync(join(dir, n), { recursive: true });
+      if (n !== '.bungee-install-new') utimesSync(join(dir, n), old, old);
+    }
+    expect(sweepLeftovers(dir).sort()).toEqual(['.bungee-install-old', 'Bungee.app.old-123']);
+    expect(readdirSync(dir).sort()).toEqual(['.bungee-install-new', 'Bungee.app', 'Other.app.old-1']);
+    expect(sweepLeftovers(join(tmp, 'not-there'))).toEqual([]);
   });
 
   /** An install in the person's own place: no chosen folder, a home of its own. */

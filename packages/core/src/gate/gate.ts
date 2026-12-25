@@ -186,12 +186,20 @@ function buildCtx(input: GateInput): Ctx {
   const key = action.do === 'key' ? parseCombo(action.keys) : null;
   let target = input.target;
   if (!target && (action.do === 'key' || (action.do === 'type' && !action.ref))) target = focused;
+  // Choosing from a pop-up presses the option, not the control it hangs from: a button's menu of
+  // commands is chosen from the same way as a list of settings. So the option is what is judged, as
+  // if it had been clicked in the open menu.
+  if (action.do === 'select' && target) {
+    const { value: _value, description: _description, nativeRole: _nativeRole, isDefault: _isDefault, ...rest } = target;
+    target = { ...rest, role: 'menuitem', name: action.option, parent: target.ref };
+  }
 
   const text = action.do === 'fill' || action.do === 'type' ? action.text : null;
   const pressesEnter = (key !== null && key.key === 'enter') || (text !== null && /[\r\n]/.test(text));
 
   let activates = false;
   if (action.do === 'click') activates = !action.right;
+  else if (action.do === 'select') activates = true;
   else if (action.do === 'check') activates = action.on;
   else if (key && (key.key === 'enter' || key.key === 'space') && key.mods.size === 0 && target && PRESSABLE.has(target.role)) activates = true;
 

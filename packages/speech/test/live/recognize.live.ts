@@ -1,4 +1,4 @@
-// Acceptance 28, the speech half: spoken phrases become the right instant command,
+// Spoken phrases become the right instant command,
 // on this computer. Clips are made with the macOS `say` command (synthetic voices,
 // not a microphone), recognised by the real model through sherpa-onnx, corrected,
 // and matched. The network guard is on throughout and must refuse nothing, and the

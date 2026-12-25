@@ -20,7 +20,7 @@ export async function checkKey(model: Pick<ModelProvider, 'stream'>, signal: Abo
     for await (const ev of model.stream(req, signal)) if (ev.type === 'done') break;
     return { ok: true, checked: true, message: '' };
   } catch (e) {
-    if (e instanceof ProviderError && KEY_PROBLEMS.has(e.code)) return { ok: false, checked: true, message: e.message };
+    if (e instanceof ProviderError && KEY_PROBLEMS.has(e.code)) return { ok: false, checked: true, message: e.message, ...(e.code === 'auth' ? { paste: true } : {}) };
     // Offline, a firewall, the provider's servers down, or a timeout: not the key's fault,
     // and not proof that it works either.
     return { ok: true, checked: false, message: e instanceof ProviderError ? e.message : 'The check did not finish.' };

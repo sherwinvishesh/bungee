@@ -1,4 +1,4 @@
-// Snap back table row "deleted files" on this Mac (brief section 14.2/14.6): Bungee's
+// Snap back table row "deleted files" on this Mac: Bungee's
 // file tools move a test file and a test folder from ./sandbox to the real bin through
 // the desktop helper, then snap back puts each one back with the same contents.
 //

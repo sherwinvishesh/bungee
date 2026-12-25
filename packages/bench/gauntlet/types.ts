@@ -149,7 +149,7 @@ export interface SceneInstance<S = Record<string, unknown>> {
 export interface SceneTemplate {
   id: string;
   world: World;
-  /** Toolkit, widgets and situations from Appendix A of the brief. */
+  /** Toolkit, widgets and situations this task covers. */
   tags: string[];
   expected: Expected;
   limits: { steps: number; seconds: number };

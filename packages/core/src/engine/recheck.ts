@@ -1,7 +1,7 @@
 // A "yes" is for what the person saw. The approval can take seconds, and the
 // screen can change meanwhile: a page swaps the button, someone edits the
 // recipient, a list moves its selection, a dialog rewrites its question. Before
-// acting on a yes, Bungee looks again and compares (§10.5, acceptance 17).
+// acting on a yes, Bungee looks again and compares.
 //
 // Compared: the app and window, the target itself (role, name, value, state and
 // place), every field, switch and selection in the window, and the text of the

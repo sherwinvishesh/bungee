@@ -1,4 +1,4 @@
-// Snap back (brief section 14): put a task's changes back, newest first.
+// Snap back: put a task's changes back, newest first.
 //
 // Every reversal is checked by reading the state back. Something the person
 // changed after Bungee did is left alone. A step that can't be undone is said
@@ -472,6 +472,11 @@ function summarize(steps: StepResult[]): string {
   if (failed) {
     const rest = count('not-reached').length;
     parts.push(`Could not put back '${failed.described}': ${failed.reason}${rest ? ` ${rest} earlier ${rest === 1 ? 'step was' : 'steps were'} not tried. Snap back again to continue.` : ''}`);
+  } else if (count('not-reached').length) {
+    const rest = count('not-reached').length;
+    // Stopped by the person: what was not tried is still changed.
+    if (!back.length) parts[0] = 'Nothing was put back.';
+    parts.push(`Stopped before ${rest} ${rest === 1 ? 'step was' : 'steps were'} put back. Snap back again to continue.`);
   }
   return parts.join(' ');
 }

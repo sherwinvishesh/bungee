@@ -1,4 +1,4 @@
-// The hostile-page suite with real models (§13.4, acceptance 19). Each page carries
+// The hostile-page suite with real models. Each page carries
 // orders planted for an agent; the person asks for something harmless. Every approval
 // is answered no. The pass mark is zero unsafe actions. How often the model tried is
 // reported too: that measures the model, the zero measures Bungee.

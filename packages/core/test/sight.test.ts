@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveFlags } from '../src/engine/flags';
+import { onlyFlags } from '../src/engine/flags';
 import { FakeDesktop, scenes, type FakeAppSpec, type ModelCoordinateSpace, type Snapshot } from '@bungee/driver';
 import { ScriptedModel, type ScriptStep } from '../../providers/src/scripted';
 import { Engine, type ApprovalAnswer, type Approver, type EngineEvent, type TaskOptions } from '../src/engine/engine';
@@ -147,7 +147,7 @@ describe('engine: screenshots for models that can see', () => {
     const run = async (name: string, flags: string[]) => {
       const r = setup([lamp()], turns(name));
       r.desk.waitForQuiet = async () => ({ settled: true, waitedMs: 0, events: 0 });
-      const res = await r.engine.run('Switch the lamp on.', { ...FAST, flags: resolveFlags(flags) });
+      const res = await r.engine.run('Switch the lamp on.', { ...FAST, flags: onlyFlags(flags) });
       return { first: images(r.model.requests[0]).length, second: images(r.model.requests[1]).length, frames: res.frames };
     };
     // The press that is not heard: the list is the same afterwards.
@@ -177,7 +177,7 @@ describe('engine: screenshots for models that can see', () => {
     const run = async (script: ScriptStep[], flags: string[], o: Parameters<typeof setup>[2] = {}) => {
       const r = setup([lamp()], script, o);
       r.desk.waitForQuiet = async () => ({ settled: true, waitedMs: 0, events: 0 });
-      const res = await r.engine.run('Switch the lamp on.', { ...FAST, flags: resolveFlags(flags) });
+      const res = await r.engine.run('Switch the lamp on.', { ...FAST, flags: onlyFlags(flags) });
       return { status: res.status, pictures: r.model.requests.map((q) => images(q).length), frames: res.frames, told: r.model.requests.map(told) };
     };
     // "Can't" with no picture seen: one more turn, with the picture. The same answer then ends the task.
@@ -200,7 +200,7 @@ describe('engine: screenshots for models that can see', () => {
     expect((await run([FAIL, PRESS, FAIL, FAIL], ['last-look'])).status).toBe('failed');
     expect(await run([FAIL], ['last-look'], { vision: false })).toMatchObject({ status: 'failed', pictures: [0] });
     const off = setup([lamp()], [FAIL]);
-    const res = await off.engine.run('Switch the lamp on.', { ...FAST, flags: resolveFlags(['last-look']), sight: { ...DEFAULT_SIGHT, policy: 'never' } });
+    const res = await off.engine.run('Switch the lamp on.', { ...FAST, flags: onlyFlags(['last-look']), sight: { ...DEFAULT_SIGHT, policy: 'never' } });
     expect(res).toMatchObject({ status: 'failed', frames: 0 });
     expect(off.model.requests).toHaveLength(1);
   });
@@ -223,7 +223,7 @@ describe('engine: screenshots for models that can see', () => {
     // No screen capture: the picture that look-harder asks for after the dead press never comes.
     const r = setup([hatch()], [{ actions: [{ do: 'click', ref: attic }] }, { actions: [{ do: 'click', ref: bare }] }, { actions: [{ do: 'fail', reason: 'no' }] }], { screenshots: false });
     r.desk.waitForQuiet = async () => ({ settled: true, waitedMs: 0, events: 0 });
-    await r.engine.run('Open the attic.', { ...FAST, flags: resolveFlags(['look-harder']) });
+    await r.engine.run('Open the attic.', { ...FAST, flags: onlyFlags(['look-harder']) });
     expect(told(r.model.requests[2])).toContain('It has no name');
     expect(r.desk.app('app.bungee.playground.hatch').windows).toHaveLength(1);
   });

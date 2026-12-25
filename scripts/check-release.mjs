@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Acceptance check for distribution (prompt §15.3, acceptance item 29):
+// The check a build has to pass before it is released:
 //
 //   1. the packed npm tarball installs with the network off and no scripts,
 //   2. its bungee --version and bungee doctor work,

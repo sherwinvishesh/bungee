@@ -1,4 +1,4 @@
-// Push-to-talk in the real app (brief section 9.5, acceptance 28).
+// Push-to-talk in the real app.
 //
 // Chromium's fake microphone plays a phrase spoken by the system's `say`, so no
 // real microphone is opened and no system permission prompt appears. The

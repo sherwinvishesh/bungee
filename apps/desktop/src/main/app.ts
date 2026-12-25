@@ -36,9 +36,9 @@ import type { PermissionState, PermissionStatus } from '@bungee/driver';
 import type { EngineConfig, EngineModel, FilesConfig, SnapBackHow, SpeechStatus, SubmitOptions, SubmitOutcome, TaskReport, Transcript } from '../shared/engine-protocol';
 import { APPROVE, BAR, ONBOARD, REPORT, SETTINGS, type ApprovalView, type BarView, type PermissionView, type ReportSaved, type ReportView, type TimelineRow, type TimelineView, type VoiceResult, type VoiceStart, type VoiceView } from '../shared/ipc';
 import { beyond } from '../shared/measured';
-import { KINDS, cleanUrl, kindInfo, pullable, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type KeyCheck, type LocalServerView, type KeyStatus, type ModelKind, type ModelStatus, type ProbeView, type SettingsView, type VoiceSettingsView } from '../shared/models';
+import { KINDS, choiceProblem, cleanUrl, kindInfo, pullable, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type KeyCheck, type LocalServerView, type KeyStatus, type ModelKind, type ModelStatus, type ProbeView, type SettingsView, type VoiceSettingsView } from '../shared/models';
 import { KeyStore, NoSecretStore } from './keys';
-import { EngineHost } from './engine-host';
+import { EngineHost, EngineStopped } from './engine-host';
 import { appName, asset, dataDir, helperPath, isRelease, playgroundDataDir, speechModuleDir } from './paths';
 import { cleanAppName, COST_CAP_RANGE, dataFolderProblem, DEFAULT_SHORTCUT, folderProblem, MAX_EXCLUDED_APPS, MAX_FILE_FOLDERS, prettyShortcut, SettingsStore, type Settings } from './settings';
 import { selftestWords, type SelftestReport } from '../shared/selftest';
@@ -158,6 +158,10 @@ const END_WORDS: Record<TaskStatus, { status: string; tone: BarView['tone'] }> =
 
 /** Tests only: the main process refuses every connection off this computer, as the engine does. */
 let mainGuard: NetworkGuard | null = null;
+/** Bungee is on its way out: windows that close now were not closed by the person. */
+let quitting = false;
+/** The person was sent to the Screen Recording switch, and it still reads off. */
+let sentToScreenRecording = false;
 
 export function startApp(): void {
   jsStartedAt = Date.now();
@@ -185,6 +189,7 @@ export function startApp(): void {
   // Bungee lives in the menu bar, so closing its windows never quits it.
   app.on('window-all-closed', () => undefined);
   app.on('before-quit', (e) => {
+    quitting = true;
     if (cleaned) return;
     e.preventDefault();
     void cleanUp().finally(() => {
@@ -216,7 +221,9 @@ async function ready(): Promise<void> {
     // A small menu, so copy, paste and select all work in Bungee's fields. The default one would add reload and developer tools.
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]));
   }
-  settings = new SettingsStore(dataDir());
+  settings = new SettingsStore(dataDir(), (why) => {
+    if (bar) setView({ message: `Couldn’t save your settings: ${why}. They count until Bungee quits.`, tone: 'warn' });
+  });
   // A development build started with BUNGEE_DEV_ENV_KEYS=1 may use keys from its environment (tests);
   // they are never written anywhere. A packaged app only uses keys the person saved.
   keys = new KeyStore(dataDir(), safeStorage, !app.isPackaged && process.env.BUNGEE_DEV_ENV_KEYS === '1' ? process.env : null, settings.get().lockKeys);
@@ -376,6 +383,7 @@ function asks(): AskLog {
  * the switch.
  */
 async function openPermission(pane: Pane): Promise<void> {
+  if (pane === 'screenRecording') sentToScreenRecording = true;
   if (process.platform === 'darwin' && asks().mark(pane)) {
     const asked = await engine.call('request-permission', { kind: pane }, 5000).then(
       () => true,
@@ -399,7 +407,10 @@ async function openPermission(pane: Pane): Promise<void> {
 async function resetPermissions(): Promise<{ ok: boolean; message: string }> {
   const id = process.platform === 'darwin' ? ownBundleId(process.execPath) : null;
   if (!id) return { ok: false, message: 'Only a Bungee app on a Mac has entries to reset.' };
-  const now = await engine.call<PermissionStatus>('permissions', {}, 5000).catch(() => null);
+  // Ask a fresh helper first: the running one can still say "off" for a switch that is on, and
+  // resetting that would throw away what the person has just turned on.
+  const now = await freshPermissions();
+  if (now) setPermissions(now);
   const off = (['accessibility', 'screenRecording'] as const).filter((p) => !now || permissionWord(now[p]) !== 'granted');
   if (off.length === 0) return { ok: true, message: 'Both are on already. Nothing to reset.' };
   for (const pane of off) {
@@ -412,6 +423,23 @@ async function resetPermissions(): Promise<{ ok: boolean; message: string }> {
   await openPermission(off[0] ?? 'accessibility');
   await refreshPermissions();
   return { ok: true, message: 'Removed the old entry. Turn Bungee on again when the system asks, or in the list.' };
+}
+
+/** What macOS says now. Screen Recording is seen only by a new process, so while it reads off the engine is started again. */
+async function freshPermissions(): Promise<PermissionStatus | null> {
+  const now = await engine.call<PermissionStatus>('permissions', {}, 5000).catch(() => null);
+  if (process.platform !== 'darwin' || !now || permissionWord(now.screenRecording) === 'granted' || view.busy) return now;
+  return (await engine.restart().catch(() => null))?.helper?.permissions ?? now;
+}
+
+/** The person is back from System Settings: look again, once each time they return. */
+async function backFromSettings(): Promise<void> {
+  if (!sentToScreenRecording || quitting || view.busy) return;
+  sentToScreenRecording = false;
+  const now = await freshPermissions();
+  if (!now) return;
+  setPermissions(now);
+  if (permissionWord(now.screenRecording) !== 'granted') sentToScreenRecording = true;
 }
 
 async function refreshPermissions(): Promise<void> {
@@ -528,7 +556,7 @@ function openMicrophoneSettings(): void {
   if (url) void shell.openExternal(url).catch(() => undefined);
 }
 
-/** §9.5: one sentence on who hears the person's voice with the current setup. */
+/** One sentence on who hears the person's voice with the current setup. */
 function whoHears(s: Settings): string {
   if (!s.talk) return 'No one: push-to-talk is off, so Bungee never turns on the microphone.';
   const local = 'Only this computer: while you hold the key, your voice becomes text here and the recording is never saved or sent';
@@ -787,8 +815,18 @@ function onEvent(e: EngineEvent): void {
   }
 }
 
+/** A task that could not be started or finished. When the engine itself went away, onProblem has said so in better words. */
+function sayFailed(err: unknown): void {
+  if (err instanceof EngineStopped) {
+    if (view.busy || !view.message) onProblem(err.message);
+    return;
+  }
+  setView({ message: (err as Error).message, tone: 'bad', busy: false });
+}
+
 function onProblem(text: string): void {
-  setView({ message: text, tone: 'bad', busy: false });
+  // A step that was under way is not under way any more.
+  setView({ message: text, tone: 'bad', ...(view.busy ? { status: 'Stopped', step: '' } : {}), busy: false });
   keepDisplayAwake(false);
   overlays.clear();
   for (const w of approvals.values()) w.close();
@@ -946,7 +984,7 @@ function registerIpc(): void {
   ipcMain.on(BAR.submit, (e, raw: unknown) => {
     const t = check.text(raw);
     if (!fromBar(e) || !t) return;
-    submit(t, 'bar').catch((err: unknown) => setView({ message: (err as Error).message, tone: 'bad', busy: false }));
+    submit(t, 'bar').catch(sayFailed);
   });
   ipcMain.on(BAR.acceptOffer, (e) => {
     const o = offered;
@@ -956,7 +994,7 @@ function registerIpc(): void {
     if (o.by === 'drive') settings.update({ mode: 'drive' });
     setView({ ...(o.by === 'drive' ? { mode: 'drive' as const } : {}), offer: null });
     const { text, from, how } = o.request;
-    submit(text, from, { ...how, retry: o.by === 'another' ? 'another' : 'same' }).catch((err: unknown) => setView({ message: (err as Error).message, tone: 'bad', busy: false }));
+    submit(text, from, { ...how, retry: o.by === 'another' ? 'another' : 'same' }).catch(sayFailed);
   });
   ipcMain.on(BAR.stop, (e) => {
     if (fromBar(e)) void stopAll();
@@ -1082,8 +1120,11 @@ function openOnboarding(): void {
   }
   const w = new OnboardingWindow();
   onboardWin = w;
+  w.win.on('focus', () => void backFromSettings());
   w.win.on('closed', () => {
     if (onboardWin === w) onboardWin = null;
+    // Quitting is not finishing. macOS itself offers "Quit & Reopen" half way through the guide.
+    if (quitting) return;
     if (!settings.get().onboarded) settings.update({ onboarded: true });
     void engine.call('cancel-pull', {}, 2000).catch(() => undefined);
     // Set up: the pill takes its place at the bottom of the screen.
@@ -1107,6 +1148,7 @@ function openSettingsWindow(): void {
   }
   const w = new SettingsWindow();
   settingsWin = w;
+  w.win.on('focus', () => void backFromSettings());
   w.win.on('closed', () => {
     if (settingsWin === w) settingsWin = null;
     // A window closed while listening for keys must not leave Bungee without its shortcut.
@@ -1259,7 +1301,8 @@ function registerSettingsIpc(): void {
   });
   ipcMain.handle(SETTINGS.setModel, async (e, raw: unknown) => {
     const c = check.choice(raw);
-    if (!own(e) || !c) return refuse();
+    if (!own(e)) return refuse();
+    if (!c) throw new Error(choiceProblem((raw as { choice?: unknown } | null)?.choice) ?? 'That model can’t be used. Check its name and address.');
     if (view.busy) throw new Error('Stop the current task before changing the model.');
     settings.update({ model: c });
     await applyModel();
@@ -1500,7 +1543,7 @@ function makeTray(): void {
 
 function updateTray(): void {
   if (!tray) return;
-  const pane = (p: string) => () => void engine.call('open-settings', { pane: p }).catch(() => undefined);
+  const pane = (p: Pane) => () => void openPermission(p).catch(() => undefined);
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: view.busy ? `Working: ${view.status}` : `${appName} is ready`, enabled: false },
@@ -1802,9 +1845,9 @@ function agentOptions(preview = false): SubmitOptions {
 
 async function startControl(): Promise<void> {
   const dir = dataDir();
-  const token = writeToken(tokenPath(dir));
-  const server = new ControlServer({ endpoint: controlEndpoint(dir), token, handlers });
   try {
+    const token = writeToken(tokenPath(dir));
+    const server = new ControlServer({ endpoint: controlEndpoint(dir), token, handlers });
     await server.listen();
     control = server;
   } catch (e) {
@@ -1823,7 +1866,7 @@ async function cleanUp(): Promise<void> {
   if (settingsWin?.alive) settingsWin.win.destroy();
   if (reportWin?.alive) reportWin.win.destroy();
   await control?.close().catch(() => undefined);
-  await engine?.shutdown().catch(() => undefined);
+  await engine?.quit().catch(() => undefined);
   overlays?.destroy();
   tray?.destroy();
   tray = null;

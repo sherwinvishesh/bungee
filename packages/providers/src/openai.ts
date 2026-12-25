@@ -137,6 +137,8 @@ export class OpenAIProvider extends HttpProvider {
                 ...(length ? { stop: 'length' as const } : {}),
               };
             }
+            case 'response.refusal.done':
+              throw new ProviderError('bad-request', 'OpenAI declined to answer this request.');
             case 'response.failed':
               throw new ProviderError('server', `OpenAI couldn't finish the reply: ${ev.response.error?.message ?? 'no reason given'}.`);
             case 'error':

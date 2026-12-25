@@ -89,8 +89,8 @@ const KNOWN = [
 // reason; verdict 'concern' keeps the run failing. A match not listed here is a
 // concern until someone reviews it. An entry that no longer matches is reported.
 // The one match found so far was the prompt's rule about screen text, which
-// added two words to the brief's sentence, as one reference does. It now uses
-// the brief's sentence as written (2026-12-20), so nothing needs reviewing.
+// shared two words with one reference. It was reworded (2026-12-20), so nothing
+// needs reviewing.
 const REVIEWED = [];
 
 // ---------------------------------------------------------------------------

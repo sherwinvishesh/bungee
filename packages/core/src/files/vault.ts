@@ -1,5 +1,5 @@
 // The vault: a copy of a file kept before Bungee replaces it, so snap back can
-// put it back (brief section 14.2). It lives in Bungee's app data, readable
+// put it back. It lives in Bungee's app data, readable
 // only by the person, and is trimmed by age and size (section 14.3).
 
 import { constants, promises as fs } from 'node:fs';

@@ -223,6 +223,15 @@ export function retryAfterMs(e: unknown, nowMs = Date.now()): number | null {
   return Number.isFinite(at) ? Math.max(0, at - nowMs) : null;
 }
 
+const NO_CREDIT = /quota|billing|credit|insufficient|exceeded your current/i;
+
+/** "Please retry in 39.5s", "try again in 1m2s", "in 850ms": the wait some vendors put only in the words. */
+export function saidRetryMs(msg: string): number | null {
+  const m = /(?:retry|try again) (?:in|after) (?:(\d+)m(?!s))?\s*(?:(\d+(?:\.\d+)?)\s*(ms|s\b|sec))?/i.exec(msg);
+  if (!m || (!m[1] && !m[2])) return null;
+  return Number(m[1] ?? 0) * 60_000 + Number(m[2] ?? 0) * (m[3]?.toLowerCase() === 'ms' ? 1 : 1000);
+}
+
 function clip(s: string, n = 200): string {
   const one = s.replace(/\s+/g, ' ').trim();
   return one.length > n ? `${one.slice(0, n)}…` : one;
@@ -289,10 +298,15 @@ export function classify(e: unknown, wire: Wire | null, c: ErrorContext, signal?
         c.local ? `${c.vendor} doesn't have ${c.model}.${c.pullHint ? ` ${c.pullHint}` : ''}` : `${c.vendor} has no model called "${c.model}" for this key.`,
       );
     if (status === 429 || status === 402) {
-      if (status === 402 || /quota|billing|credit|insufficient|exceeded your current/i.test(msg))
-        return err('quota', `Your ${c.vendor} account is out of credit or has reached its limit.`);
-      return err('rate-limit', `${c.vendor} is limiting requests right now.`, after);
+      // A limit that lifts within the minute is a matter of waiting, whatever else the message talks about:
+      // some vendors send the same words about quota and billing for "too many this minute" and for "no credit".
+      const soon = status === 429 ? (after ?? saidRetryMs(msg)) : null;
+      const lifts = soon !== null && soon <= 65_000 && !/per ?day|daily|insufficient_quota|credit balance/i.test(msg);
+      if (status === 402 || (!lifts && NO_CREDIT.test(msg))) return err('quota', `Your ${c.vendor} account is out of credit or has reached its limit.`);
+      return err('rate-limit', `${c.vendor} is limiting requests right now.`, soon);
     }
+    // Some vendors answer 400 for an account with no money on it.
+    if (status === 400 && /credit balance|insufficient (?:credit|funds|balance)|billing (?:hard )?limit/i.test(msg)) return err('quota', `Your ${c.vendor} account is out of credit or has reached its limit.`);
     if (status === 413 || /context|too long|too many tokens|maximum.*tokens|token limit/i.test(msg)) return err('context-too-long', `The request was too long for ${c.model}.`);
     if (status === 408) return err('timeout', `${c.vendor} took too long to answer.`);
     if (status >= 500) return err('server', `${c.vendor} had a problem on its side (error ${status}). Try again in a moment.`, after);

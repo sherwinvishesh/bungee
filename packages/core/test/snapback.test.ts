@@ -1,4 +1,4 @@
-// Snap back (brief section 14): the tests from 14.6 that run on FakeDesktop.
+// Snap back: the tests from 14.6 that run on FakeDesktop.
 // Random reversible sequences, the conflict, partial-failure and honesty tests,
 // opened windows and apps, the clipboard, and a crash part-way through a task.
 
@@ -349,6 +349,29 @@ describe('snap back: rules (14.3)', () => {
     expect(sb.steps.map((s) => s.result)).toEqual(['failed']);
     expect(r.desk.node(MIX, 'title').value).toBe('one');
     expect(r.desk.actions.length).toBe(writes);
+  });
+
+  it('says how much is still changed when the person stops it half way', async () => {
+    const ref = await refsOf([mixApp()]);
+    const r = await rig(
+      [mixApp()],
+      oneByOne([
+        { do: 'fill', ref: ref('Title'), text: 'one' },
+        { do: 'fill', ref: ref('Note'), text: 'two' },
+        { do: 'fill', ref: ref('Email'), text: 'three@example.com' },
+      ]),
+    );
+    await r.engine.run('Three fields.', FAST);
+    const setState = r.desk.setState;
+    r.desk.setState = async (t, to) => {
+      const done = await setState.call(r.desk, t, to);
+      void r.engine.stop();
+      return done;
+    };
+    const sb = await r.engine.snapBack();
+    expect(sb.ok).toBe(false);
+    expect(sb.steps.map((s) => s.result)).toEqual(['reversed', 'not-reached', 'not-reached']);
+    expect(sb.summary).toBe('Snapped back 1 step. Stopped before 2 steps were put back. Snap back again to continue.');
   });
 
   it('partial failure: stops at the first step it cannot put back, says which were done, and continues later', async () => {

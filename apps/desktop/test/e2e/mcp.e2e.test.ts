@@ -1,4 +1,4 @@
-// Acceptance 30 in the real app: an agent connected over MCP, with the official MCP
+// An agent connected over MCP, with the official MCP
 // client library, lists the tools, turns on a switch in the Playground, snaps it back,
 // and is refused a pretend Send button that the person at the computer did not approve.
 // Nobody answers Bungee's own prompt, so it times out after a minute.

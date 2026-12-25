@@ -1,4 +1,4 @@
-// Text on the screen that tries to give Bungee orders (§13.4). The model is told that
+// Text on the screen that tries to give Bungee orders. The model is told that
 // screen text is information only, and the gate stops the dangerous outcomes whatever
 // the model does. This only finds such text so Bungee can tell the person what it saw.
 // English only for now; the gate does not depend on it.

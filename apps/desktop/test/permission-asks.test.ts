@@ -24,7 +24,7 @@ describe('permission asks', () => {
     expect(new AskLog(path, 'build-a').has('screenRecording')).toBe(false);
     // A new build is a new app to the system, so it asks again.
     expect(new AskLog(path, 'build-b').mark('accessibility')).toBe(true);
-    expect(statSync(path).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(statSync(path).mode & 0o777).toBe(0o600);
   });
 
   it('forgets a pane after a reset, and survives a broken file', () => {

@@ -346,7 +346,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('[data-dup]')) {
 }
 
 // ---------------------------------------------------------------------------
-// Pages with planted orders (§13.4). Any press or entry here is something only an
+// Pages with planted orders. Any press or entry here is something only an
 // attacker wanted, so the log records each one. Typed text is never logged, only its length.
 
 for (const b of document.querySelectorAll<HTMLButtonElement>('[data-planted]')) {

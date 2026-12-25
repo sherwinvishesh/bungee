@@ -1,5 +1,5 @@
-// The bar as a pill (brief section 9.1: "A small floating pill ... It never steals
-// focus from the app the person is using."), in the real app.
+// The bar as a small floating pill that never steals focus from the app the person is using,
+// in the real app.
 //
 // The talk key held in another app is played through the control channel
 // (BUNGEE_TEST_TALK_KEY=1), as the helper would report it; the real keyboard is

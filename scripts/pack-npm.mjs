@@ -8,10 +8,13 @@
 //
 // --release is where `bungee install` downloads the app from when it is given no address:
 // the folder of a release, https only (http only on this computer, for tests). --repo
-// fills in the package's repository, homepage and issues links. --dest <folder> writes
+// fills in the package's repository, homepage and issues links. --list <file> is that release's
+// bungee-release.json: its SHA-256 goes into the launcher, which then accepts no other list from
+// the address. --dest <folder> writes
 // the tarball somewhere other than ./release/. Nothing is published.
 
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +24,7 @@ import { build } from 'esbuild';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const src = join(root, 'npm', 'bungee-irci');
 const out = join(root, 'build', 'npm', 'bungee-irci');
-const { values: opts } = parseArgs({ options: { release: { type: 'string' }, repo: { type: 'string' }, dest: { type: 'string' } } });
+const { values: opts } = parseArgs({ options: { release: { type: 'string' }, repo: { type: 'string' }, list: { type: 'string' }, dest: { type: 'string' } } });
 const release = resolve(opts.dest ?? join(root, 'release'));
 if (opts.release !== undefined) {
   let u;
@@ -35,6 +38,8 @@ if (opts.release !== undefined) {
   if (!u.pathname.endsWith('/')) u.pathname += '/';
   opts.release = u.href;
 }
+if (opts.list !== undefined && !opts.release) throw new Error('--list belongs to a release address: pass --release too.');
+const listSha = opts.list === undefined ? null : createHash('sha256').update(readFileSync(resolve(opts.list))).digest('hex');
 if (opts.repo !== undefined && !/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(opts.repo)) throw new Error(`--repo must look like owner/name, not ${opts.repo}.`);
 const version = JSON.parse(readFileSync(join(root, 'packages', 'cli', 'package.json'), 'utf8')).version;
 const LIMIT = 1024 * 1024;
@@ -54,7 +59,7 @@ const result = await build({
   sourcemap: false,
   legalComments: 'none',
   banner: { js: '#!/usr/bin/env node' },
-  define: { 'process.env.BUNGEE_BUILD': '"release"', BUNGEE_VERSION: JSON.stringify(version), ...(opts.release ? { BUNGEE_DEFAULT_RELEASE: JSON.stringify(opts.release) } : {}) },
+  define: { 'process.env.BUNGEE_BUILD': '"release"', BUNGEE_VERSION: JSON.stringify(version), ...(opts.release ? { BUNGEE_DEFAULT_RELEASE: JSON.stringify(opts.release) } : {}), ...(listSha ? { BUNGEE_DEFAULT_RELEASE_SHA256: JSON.stringify(listSha) } : {}) },
   metafile: true,
   logLevel: 'warning',
 });

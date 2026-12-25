@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { KeyStore, NoSecretStore, parseKeyFile, type Cipher } from '../src/main/keys';
 import { dataFolderProblem, DEFAULTS, parseSettings, SettingsStore } from '../src/main/settings';
 import * as check from '../src/main/validate';
-import { cleanKey, cleanUrl, DEFAULT_CHOICE, kindInfo, KINDS, parseChoice, pullable } from '../src/shared/models';
+import { choiceProblem, cleanKey, cleanUrl, DEFAULT_CHOICE, kindInfo, KINDS, parseChoice, pullable, typedUrl } from '../src/shared/models';
 
 /** Stands in for Electron's safeStorage: reversible, and visibly not plain text. */
 function fakeCipher(opts: { available?: boolean; backend?: string; broken?: boolean } = {}): Cipher & { calls: number } {
@@ -43,7 +43,7 @@ describe('keys', () => {
     const store = new KeyStore(dir, cipher);
     store.set('openai', KEY);
     const file = join(dir, 'keys.env');
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(readFileSync(file, 'utf8')).toMatch(new RegExp(`^OPENAI_API_KEY=${KEY}$`, 'm'));
     const again = new KeyStore(dir, cipher);
     expect(again.get('openai')).toBe(KEY);
@@ -62,7 +62,7 @@ describe('keys', () => {
     expect(store.get('openai')).toBe(KEY);
     expect(store.get('gemini')).toBe('g-key-123456789');
     expect(store.get('anthropic')).toBeNull();
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(parseKeyFile('OPENAI_API_KEY=\nOPENAI_API_KEY=short')).toEqual({});
   });
 
@@ -82,7 +82,7 @@ describe('keys', () => {
     fresh();
     locked().set('openai', KEY);
     const file = join(dir, 'keys.json');
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(readFileSync(file, 'utf8')).not.toContain(KEY);
     expect(() => statSync(join(dir, 'keys.env'))).toThrow();
     const again = locked();
@@ -228,6 +228,34 @@ describe('the Keychain lock setting', () => {
 });
 
 describe('model choices', () => {
+  it('fills in the scheme people leave out: http near home, https everywhere else', () => {
+    for (const [typed, want] of [
+      ['localhost:1234/v1', 'http://localhost:1234/v1'],
+      [' 192.168.1.5:8080/v1 ', 'http://192.168.1.5:8080/v1'],
+      ['172.20.0.3:8000', 'http://172.20.0.3:8000'],
+      ['studio.local:1234/v1', 'http://studio.local:1234/v1'],
+      ['[::1]:1234', 'http://[::1]:1234'],
+      ['gateway.example/v1', 'https://gateway.example/v1'],
+      ['172.40.0.3:8000', 'https://172.40.0.3:8000'],
+      ['http://gateway.example/v1', 'http://gateway.example/v1'],
+      ['', ''],
+    ] as const) {
+      expect(typedUrl(typed), typed).toBe(want);
+      if (want) expect(cleanUrl(typedUrl(typed)), typed).not.toBeNull();
+    }
+  });
+
+  it('says what is wrong with a choice, and nothing when it is fine', () => {
+    const server = { kind: 'openai-compatible', model: '/models/qwen', baseUrl: 'http://localhost:8000/v1' };
+    expect(choiceProblem(server)).toBeNull();
+    expect(parseChoice(server)).toEqual(server);
+    expect(choiceProblem({ ...server, model: 'my model' })).toMatch(/no spaces/);
+    expect(choiceProblem({ ...server, model: '' })).toMatch(/Type the model/);
+    expect(choiceProblem({ ...server, baseUrl: 'http://localhost:8000/v1?key=1' })).toMatch(/address can’t be used/);
+    // A vendor's model name can become part of an address, so it never starts with a slash.
+    expect(choiceProblem({ kind: 'gemini', model: '/models/x' })).toMatch(/model name/);
+  });
+
   it('cleans server addresses', () => {
     expect(cleanUrl('http://127.0.0.1:11434/')).toBe('http://127.0.0.1:11434');
     expect(cleanUrl(' https://gateway.example/v1// ')).toBe('https://gateway.example/v1');

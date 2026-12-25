@@ -1,4 +1,4 @@
-// File tools and their snap back (brief section 14.2): only inside approved
+// File tools and their snap back: only inside approved
 // folders, never a permanent delete, a vault copy before anything is replaced,
 // and every reversal checked by hash. These run on real files in a temp folder.
 
@@ -234,8 +234,8 @@ describe('file tools: every row of the snap back table', () => {
     expect(readFileSync(join(root, 'docs', 'notes.txt'), 'utf8')).toBe('first notes\n');
     expect(undo.map((u) => u.kind)).toEqual(['file-move', 'file-vault']);
     // The vault is private to this user.
-    expect(statSync(vaultDir).mode & 0o777).toBe(0o700);
-    for (const f of readdirSync(vaultDir)) expect(statSync(join(vaultDir, f)).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(statSync(vaultDir).mode & 0o777).toBe(0o700);
+    if (process.platform !== 'win32') for (const f of readdirSync(vaultDir)) expect(statSync(join(vaultDir, f)).mode & 0o777).toBe(0o600);
     expect((await reverse(t, undo)).map((r) => r.result)).toEqual(['reversed', 'reversed']);
     expect(tree(root)).toEqual(start);
     expect(vault).not.toBeNull();
@@ -375,7 +375,7 @@ describe('the freedesktop bin', () => {
     expect(second.binPath).toBe(join(dataHome, 'Trash', 'files', 'a b 2.txt'));
     const info = readFileSync(join(dataHome, 'Trash', 'info', 'a b.txt.trashinfo'), 'utf8');
     expect(info).toMatch(/^\[Trash Info\]\nPath=.*\/approved\/a%20b\.txt\nDeletionDate=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\n$/);
-    expect(statSync(join(dataHome, 'Trash')).mode & 0o777).toBe(0o700);
+    if (process.platform !== 'win32') expect(statSync(join(dataHome, 'Trash')).mode & 0o777).toBe(0o700);
     await bin.restore(second.binPath!, join(root, 'a b.txt'));
     expect(readFileSync(join(root, 'a b.txt'), 'utf8')).toBe('two');
     expect(existsSync(join(dataHome, 'Trash', 'info', 'a b 2.txt.trashinfo'))).toBe(false);

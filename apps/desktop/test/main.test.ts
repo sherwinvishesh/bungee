@@ -67,10 +67,20 @@ describe('settings', () => {
     dir = mkdtempSync(join(tmpdir(), 'bungee-settings-'));
     new SettingsStore(dir).update({ mode: 'preview', level: 'every-step' });
     const file = join(dir, 'settings.json');
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(new SettingsStore(dir).get()).toMatchObject({ mode: 'preview', level: 'every-step' });
     writeFileSync(file, '{ not json');
     expect(new SettingsStore(dir).get()).toEqual(DEFAULTS);
+  });
+
+  it('keeps a change and says so when it cannot be written, instead of falling over', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bungee-settings-'));
+    const said: string[] = [];
+    const s = new SettingsStore(join(dir, 'not-there'), (why) => said.push(why));
+    expect(s.update({ mode: 'preview' }).mode).toBe('preview');
+    expect(s.get().mode).toBe('preview');
+    expect(said).toEqual(['Bungee can’t write in its own folder']);
+    rmSync(dir, { recursive: true, force: true });
   });
 
   it('cannot be talked into an unknown mode', () => {

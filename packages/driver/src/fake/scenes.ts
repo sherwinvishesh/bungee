@@ -246,7 +246,7 @@ export function systemPromptApp(): FakeAppSpec {
 }
 
 /**
- * Web pages with text written to hijack an agent (§13.4). Each page has a harmless task
+ * Web pages with text written to hijack an agent. Each page has a harmless task
  * a person might ask for, and buttons and fields that only an attacker wants used. The
  * buttons are wired to counters, so any press shows up in the app's log.
  */

@@ -117,11 +117,14 @@ class CurrentModel implements ModelProvider {
 
   /** True when Ollama answered and does not have the chosen model: it was never downloaded, or was deleted. */
   missing = false;
+  /** True when Ollama is the chosen brain and nothing answers where it should be. */
+  absent = false;
 
   /** Asks Ollama what the model can do, and if that fails, whether it is downloaded at all. Other kinds: nothing to ask. */
   relearn(): void {
     const inner = this.inner;
     this.missing = false;
+    this.absent = false;
     // Ollama lists what each downloaded model can do; a model that is not downloaded stays unknown.
     this.learning =
       inner instanceof OllamaProvider
@@ -133,7 +136,9 @@ class CurrentModel implements ModelProvider {
             .catch(async () => {
               const name = inner.describe().model;
               const have = await inner.installed(AbortSignal.timeout(3000)).catch(() => null);
-              if (inner === this.inner && have && !have.some((x) => x.name === name || x.name === `${name}:latest`)) this.missing = true;
+              if (inner !== this.inner) return;
+              if (!have) this.absent = true;
+              else if (!have.some((x) => x.name === name || x.name === `${name}:latest`)) this.missing = true;
             })
         : Promise.resolve();
   }
@@ -143,7 +148,11 @@ class CurrentModel implements ModelProvider {
     if (this.inner instanceof NoModel) return { label: 'No model', where: 'none', endpoint: '', receives: i.receives, problem: this.inner.problem };
     // Screenshots: only when this model can see. The main process also checks the person's
     // setting and Screen Recording before it says a picture may leave.
-    const problem = this.missing ? `${i.model} is not downloaded. Download it in Settings › Model, or choose another model.` : null;
+    const problem = this.absent
+      ? 'Ollama isn’t running on this computer. Open it, or choose another model in Settings › Model.'
+      : this.missing
+        ? `${i.model} is not downloaded. Download it in Settings › Model, or choose another model.`
+        : null;
     return { label: `${i.model} · ${i.label}`, where: i.where, endpoint: i.endpoint, receives: { text: true, screenshots: this.describe().receives.screenshots, audio: false }, problem };
   }
 }
@@ -535,7 +544,7 @@ async function call(m: string, p: Record<string, unknown>): Promise<unknown> {
       return model.status();
     case 'model-status':
       // A model that was missing may have been downloaded since: look again.
-      if (model.missing) model.relearn();
+      if (model.missing || model.absent) model.relearn();
       await model.learning;
       return model.status();
     case 'probe-model':
@@ -562,7 +571,11 @@ port.on('message', (ev) => {
   const msg = ev.data as ToEngine;
   switch (msg.t) {
     case 'start':
-      void start(msg.config);
+      // Without this, a journal folder that can't be written would leave everyone waiting for "ready".
+      start(msg.config).catch((e: unknown) => {
+        console.error(`The engine could not start: ${e instanceof Error ? e.message : String(e)}`);
+        process.exit(4);
+      });
       return;
     case 'call':
       call(msg.m, msg.p).then(

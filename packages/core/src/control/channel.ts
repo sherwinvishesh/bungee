@@ -24,6 +24,8 @@ export class ControlError extends Error {
   constructor(
     readonly code: ControlErrorCode,
     message: string,
+    /** The request never left this process, so nothing can have come of it. */
+    readonly unsent = false,
   ) {
     super(message);
     this.name = 'ControlError';
@@ -283,7 +285,7 @@ export class ControlClient {
   }
 
   call<T = unknown>(m: string, p: Record<string, unknown> = {}, timeoutMs = this.timeoutMs): Promise<T> {
-    if (this.closed) return Promise.reject(new ControlError('closed', 'The connection to Bungee is closed.'));
+    if (this.closed) return Promise.reject(new ControlError('closed', 'The connection to Bungee is closed.', true));
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {

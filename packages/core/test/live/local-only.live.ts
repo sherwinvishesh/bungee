@@ -1,4 +1,4 @@
-// Acceptance 20: with a local provider, nothing leaves this computer during a task.
+// With a local provider, nothing leaves this computer during a task.
 // The network guard is installed before the provider exists, a real task runs on the
 // local model, and the guard must have refused nothing while letting the model's
 // traffic through. The guard is then shown to work by refusing an outside address,

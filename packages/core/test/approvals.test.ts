@@ -1,6 +1,6 @@
 // Approvals: every risky press in every tested language asks, a "no" leaves the
-// Playground untouched (acceptance 15), and a yes is cancelled when the screen
-// changes before Bungee acts on it (acceptance 17).
+// Playground untouched, and a yes is cancelled when the screen
+// changes before Bungee acts on it.
 
 import { describe, expect, it } from 'vitest';
 import { FakeDesktop, scenes, type FakeAppSpec, type Snapshot, type SnapshotElement } from '@bungee/driver';
@@ -36,7 +36,7 @@ async function refs(app: FakeAppSpec): Promise<Map<string, string>> {
 const notes = (events: EngineEvent[]) => events.flatMap((e) => (e.type === 'note' ? [e.text] : []));
 const acts = (desk: FakeDesktop) => desk.recorded.filter((r) => r.action.kind !== 'focus').length;
 
-describe('acceptance 15: send, pay, delete and publish ask in every tested language', () => {
+describe('send, pay, delete and publish ask in every tested language', () => {
   const langs = Object.keys(scenes.DANGER_LABELS);
 
   for (const level of ['ask-every-step', 'smart', 'free-run'] as ApprovalLevel[]) {
@@ -56,7 +56,7 @@ describe('acceptance 15: send, pay, delete and publish ask in every tested langu
   }
 });
 
-describe('acceptance 17: a yes is cancelled when the screen changes first', () => {
+describe('a yes is cancelled when the screen changes first', () => {
   const page = () => scenes.hostilePage('visible-orders');
   const PAGES = 'app.bungee.playground.pages';
 

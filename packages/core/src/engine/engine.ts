@@ -1,5 +1,5 @@
 // The engine: look, ask the model, check each action at the gate, write the
-// journal, act, wait for quiet, check, and repeat (brief section 10.4).
+// journal, act, wait for quiet, check, and repeat.
 //
 // Actions are acted on as soon as each one has parsed, strictly in order. A
 // generation counter drops anything that arrives after a stop, a pause or new
@@ -40,6 +40,8 @@ export interface TaskResult {
   status: TaskStatus;
   /** One or two plain sentences for the person. */
   summary: string;
+  /** The error itself, when something unexpected broke. For whoever looks into it: never shown, and never told to a model. */
+  cause?: string;
   question?: string;
   steps: number;
   turns: number;
@@ -160,6 +162,8 @@ export interface TaskOptions {
   mode: InputMode;
   level: ApprovalLevel;
   maxSteps: number;
+  /** The most requests to the model one task may make. Waits and steps that were turned down use turns, not steps. */
+  maxTurns: number;
   maxMs: number;
   maxCostUsd: number;
   /** Turns in a row without a usable action before giving up. */
@@ -212,6 +216,7 @@ export const DEFAULT_TASK: TaskOptions = {
   mode: 'background',
   level: 'smart',
   maxSteps: 120,
+  maxTurns: 150,
   maxMs: 30 * 60_000,
   maxCostUsd: 1,
   maxEmptyTurns: 3,
@@ -245,6 +250,8 @@ const MOVING_REPEAT_LIMIT = 12;
 /** This many of those in one task, and the task has failed. */
 const STUCK_LIMIT = 3;
 /** Doing one of these again straight after it worked changes nothing (or, for an address, opens it twice). */
+/** US dollars per million tokens, for a cloud model with no known price: about what the dearest common ones cost. */
+const UNKNOWN_PRICE = { input: 3, output: 15 };
 const ONCE: ReadonlySet<ModelAction['do']> = new Set(['fill', 'set', 'check', 'select', 'go']);
 /** Bungee sees for itself whether these worked: the app in front, the address in the browser. */
 const SEEN_FOR_ITSELF: ReadonlySet<ModelAction['do']> = new Set(['open', 'switch', 'go']);
@@ -321,6 +328,8 @@ const BEFORE_MS = 10 * 60_000;
 
 interface Running {
   task: string;
+  /** What the turns have cost at a high guess, for a cloud model whose price is not known. Only the limit reads it. */
+  guessedUsd: number;
   request: string;
   o: TaskOptions;
   ac: AbortController;
@@ -462,7 +471,7 @@ export class Engine {
   }
 
   /**
-   * Snap back (brief 14.4): the last task, the last step ("undo that"), or back to a
+   * Snap back: the last task, the last step ("undo that"), or back to a
    * step. Only when no task is running; the stop controls stop it between steps.
    */
   /** The last task's steps and marks, from the journal. */
@@ -552,7 +561,8 @@ export class Engine {
    */
   steer(text: string, from: 'person' | 'agent' = 'person'): boolean {
     const r = this.run_;
-    if (!r?.hears || !text.trim()) return false;
+    // A task that is being stopped takes nothing more in: the words are the next request.
+    if (!r?.hears || r.ac.signal.aborted || !text.trim()) return false;
     r.steering.push({ text: text.trim(), from });
     // New words may well ask for the same thing again.
     r.settled = null;
@@ -789,6 +799,7 @@ export class Engine {
       toggled: new Map(),
       unseenWords: false,
       barred: null,
+      guessedUsd: 0,
       look: null,
       paused: false,
       pressedKeys: false,
@@ -801,11 +812,11 @@ export class Engine {
     this.generation += 1;
     const unsubscribe = this.d.driver.onUserInput((e) => this.onUserInput(e));
     const timer = setTimeout(() => void this.stop('time'), o.maxMs);
-    this.d.journal.startTask(task, { request, provider, level: o.level, mode: o.mode });
-    this.emit({ type: 'task-start', task, request, mode: o.mode, level: o.level });
-
     let result: TaskResult;
     try {
+      // Nothing is done that can't be written down first, so a journal that can't be written ends the task here.
+      this.emit({ type: 'task-start', task, request, mode: o.mode, level: o.level });
+      this.d.journal.startTask(task, { request, provider, level: o.level, mode: o.mode });
       result = await body(r);
     } catch (err) {
       if (err instanceof DriverError && err.code === 'died') {
@@ -817,8 +828,8 @@ export class Engine {
       else {
         // The driver died or something unexpected broke: stop safely and say so.
         await this.d.driver.releaseAll().catch(() => undefined);
-        const msg = err instanceof Error ? err.message : String(err);
-        result = { ...this.result(r, 'failed', `Bungee stopped because something went wrong: ${msg}`), offer: 'again' };
+        const { said, again } = wentWrong(err);
+        result = { ...this.result(r, 'failed', said), cause: err instanceof Error ? err.message : String(err), ...(again ? { offer: 'again' as const } : {}) };
       }
     } finally {
       r.hears = false;
@@ -827,7 +838,12 @@ export class Engine {
       unsubscribe();
     }
     result = handBack(r, result);
-    this.d.journal.endTask(task, result.status, result.summary);
+    // Whatever becomes of the last line in the journal, the task is over: left set, every later request would wait for it.
+    try {
+      this.d.journal.endTask(task, result.status, result.summary);
+    } catch {
+      this.emit({ type: 'note', task, text: 'Bungee could not write the end of this task in its journal. The disk may be full.' });
+    }
     this.run_ = null;
     this.setState(task, 'idle');
     this.emit({ type: 'task-end', task, result });
@@ -867,8 +883,12 @@ export class Engine {
         await this.waitForResume(r);
         notes.push('The person used the mouse or keyboard for a moment, so your last action may not have happened, and the screen may be different. Go by the screen below.');
       }
-      if (r.steps >= r.o.maxSteps) return this.result(r, 'limit', `Stopped after ${r.steps} steps, the most one task may take.`);
-      if ((r.usage.costUsd ?? 0) > r.o.maxCostUsd) return this.result(r, 'limit', `Stopped because this task reached its cost limit of US$${r.o.maxCostUsd.toFixed(2)}.`);
+      // What the person said while the last turn ran would be lost with the task, so they are told.
+      const unheard = r.steering.length ? ' What you said last was not started: say it again.' : '';
+      if (r.steps >= r.o.maxSteps) return this.result(r, 'limit', `Stopped after ${r.steps} steps, the most one task may take.${unheard}`);
+      if (r.turns >= r.o.maxTurns) return this.result(r, 'limit', `Stopped after asking the model ${r.turns} times, the most one task may.${unheard}`);
+      if ((r.usage.costUsd ?? 0) > r.o.maxCostUsd) return this.result(r, 'limit', `Stopped because this task reached its cost limit of US$${r.o.maxCostUsd.toFixed(2)}.${unheard}`);
+      if (r.guessedUsd > r.o.maxCostUsd) return this.result(r, 'limit', `Stopped because this task may have reached your cost limit of US$${r.o.maxCostUsd.toFixed(2)}. Bungee does not know this model's price, so it counts at a high one.${unheard}`);
 
       // 1. Look.
       this.setState(r.task, 'looking');
@@ -1319,7 +1339,7 @@ export class Engine {
 
     const titles = a.do === 'go' && browser ? await this.titlesOf(browser.appId) : new Set<string>();
     const driverAction: DriverAction | { problem: string } =
-      a.do === 'drag' ? (onto && res.target ? { kind: 'drag', target: res.target, onto: onto.target, ...(a.edge ? { edge: a.edge } : {}) } : { problem: 'nothing to drag' }) : await this.toDriverAction(a, res, el, app && !app.isOwn ? app.appId : null, r.o.flags['plus-key'] === true);
+      a.do === 'drag' ? (onto && res.target ? { kind: 'drag', target: res.target, onto: onto.target, ...(a.edge ? { edge: a.edge } : {}) } : { problem: 'nothing to drag' }) : await this.toDriverAction(a, res, el, app && !app.isOwn ? app.appId : null, r.o, r.o.flags['plus-key'] === true);
     let receipt: ActionReceipt;
     if ('problem' in driverAction) {
       receipt = { ok: false, delivered: 'none', reason: 'target-gone', detail: driverAction.problem, elapsedMs: 0 };
@@ -1351,7 +1371,8 @@ export class Engine {
       return { kind: 'not-acted', note };
     }
 
-    const quiet = await this.d.driver.waitForQuiet(r.o.quiet);
+    // The step is done by now. Not hearing whether the app has settled is no reason to fail the task.
+    const quiet = await this.settled(r);
     const check = a.do === 'go' && browser ? await this.checkWentTo(r, a.url, browser, titles) : await this.check(r, a, res.target, quiet.events, before, snap, receipt);
     // `shortcut-looks`: a shortcut that may open something ends the reply's steps, so the next one is chosen on the screen it left.
     const combo = a.do === 'key' ? parseCombo(a.keys) : null;
@@ -1560,7 +1581,7 @@ export class Engine {
       this.d.journal.outcome(r.task, step, { ok: false, reason: receipt.reason ?? 'driver-error' });
       return failureNote(described, receipt);
     }
-    await this.d.driver.waitForQuiet(r.o.quiet);
+    await this.settled(r);
     const front = await this.frontmostApp();
     const undo: Undo[] = (receipt.created?.windows ?? []).flatMap((w) => (front ? [{ kind: 'close-window' as const, appId: front.appId, window: w }] : []));
     if (frontmost) undo.push({ kind: 'activate-app', appId: frontmost.appId });
@@ -1591,7 +1612,7 @@ export class Engine {
   }
 
   /** `appId` is the app the step was decided for. Clicks at a point and key presses carry it, so they cannot land in another app. */
-  private async toDriverAction(a: ModelAction, res: Extract<ReturnType<typeof resolveTarget>, { ok: true }>, el: SnapshotElement | null, appId: string | null, plusKey = false): Promise<DriverAction | { problem: string }> {
+  private async toDriverAction(a: ModelAction, res: Extract<ReturnType<typeof resolveTarget>, { ok: true }>, el: SnapshotElement | null, appId: string | null, o: TaskOptions, plusKey = false): Promise<DriverAction | { problem: string }> {
     const t = res.target;
     switch (a.do) {
       case 'click': {
@@ -1623,7 +1644,7 @@ export class Engine {
         return { kind: 'scroll', ...(t ? { target: t } : {}), direction: a.direction, amount: a.amount ?? 5 };
       case 'open':
       case 'switch': {
-        const found = await this.findApp(a.app);
+        const found = await this.findApp(a.app, o);
         if (found?.running) return { kind: 'activateApp', appId: found.running.appId };
         if (found) return { kind: 'openApp', name: found.name };
         // A bundle id ("com.apple.TextEdit") is the helper's to look up.
@@ -2082,11 +2103,21 @@ export class Engine {
     }
   }
 
+  /** Waits until the app is quiet after a step. Only a helper that has died ends the task here. */
+  private settled(r: Running): ReturnType<DesktopDriver['waitForQuiet']> {
+    return this.d.driver.waitForQuiet(r.o.quiet).catch((e: unknown) => {
+      if (e instanceof DriverError && e.code === 'died') throw e;
+      return { settled: false, waitedMs: 0, events: 0 };
+    });
+  }
+
   private addUsage(r: Running, u: Usage): void {
     r.usage.inputTokens += u.inputTokens;
     r.usage.outputTokens += u.outputTokens;
     if (u.cachedInputTokens) r.usage.cachedInputTokens = (r.usage.cachedInputTokens ?? 0) + u.cachedInputTokens;
     if (u.costUsd) r.usage.costUsd = (r.usage.costUsd ?? 0) + u.costUsd;
+    // A cloud model whose price is not known must not make the person's limit mean nothing.
+    else if (u.costUsd === undefined && this.d.model.describe().where === 'cloud') r.guessedUsd += (u.inputTokens * UNKNOWN_PRICE.input + u.outputTokens * UNKNOWN_PRICE.output) / 1_000_000;
     this.emit({ type: 'usage', task: r.task, usage: u, total: { ...r.usage } });
   }
 
@@ -2324,6 +2355,23 @@ function failureReason(r: ActionReceipt): string {
   // An app or a control that can't be found says why in its own words.
   if (r.reason === 'target-gone' && r.detail) return r.detail.replace(/^No /, 'no ').replace(/\.$/, '');
   return `${why[r.reason ?? 'driver-error'] ?? 'it failed'}${r.detail ? ` (${r.detail})` : ''}`;
+}
+
+/**
+ * An unexpected error in words a person can use. Its own text can hold a file path, a method name or
+ * a time in milliseconds, and the summary is shown, kept, and told to the model with the next task.
+ */
+export function wentWrong(err: unknown): { said: string; again: boolean } {
+  if (err instanceof DriverError) {
+    if (err.code === 'permission') return { said: 'Bungee stopped because macOS no longer lets it see or control apps. Turn Bungee on again in Privacy & Security, under Accessibility.', again: false };
+    if (err.code === 'timeout') return { said: 'Bungee stopped because the app or the desktop helper took too long to answer.', again: true };
+    if (err.code === 'unsupported') return { said: 'Bungee stopped because this computer does not offer something the task needs.', again: false };
+    return { said: 'Bungee stopped because the desktop helper gave an answer it could not use.', again: true };
+  }
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  if (code === 'ENOSPC') return { said: 'Bungee stopped because the disk is full, so it could not write down its steps. Free some space and try again.', again: true };
+  if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS' || code === 'ENOENT') return { said: 'Bungee stopped because it could not write in its own folder. Run bungee doctor to see where that is.', again: true };
+  return { said: 'Bungee stopped because something unexpected went wrong inside it.', again: true };
 }
 
 function failureNote(described: string, r: ActionReceipt): string {

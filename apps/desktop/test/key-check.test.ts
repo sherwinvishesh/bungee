@@ -27,7 +27,7 @@ describe('checking a key just saved', () => {
     ['quota', 'This OpenAI account has no credit left.'],
     ['model-missing', 'This key cannot use gpt-6-luna.'],
   ] as const)('reports a %s problem as the key’s, with the provider’s words', async (code, message) => {
-    expect(await checkKey(model(new ProviderError(code, message)), signal)).toEqual({ ok: false, checked: true, message });
+    expect(await checkKey(model(new ProviderError(code, message)), signal)).toEqual({ ok: false, checked: true, message, ...(code === 'auth' ? { paste: true } : {}) });
   });
 
   it.each(['network', 'timeout', 'server', 'rate-limit'] as const)('after a %s error, says the key could not be checked, not that it works', async (code) => {

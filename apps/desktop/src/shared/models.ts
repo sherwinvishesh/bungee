@@ -109,12 +109,40 @@ export function cleanUrl(v: unknown): string | null {
   return u.toString().replace(/\/+$/, '');
 }
 
+/**
+ * An address as people type it, with the scheme they left out: http for this computer and the home
+ * network, https for anything else, so a key never goes over the open internet unprotected by accident.
+ */
+export function typedUrl(v: string): string {
+  const s = v.trim();
+  if (!s || /^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return s;
+  const host = (/^\[[^\]]*\]|^[^/:?#]*/.exec(s)?.[0] ?? '').toLowerCase();
+  const near = host === 'localhost' || host.startsWith('[') || !host.includes('.') || host.endsWith('.local') || /^(?:127|10|192\.168|169\.254|172\.(?:1[6-9]|2\d|3[01]))\./.test(host);
+  return `${near ? 'http' : 'https'}://${s}`;
+}
+
+/** What is wrong with a model choice, in words that say what to change; null when nothing is. */
+export function choiceProblem(raw: unknown): string | null {
+  const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const info = KINDS.find((k) => k.kind === o.kind);
+  if (!info) return 'Choose where the model runs first.';
+  if (typeof o.model !== 'string' || !o.model.trim()) return 'Type the model’s name.';
+  if (!nameOk(info.kind, o.model.trim())) return 'That model name can’t be used. Copy it exactly as the server lists it: no spaces, and at most 128 characters.';
+  if (o.baseUrl !== undefined && o.baseUrl !== '' && info.takesUrl && !cleanUrl(o.baseUrl)) return 'That address can’t be used. It should look like http://localhost:1234/v1, with nothing after a ? or #, and no name or password in it.';
+  return null;
+}
+
+/** Some servers name a model by the folder it was loaded from. Only a name sent inside a request may start with a slash. */
+function nameOk(kind: ModelKind, model: string): boolean {
+  return MODEL_NAME.test(kind === 'openai-compatible' ? model.replace(/^\//, '') : model) && model.length <= 128;
+}
+
 /** Anything unreadable falls back to the default choice; a bad optional value is dropped. */
 export function parseChoice(raw: unknown): ModelChoice {
   const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const info = KINDS.find((k) => k.kind === o.kind);
   if (!info) return { ...DEFAULT_CHOICE };
-  const model = typeof o.model === 'string' && MODEL_NAME.test(o.model.trim()) ? o.model.trim() : info.defaultModel;
+  const model = typeof o.model === 'string' && nameOk(info.kind, o.model.trim()) ? o.model.trim() : info.defaultModel;
   const out: ModelChoice = { kind: info.kind, model };
   const url = info.takesUrl ? cleanUrl(o.baseUrl) : null;
   if (url) out.baseUrl = url;
@@ -163,6 +191,8 @@ export interface KeyCheck {
   ok: boolean;
   checked: boolean;
   message: string;
+  /** The key itself is wrong, so pasting it again is the fix. An account with no credit needs something else. */
+  paste?: boolean;
 }
 
 export interface ProbeView {

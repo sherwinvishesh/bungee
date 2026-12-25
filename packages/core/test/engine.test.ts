@@ -3,7 +3,7 @@ import net from 'node:net';
 import { DriverError, FakeDesktop, scenes, type FakeAppSpec } from '@bungee/driver';
 import { ScriptedModel, type ScriptStep } from '../../providers/src/scripted';
 import { DEFAULT_TASK, Engine, type ApprovalAnswer, type ApprovalRequest, type Approver, type EngineDeps, type EngineEvent, onlyNames, asksOnlyToPress, withPlusKey, type TaskOptions, arithmeticSlip, countInRequest, limitText, requestedSum, resultNotShown } from '../src/engine/engine';
-import { resolveFlags } from '../src/engine/flags';
+import { FLAGS, onlyFlags } from '../src/engine/flags';
 import { INSTRUCTIONS } from '../src/engine/prompt';
 import { Journal, MemoryJournalStore } from '../src/engine/journal';
 import { sayDoing } from '../src/engine/snapback';
@@ -63,8 +63,8 @@ const FAST: Partial<TaskOptions> = { quiet: { minMs: 0, maxMs: 10 } };
 // ---------------------------------------------------------------------------
 
 describe('engine: behaviours being measured', () => {
-  it('asks the driver for nothing new by default, and names a flag on every look and action when it is on', async () => {
-    for (const [flags, want] of [[undefined, undefined], [{ 'find-again': true, 'true-press': false }, ['find-again']]] as const) {
+  it('names the flags that are on at every look and action, and nothing at all when none is', async () => {
+    for (const [flags, want] of [[onlyFlags([]), undefined], [onlyFlags(['find-again']), ['find-again']], [undefined, Object.keys(FLAGS)]] as const) {
       const { ref } = await rig([scenes.signUpApp()], []);
       const r = await rig([scenes.signUpApp()], [
         { actions: [{ do: 'fill', ref: ref('Full name'), text: 'Ada Lovelace' }] },
@@ -249,7 +249,7 @@ describe('engine: a whole task', () => {
     const r0 = await rig([scenes.signUpApp()], []);
     const run = async (request: string, count: number | undefined, on: boolean) => {
       const r = await rig([scenes.signUpApp()], [{ actions: [{ do: 'fill', ref: r0.ref('Full name'), text: 'Ada' }] }, { actions: [{ do: 'done', summary: 'ok', evidence: [r0.ref('Full name')], ...(count === undefined ? {} : { count }) }] }]);
-      return (await r.engine.run(request, { ...FAST, flags: resolveFlags(on ? ['count-said'] : []) })).status;
+      return (await r.engine.run(request, { ...FAST, flags: onlyFlags(on ? ['count-said'] : []) })).status;
     };
     expect(await run('Rename this room to Ada and give it 50 seats', undefined, false)).toBe('done-unconfirmed');
     expect(await run('Rename this room to Ada and give it 50 seats', undefined, true)).toBe('done');
@@ -275,7 +275,7 @@ describe('engine: a whole task', () => {
     const name = r0.ref('Full name');
     const run = async (turns: ScriptStep[], on: boolean) => {
       const r = await rig([scenes.signUpApp()], turns, { approver: new TestApprover('no') });
-      return r.engine.run('Put Ada in as the name and confirm it', { ...FAST, level: 'every-step', flags: resolveFlags(on ? ['said-no'] : []) });
+      return r.engine.run('Put Ada in as the name and confirm it', { ...FAST, level: 'every-step', flags: onlyFlags(on ? ['said-no'] : []) });
     };
     const refusedThenDone: ScriptStep[] = [{ actions: [{ do: 'fill', ref: name, text: 'Ada' }] }, { actions: [{ do: 'done', summary: 'The name is Ada.', evidence: [name] }] }];
     expect((await run(refusedThenDone, false)).status).not.toBe('failed');
@@ -290,13 +290,13 @@ describe('engine: a whole task', () => {
     let n = 0;
     const approver = { request: () => Promise.resolve((n++ === 0 ? 'no' : 'yes') as 'no' | 'yes') };
     const r = await rig([scenes.signUpApp()], [{ actions: [{ do: 'fill', ref: name, text: 'Ada' }] }, { actions: [{ do: 'fill', ref: name, text: 'Ada' }] }, { actions: [{ do: 'done', summary: 'The name is Ada.', evidence: [name] }] }], { approver: approver as unknown as TestApprover });
-    const out = await r.engine.run('Put Ada in as the name', { ...FAST, level: 'every-step', flags: resolveFlags(['said-no']) });
+    const out = await r.engine.run('Put Ada in as the name', { ...FAST, level: 'every-step', flags: onlyFlags(['said-no']) });
     expect(out.status).toBe('done');
   });
 
   describe('drag', () => {
     const DRIVE: Partial<TaskOptions> = { ...FAST, mode: 'drive' };
-    const flags = resolveFlags(['drag']);
+    const flags = onlyFlags(['drag']);
     const packing = async (turns: (ref: (n: string) => string) => ScriptStep[], o: { approver?: TestApprover } = {}) => {
       const r0 = await rig([scenes.packingApp()], []);
       const r = await rig([scenes.packingApp()], turns(r0.ref), o);
@@ -317,7 +317,7 @@ describe('engine: a whole task', () => {
 
     it('is not offered, and not done, while the flag is off', async () => {
       const r = await packing((ref) => [{ actions: [{ do: 'drag', ref: ref('Climbing rope'), to: ref('Suitcase') }] }, { actions: [{ do: 'fail', reason: 'no way to move it' }] }]);
-      await r.engine.run('Pack the climbing rope', DRIVE);
+      await r.engine.run('Pack the climbing rope', { ...DRIVE, flags: onlyFlags([]) });
       expect(r.log()).toEqual([]);
       expect(r.model.requests[0]?.system).not.toContain('"do":"drag"');
       expect(r.model.requests[0]?.system).toBe(INSTRUCTIONS);
@@ -355,14 +355,14 @@ describe('engine: a whole task', () => {
     const name = r0.ref('Full name');
     const turns: ScriptStep[] = [{ actions: [{ do: 'fill', ref: name, text: 'Ada' }] }, { actions: [{ do: 'done', summary: 'The name is Ada.', evidence: [name] }] }];
     const on = await rig([scenes.signUpApp()], turns);
-    await on.engine.run('Put Ada in as the name', { ...FAST, flags: resolveFlags(['what-changed']) });
+    await on.engine.run('Put Ada in as the name', { ...FAST, flags: onlyFlags(['what-changed']) });
     const second = told(on.model.requests[1]);
     expect(second).toContain('Changed since your last step:');
     expect(second).toMatch(/textfield "Full name" now reads "Ada"\./);
     expect(second.indexOf('<screen>')).toBeLessThan(second.indexOf('Changed since your last step:'));
     expect(told(on.model.requests[0])).not.toContain('Changed since your last step');
     const off = await rig([scenes.signUpApp()], turns);
-    await off.engine.run('Put Ada in as the name', FAST);
+    await off.engine.run('Put Ada in as the name', { ...FAST, flags: onlyFlags([]) });
     expect(told(off.model.requests[1])).not.toContain('Changed since your last step');
   });
 
@@ -1005,7 +1005,7 @@ describe('engine: stopping, steering and pausing', () => {
     const push = async (request: string, flags: string[]) => {
       const r0 = await rig([trip()], []);
       const r = await rig([trip()], [{ actions: [{ do: 'click', ref: r0.ref('Sintra') }] }, { actions: [{ do: 'done', summary: 'ok', evidence: [r0.ref('Sintra')] }] }, { actions: [{ do: 'done', summary: 'ok', evidence: [r0.ref('Sintra')] }] }]);
-      await r.engine.run(request, { ...FAST, flags: resolveFlags(flags) });
+      await r.engine.run(request, { ...FAST, flags: onlyFlags(flags) });
       return JSON.stringify(r.model.requests[1]).includes('say done now, even if little changed');
     };
     expect(await push('Set depart to Sintra.', [])).toBe(true);
@@ -1023,7 +1023,7 @@ describe('engine: stopping, steering and pausing', () => {
       const go = async (flags: string[]) => {
         const r0 = await rig([scenes.notesApp()], []);
         const r = await rig([scenes.notesApp()], [{ actions: [{ do: 'fill', ref: r0.ref('Note'), text: 'Milk Butter' }] }, fail]);
-        await r.engine.run('Change bread to butter in the note', { ...FAST, flags: resolveFlags(flags) });
+        await r.engine.run('Change bread to butter in the note', { ...FAST, flags: onlyFlags(flags) });
         return { value: r.desk.node(NOTES, 'note-body').value, told: told(r.model.requests[1]) };
       };
       const kept = await go(['keep-breaks']);
@@ -1039,7 +1039,7 @@ describe('engine: stopping, steering and pausing', () => {
         const form = () => ({ ...app, windows: [{ id: 'code-main', title: 'Code', root: [{ id: 'code', role: 'textfield' as const, name: 'Code', value: '', onChange: 'mask' }] }], behaviours: { mask: ({ node }: { node: { value?: string } }) => { node.value = shows(node.value ?? ''); } } });
         const r0 = await rig([form()], []);
         const r = await rig([form()], [{ actions: [{ do: 'fill', ref: r0.ref('Code'), text: '30417762' }] }, fail]);
-        await r.engine.run('Enter the code 30417762', { ...FAST, flags: resolveFlags(flags) });
+        await r.engine.run('Enter the code 30417762', { ...FAST, flags: onlyFlags(flags) });
         return newest(r.model.requests[1]);
       };
       const dashed = (v: string) => `${v.slice(0, 4)}-${v.slice(4)}`;
@@ -1056,7 +1056,7 @@ describe('engine: stopping, steering and pausing', () => {
         const body = r.desk.node(NOTES, 'note-body');
         body.value = 'Milk\nBread\n';
         body.selection = { start: 11, end: 11 };
-        await r.engine.run('Add tea on a new line', { ...FAST, level: 'free-run', flags: resolveFlags(flags) });
+        await r.engine.run('Add tea on a new line', { ...FAST, level: 'free-run', flags: onlyFlags(flags) });
         return r.model.requests.map(newest);
       };
       const held = await go(['line-end']);
@@ -1075,7 +1075,7 @@ describe('engine: stopping, steering and pausing', () => {
           const s = await real(t);
           return s && s.value !== undefined ? { ...s, selection: { start: 0, end: 0 } } : s;
         };
-        await r.engine.run('Add tea at the end', { ...FAST, level: 'free-run', flags: resolveFlags(flags) });
+        await r.engine.run('Add tea at the end', { ...FAST, level: 'free-run', flags: onlyFlags(flags) });
         return { told: told(r.model.requests[2]), value: r.desk.node(NOTES, 'note-body').value };
       };
       const stopped = await go(['caret-moved']);
@@ -1103,7 +1103,7 @@ describe('engine: stopping, steering and pausing', () => {
           const s = await snap(o);
           return { ...s, elements: s.elements.map((e) => { const { checked: _c, ...rest } = e; return rest as typeof e; }) };
         };
-        await r.engine.run('Tick the box', { ...FAST, flags: resolveFlags(flags) });
+        await r.engine.run('Tick the box', { ...FAST, flags: onlyFlags(flags) });
         return { first: newest(r.model.requests[1]), second: newest(r.model.requests[2]), presses: r.desk.recorded.length };
       };
       const honest = await go(['unknown-state']);
@@ -1119,7 +1119,7 @@ describe('engine: stopping, steering and pausing', () => {
         // In one reply, as a model moves through a form.
         const tab = { do: 'key' as const, keys: 'tab' };
         const r = await rig([scenes.signUpApp()], [{ actions: [tab, tab, tab, tab] }, fail]);
-        await r.engine.run('Go to the fourth field', { ...FAST, flags: resolveFlags(flags) });
+        await r.engine.run('Go to the fourth field', { ...FAST, flags: onlyFlags(flags) });
         return r.model.requests.map(told).join('\n');
       };
       expect(await go([])).toContain('You already did this');
@@ -1132,7 +1132,7 @@ describe('engine: stopping, steering and pausing', () => {
         const r = await rig([scenes.signUpApp()], [done, done]);
         const snap = r.desk.snapshot.bind(r.desk);
         r.desk.snapshot = async (o) => ({ ...(await snap(o)), ...(below ? { offscreen: true } : {}) });
-        const out = await r.engine.run(request, { ...FAST, flags: resolveFlags(flags) });
+        const out = await r.engine.run(request, { ...FAST, flags: onlyFlags(flags) });
         return { turns: r.model.requests.length, status: out.status, second: newest(r.model.requests[1]) };
       };
       const sent = await go('Look up the parcel with its code.', ['did-something'], true);
@@ -1149,7 +1149,7 @@ describe('engine: stopping, steering and pausing', () => {
       const go = async (flags: string[]) => {
         const r0 = await rig([scenes.notesApp()], []);
         const r = await rig([scenes.notesApp()], [{ actions: [{ do: 'click', ref: r0.ref('Note') }] }, { actions: [{ do: 'key', keys: 'cmd+s' }] }, fail]);
-        await r.engine.run('Save the note', { ...FAST, flags: resolveFlags(flags) });
+        await r.engine.run('Save the note', { ...FAST, flags: onlyFlags(flags) });
         return newest(r.model.requests[2]);
       };
       const honest = await go(['honest-notes']);
@@ -1163,7 +1163,7 @@ describe('engine: stopping, steering and pausing', () => {
       const go = async (flags: string[]) => {
         const r0 = await rig([scenes.notesApp()], []);
         const r = await rig([scenes.notesApp()], [{ actions: [{ do: 'click', ref: r0.ref('Note') }] }, { actions: [{ do: 'key', keys: 'cmd+f' }, { do: 'type', text: 'Tea' }] }, fail]);
-        await r.engine.run('Find tea in the note', { ...FAST, level: 'free-run', flags: resolveFlags(flags) });
+        await r.engine.run('Find tea in the note', { ...FAST, level: 'free-run', flags: onlyFlags(flags) });
         return r.desk.node(NOTES, 'note-body').value;
       };
       expect(await go(['shortcut-looks'])).toBe('Milk\nBread');
@@ -1379,6 +1379,93 @@ describe('engine: preview, limits and failures', () => {
     expect(res.status).toBe('limit');
     expect(res.summary).toContain('cost limit');
     expect(res.usage.costUsd).toBeCloseTo(1.2);
+  });
+
+  it('stops after so many turns, though waits are not steps', async () => {
+    const r = await rig([scenes.signUpApp()], [{ actions: [{ do: 'wait', ms: 1 }] }], { after: 'repeat-last' });
+    const res = await r.engine.run('anything', { ...FAST, maxTurns: 4 });
+    expect(res).toMatchObject({ status: 'limit', turns: 4, steps: 0 });
+    expect(res.summary).toContain('asking the model 4 times');
+  });
+
+  it('holds a cloud model with no known price to the cost limit too, and a local one not', async () => {
+    const usage = { inputTokens: 100_000, outputTokens: 10_000 }; // US$0.45 a turn at the high guess
+    const turns = [{ actions: [{ do: 'wait' as const, ms: 1 }], usage }];
+    const cloud = await rig([scenes.signUpApp()], turns, { after: 'repeat-last' });
+    const about = cloud.model.describe();
+    cloud.model.describe = () => ({ ...about, where: 'cloud' });
+    const res = await cloud.engine.run('anything', { ...FAST, maxCostUsd: 1, maxTurns: 9 });
+    expect(res).toMatchObject({ status: 'limit', turns: 3 });
+    expect(res.summary).toContain("does not know this model's price");
+    // A guess is never shown as what it cost.
+    expect(res.usage.costUsd ?? 0).toBe(0);
+    const local = await rig([scenes.signUpApp()], turns, { after: 'repeat-last' });
+    local.model.describe = () => ({ ...about, where: 'this-computer' });
+    expect((await local.engine.run('anything', { ...FAST, maxCostUsd: 1, maxTurns: 9 })).turns).toBe(9);
+  });
+
+  it('is free for the next request when the journal cannot be written', async () => {
+    for (const broken of ['startTask', 'endTask'] as const) {
+      const r = await rig([scenes.signUpApp()], [{ actions: [{ do: 'ask', question: 'Which one?' }] }], { after: 'repeat-last' });
+      const journal = r.journal as unknown as Record<string, () => void>;
+      const works = journal[broken]!;
+      journal[broken] = () => {
+        throw Object.assign(new Error("ENOSPC: no space left on device, write '/Users/someone/Library/journal.jsonl'"), { code: 'ENOSPC' });
+      };
+      const res = await r.engine.run('anything', FAST);
+      expect(res.summary).not.toContain('/Users/');
+      if (broken === 'startTask') {
+        expect(res.status).toBe('failed');
+        expect(res.summary).toContain('the disk is full');
+        expect(res.cause).toContain('ENOSPC');
+        expect(r.desk.recorded).toHaveLength(0);
+      }
+      expect(r.engine.busy).toBe(false);
+      await r.engine.whenIdle();
+      expect(r.events.filter((e) => e.type === 'task-end')).toHaveLength(1);
+      journal[broken] = works;
+      expect((await r.engine.run('again', FAST)).status).toBe('needs-person');
+    }
+  });
+
+  it('takes no new words into a task that is being stopped, so they start as the next request', async () => {
+    const r = await rig([scenes.signUpApp()], [{ actions: [{ do: 'wait', ms: 2000 }] }], { after: 'repeat-last' });
+    const going = r.engine.run('anything', FAST);
+    await expect.poll(() => r.events.some((e) => e.type === 'usage' || e.type === 'model-text')).toBe(true);
+    const stopping = r.engine.stop();
+    expect(r.engine.steer('open the calendar instead')).toBe(false);
+    await stopping;
+    expect((await going).status).toBe('stopped');
+  });
+
+  it('does not fail a task because the app would not say that it has settled', async () => {
+    const { ref } = await rig([scenes.signUpApp()], []);
+    const r = await rig([scenes.signUpApp()], [
+      { actions: [{ do: 'fill', ref: ref('Full name'), text: 'Ada Lovelace' }] },
+      { actions: [{ do: 'done', summary: 'Filled in the name.', evidence: [ref('Full name')] }] },
+    ]);
+    r.desk.waitForQuiet = async () => {
+      throw new DriverError('timeout', 'waitForQuiet did not finish within 1500 ms');
+    };
+    expect((await r.engine.run('Put Ada Lovelace in as the full name', FAST)).status).toBe('done');
+  });
+
+  it('says what broke in plain words, and keeps the raw text for whoever looks into it', async () => {
+    const said = async (e: Error) => {
+      const r = await rig([scenes.signUpApp()], []);
+      r.desk.snapshot = async () => {
+        throw e;
+      };
+      return r.engine.run('anything', FAST);
+    };
+    const slow = await said(new DriverError('timeout', 'snapshot did not finish within 5000 ms'));
+    expect(slow.summary).not.toMatch(/snapshot|ms\b/);
+    const off = await said(new DriverError('permission', 'AXError -25211'));
+    expect(off.summary).toContain('Privacy & Security');
+    expect(off.offer).not.toBe('again');
+    const odd = await said(new Error('Cannot read properties of undefined (reading foo)'));
+    expect(odd.summary).not.toContain('undefined');
+    expect(odd.cause).toContain('undefined');
   });
 
   it('counts what a reply cost even when Bungee stops reading it early', async () => {
@@ -1740,6 +1827,16 @@ describe('instant commands and the network guard', () => {
     const res = await r.engine.runInstant('open downloads', [{ kind: 'openFolder', folder: 'downloads' }], { ...FAST, homeDir: '/Users/test' });
     expect(res.status).toBe('done');
     expect(r.desk.recorded[0]!.action).toEqual({ kind: 'openPath', path: '/Users/test/Downloads' });
+  });
+
+  it('says so when the driver will not open what is at the path, and counts nothing as done', async () => {
+    // The driver opens only folders this way: a script or a program at the path is refused there.
+    const r = await rig([scenes.togglesApp()], []);
+    r.desk.failNext('not-supported');
+    const res = await r.engine.runInstant('open folder "/Users/test/run.command"', [{ kind: 'openFolder', folder: '/Users/test/run.command' }], { ...FAST, homeDir: '/Users/test' });
+    expect(res.status).toBe('failed');
+    expect(res.summary).toContain('Not done: open the folder /Users/test/run.command');
+    expect(r.desk.findApp('com.apple.finder')).toBeUndefined();
   });
 
   it('refuses connections to anything but this computer', async () => {

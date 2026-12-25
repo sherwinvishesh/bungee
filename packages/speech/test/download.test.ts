@@ -96,7 +96,7 @@ describe('downloading a speech model', () => {
     expect(await isInstalled(model, dir)).toBe(true);
     expect(seen.at(-1)).toEqual({ doneBytes: totalBytes(model), totalBytes: totalBytes(model), fraction: 1 });
     expect(seen.every((p, i) => i === 0 || p.doneBytes >= seen[i - 1]!.doneBytes)).toBe(true);
-    expect((await stat(join(dir, MARKER))).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect((await stat(join(dir, MARKER))).mode & 0o777).toBe(0o600);
   });
 
   it('picks up a partial file where it stopped', async () => {

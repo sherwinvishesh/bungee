@@ -337,10 +337,14 @@ export async function serveMcp(o: McpServerOptions): Promise<void> {
       } catch (e) {
         const code = (e as { code?: string }).code;
         // The app went away (or restarted): reach it again once.
-        if (c && code === 'closed' && attempt === 0) {
+        if (c && code === 'closed') {
           control = null;
           c.close();
-          continue;
+          // Looking twice is harmless. A step that was already sent may have happened, so it is not sent
+          // again, and it is not reported as if nothing had been done.
+          const again = tool.readOnly || (e as { unsent?: boolean }).unsent === true;
+          if (again && attempt === 0) continue;
+          if (!again) return text('Bungee closed during this step, so it may or may not have happened. Look again before doing anything else.', true);
         }
         return text(e instanceof Error ? e.message : String(e), true);
       }

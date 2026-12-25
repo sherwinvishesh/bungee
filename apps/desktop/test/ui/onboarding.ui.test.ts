@@ -1,4 +1,4 @@
-// The first-run guide, in the real app (brief sections 9.7 and 16.7, acceptance 27).
+// The first-run guide, in the real app.
 // Each test starts Bungee with an empty data folder of its own, so it sees the
 // guide as a new person would, and quits it afterwards.
 

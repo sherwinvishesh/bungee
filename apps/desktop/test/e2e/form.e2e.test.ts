@@ -1,8 +1,7 @@
-// Acceptance 9, the part that needs no person: the local model fills in the Playground's
-// sign-up form, ten times, in the background. Agreeing to terms and creating an account
+// The local model fills in the Playground's sign-up form, ten times, in the background. Agreeing to terms and creating an account
 // always ask the person, so each run ends at Bungee's own prompt. Nobody here can say yes,
-// so the test stops the task there and checks what was filled in. The submit itself is
-// in the guided run with the owner.
+// so the test stops the task there and checks what was filled in. The submit itself needs a
+// person at the keyboard.
 //
 // Hands off the keyboard and mouse while this runs: about five minutes.
 
@@ -12,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { activate, Desk, ENABLED, frontApp, type LogEvent, type RunResult, waitFor } from './harness';
 
 const PLAYGROUND = 'app.bungee.playground';
-// BUNGEE_FORM_MODEL=openai:gpt-6-luna runs the same check with a cloud model (acceptance 10).
+// BUNGEE_FORM_MODEL=openai:gpt-6-luna runs the same check with a cloud model.
 // The key comes from OPENAI_API_KEY (or ANTHROPIC_API_KEY, GEMINI_API_KEY) and is given to
 // Bungee Dev for this session only, so it is held in memory and never stored.
 const PICKED = process.env.BUNGEE_FORM_MODEL?.match(/^([a-z-]+):(.+)$/);

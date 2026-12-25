@@ -1,4 +1,4 @@
-// Acceptance 23 and 24 on this Mac. Bungee changes the Playground, then "snap back" puts it
+// Bungee changes the Playground, then "snap back" puts it
 // back, and the Playground's own log is the proof, not Bungee's word. The first two parts
 // use instant commands, so no model runs and the network guard stays on. The third part,
 // a whole task of several steps, needs a model: BUNGEE_SNAPBACK_MODEL=openai:gpt-6-luna

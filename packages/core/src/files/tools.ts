@@ -1,4 +1,4 @@
-// Bungee's file tools (brief section 14.2): list, rename, move, copy and move
+// Bungee's file tools: list, rename, move, copy and move
 // to the bin, only inside folders the person approved. There is no permanent
 // delete and no shell, on purpose. Each change is planned first, so the journal
 // can hold how to reverse it before anything moves, and each reversal is

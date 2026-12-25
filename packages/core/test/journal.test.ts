@@ -77,8 +77,8 @@ describe('journal', () => {
     j.startTask('t', { request: 'r', provider: 'p', level: 'smart', mode: 'background' });
     j.intent('t', intent);
     appendFileSync(path, '{"v":1,"type":"outcome","task":"t","st');
-    expect(statSync(path).mode & 0o777).toBe(0o600);
-    expect(statSync(join(path, '..')).mode & 0o777).toBe(0o700);
+    if (process.platform !== 'win32') expect(statSync(path).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(statSync(join(path, '..')).mode & 0o777).toBe(0o700);
     const again = new Journal(new FileJournalStore(path));
     expect(again.lastTask()!.steps[0]!.status).toBe('uncertain');
   });
@@ -105,7 +105,7 @@ describe('journal', () => {
     expect(after.tasks().map((t) => t.task)).toEqual(['w5', 'w6', 's5', 'w7']);
     expect(after.task('w5')!.steps[0]!.reversal?.result).toBe('reversed');
     expect(after.lastWorkTask()!.steps[0]!.status).toBe('uncertain');
-    expect(statSync(path).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(statSync(path).mode & 0o777).toBe(0o600);
     expect(existsSync(`${path}.trim`)).toBe(false);
   });
 });

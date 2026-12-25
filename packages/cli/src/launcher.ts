@@ -19,6 +19,15 @@ declare const BUNGEE_DEFAULT_RELEASE: string | undefined;
 /** Where `bungee install` downloads from without --release: the release the npm package was packed for. None in a source build. */
 export const DEFAULT_RELEASE: string | null = typeof BUNGEE_DEFAULT_RELEASE === 'string' && BUNGEE_DEFAULT_RELEASE ? BUNGEE_DEFAULT_RELEASE : null;
 
+declare const BUNGEE_DEFAULT_RELEASE_SHA256: string | undefined;
+/**
+ * The SHA-256 of the release list this launcher was published for. The list's own checksums only
+ * show that a file arrived as its server sent it; this one ties the list to the published launcher,
+ * so changing what the release address serves changes nothing that this launcher will install.
+ */
+export const DEFAULT_RELEASE_SHA256: string | null =
+  typeof BUNGEE_DEFAULT_RELEASE_SHA256 === 'string' && /^[0-9a-f]{64}$/.test(BUNGEE_DEFAULT_RELEASE_SHA256) ? BUNGEE_DEFAULT_RELEASE_SHA256 : null;
+
 export type Os = 'darwin' | 'linux' | 'win32';
 export type CpuArch = 'arm64' | 'x64';
 
@@ -101,13 +110,39 @@ export function describeLocation(l: Location): string {
   return l.kind === 'url' ? l.base.host : l.dir;
 }
 
+const REASONS: Record<string, string> = {
+  ENOTFOUND: 'the address could not be looked up, so check the internet connection',
+  EAI_AGAIN: 'the address could not be looked up, so check the internet connection',
+  ECONNREFUSED: 'the connection was refused',
+  ECONNRESET: 'the connection was dropped',
+  EPIPE: 'the connection was dropped',
+  ETIMEDOUT: 'it took too long',
+  ENETUNREACH: 'there is no internet connection',
+  EHOSTUNREACH: 'there is no internet connection',
+  UND_ERR_CONNECT_TIMEOUT: 'it took too long to connect',
+  UND_ERR_SOCKET: 'the connection was dropped',
+  ENOSPC: 'the disk is full',
+  EACCES: 'this account may not write there',
+  EPERM: 'this account may not write there',
+  EROFS: 'that disk can only be read',
+};
+
+/** Why something failed, in a few plain words. Node keeps the real cause of a failed request one level down. */
+export function reasonOf(e: unknown): string {
+  const cause = e instanceof Error && e.cause instanceof Error ? e.cause : null;
+  const code = (cause as NodeJS.ErrnoException | null)?.code ?? (e as NodeJS.ErrnoException | null)?.code;
+  if (code && REASONS[code]) return REASONS[code];
+  if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')) return 'it took too long';
+  return (cause?.message || (e instanceof Error ? e.message : String(e))).replace(/[.\s]+$/, '');
+}
+
 function checkFinalUrl(res: Response): void {
   if (!res.url) return;
   const u = new URL(res.url);
   if (u.protocol !== 'https:' && !(u.protocol === 'http:' && isLoopback(u.hostname))) throw new LauncherError('refused', 'The release address redirected to a plain http address. Refused.');
 }
 
-export async function readRelease(l: Location, f: typeof fetch = fetch): Promise<Release> {
+export async function readRelease(l: Location, f: typeof fetch = fetch, pinned: string | null = null): Promise<Release> {
   let text: string;
   if (l.kind === 'dir') {
     const p = join(l.dir, MANIFEST);
@@ -119,12 +154,21 @@ export async function readRelease(l: Location, f: typeof fetch = fetch): Promise
     try {
       res = await f(new URL(MANIFEST, l.base), { signal: AbortSignal.timeout(20_000) });
     } catch (e) {
-      throw new LauncherError('failed', `Could not reach ${l.base.host}: ${e instanceof Error ? e.message : String(e)}`);
+      throw new LauncherError('failed', `Could not reach ${l.base.host}: ${reasonOf(e)}. Nothing was downloaded.`);
     }
     checkFinalUrl(res);
     if (!res.ok) throw new LauncherError('bad-release', `${l.base.host} has no release list (HTTP ${res.status}).`);
-    text = await res.text();
-    if (text.length > MAX_MANIFEST) throw new LauncherError('bad-release', 'The release list is too large.');
+    let body: Buffer;
+    try {
+      body = Buffer.from(await res.arrayBuffer());
+    } catch (e) {
+      throw new LauncherError('failed', `The release list from ${l.base.host} did not arrive: ${reasonOf(e)}. Nothing was downloaded.`);
+    }
+    if (body.length > MAX_MANIFEST) throw new LauncherError('bad-release', 'The release list is too large.');
+    if (pinned && createHash('sha256').update(body).digest('hex') !== pinned) {
+      throw new LauncherError('refused', `The release list at ${l.base.host} is not the one this launcher was published with. Refused, and nothing was downloaded. Run the newest launcher: npx bungee-irci@latest`);
+    }
+    text = body.toString('utf8');
   }
   let raw: unknown;
   try {
@@ -140,7 +184,10 @@ export function pickFile(r: Release, os: Os, arch: CpuArch): ReleaseFile {
   const ok = r.files.filter((f) => f.os === os && f.arch === arch);
   const want = os === 'darwin' ? /\.zip$/ : os === 'linux' ? /\.AppImage$/ : /\.zip$/;
   const f = ok.find((x) => want.test(x.name));
-  if (!f) throw new LauncherError('no-build', `Release ${r.version} has no build for ${OS_WORDS[os]} on ${arch}.`);
+  if (!f) {
+    const mac = os === 'darwin' && arch === 'x64' ? ' Bungee is built for Macs with Apple silicon (M1 and later), and this Mac has an Intel processor.' : '';
+    throw new LauncherError('no-build', `Release ${r.version} has no build for ${OS_WORDS[os]} on ${arch}.${mac}`);
+  }
   return f;
 }
 
@@ -186,7 +233,8 @@ export async function fetchChecked(l: Location, file: ReleaseFile, dest: string,
   } catch (e) {
     if (fd !== null) closeSync(fd);
     rmSync(dest, { force: true });
-    throw e;
+    if (e instanceof LauncherError) throw e;
+    throw new LauncherError('failed', `${file.name} stopped at ${sizeWords(bytes)} of ${sizeWords(file.size)}: ${reasonOf(e)}. Nothing was installed. Run the same command again.`);
   }
 }
 
@@ -195,6 +243,49 @@ export interface Place {
   arch: CpuArch;
   env: NodeJS.ProcessEnv;
   home?: string;
+  /** The system's own version, as os.release() gives it. Left out, nothing is assumed about it. */
+  osRelease?: string;
+}
+
+/** The processor a computer really has. A Node built for Intel runs on Apple silicon through Rosetta and calls itself x64. */
+export function realArch(os: Os, arch: string, hasAppleSilicon: () => boolean): CpuArch {
+  return arch === 'arm64' || (os === 'darwin' && hasAppleSilicon()) ? 'arm64' : 'x64';
+}
+
+/** Why this system is too old for the build, or null. The Mac app needs macOS 14, whose kernel is Darwin 23. */
+export function tooOld(p: Place): string | null {
+  if (p.os !== 'darwin' || !p.osRelease) return null;
+  const major = Number(p.osRelease.split('.')[0]);
+  return Number.isInteger(major) && major < 23 ? 'Bungee needs macOS 14 (Sonoma) or later, and this Mac runs an older macOS. Nothing was downloaded.' : null;
+}
+
+const STAGING = '.bungee-install-';
+const LEFT_BEHIND = /^(?:\.bungee-install-.+|Bungee\.app\.old-\d+)$/;
+
+/**
+ * Removes what an interrupted install left in the install folder: only names this launcher
+ * makes, and only ones over an hour old, so an install running beside this one is left alone.
+ */
+export function sweepLeftovers(dir: string, now = Date.now()): string[] {
+  const gone: string[] = [];
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return gone;
+  }
+  for (const n of names) {
+    if (!LEFT_BEHIND.test(n)) continue;
+    const at = join(dir, n);
+    try {
+      if (now - statSync(at).mtimeMs < 60 * 60_000) continue;
+      rmSync(at, { recursive: true, force: true });
+      gone.push(n);
+    } catch {
+      continue;
+    }
+  }
+  return gone;
 }
 
 /** Where a per-user install goes. BUNGEE_INSTALL_DIR moves it, for tests or a custom place. */
@@ -269,7 +360,7 @@ export async function installFrom(archive: string, file: ReleaseFile, p: Place, 
   }
   if (p.os === 'win32') {
     // On Windows the folder is the app: clear out an old Bungee, never anything else.
-    if (existsSync(target)) for (const n of readdirSync(dir)) if (!n.startsWith('.bungee-install-')) rmSync(join(dir, n), { recursive: true, force: true });
+    if (existsSync(target)) for (const n of readdirSync(dir)) if (!n.startsWith(STAGING)) rmSync(join(dir, n), { recursive: true, force: true });
     for (const n of readdirSync(built)) renameSync(join(built, n), join(dir, n));
     return target;
   }
@@ -348,25 +439,55 @@ export function ownsPrivacy(p: Place): boolean {
 export async function install(
   l: Location,
   p: Place,
-  hooks: { confirm(release: Release, file: ReleaseFile): Promise<boolean>; progress?: Progress; fetch?: typeof fetch; run?: Exec },
-): Promise<{ app: string; release: Release; file: ReleaseFile; newBuild: boolean } | null> {
-  const release = await readRelease(l, hooks.fetch);
+  hooks: {
+    confirm(release: Release, file: ReleaseFile): Promise<boolean>;
+    progress?: Progress;
+    fetch?: typeof fetch;
+    run?: Exec;
+    /** The SHA-256 the release list must have, when the launcher was published for one list. */
+    pinned?: string | null;
+    /** Called once the download is checked, just before an app that is there is replaced. */
+    beforeReplace?(old: string): Promise<void>;
+  },
+): Promise<{ app: string; release: Release; file: ReleaseFile; newBuild: boolean; replaced: boolean } | null> {
+  const old = tooOld(p);
+  if (old) throw new LauncherError('no-build', old);
+  const dir = installDir(p);
+  const target = appIn(dir, p.os);
+  // Another app that happens to have Bungee's name is never replaced.
+  if (p.os === 'darwin' && existsSync(target) && !(await isBungeeApp(target, hooks.run ?? exec))) {
+    throw new LauncherError('refused', `${target} is already there and it is not Bungee. Move or rename it and run this again. Nothing was changed.`);
+  }
+  const release = await readRelease(l, hooks.fetch, hooks.pinned ?? null);
   const file = pickFile(release, p.os, p.arch);
   if (!(await hooks.confirm(release, file))) return null;
-  const dir = installDir(p);
-  mkdirSync(dir, { recursive: true });
-  const staging = mkdtempSync(join(dir, '.bungee-install-'));
+  let staging: string;
+  try {
+    mkdirSync(dir, { recursive: true });
+    sweepLeftovers(dir);
+    staging = mkdtempSync(join(dir, STAGING));
+  } catch (e) {
+    throw new LauncherError('failed', `Could not write to ${dir}: ${reasonOf(e)}. Nothing was installed.`);
+  }
+  // Ctrl+C skips the finally below, and would leave a half download or a whole unpacked app behind.
+  const interrupted = () => {
+    rmSync(staging, { recursive: true, force: true });
+    process.exit(130);
+  };
+  process.once('SIGINT', interrupted);
   try {
     const archive = join(staging, file.name);
     await fetchChecked(l, file, archive, hooks.progress, hooks.fetch);
-    const old = appIn(dir, p.os);
-    const before = p.os === 'darwin' ? sealOf(old) : null;
-    const signer = before === null ? null : await signerRule(old, hooks.run);
+    const replaced = existsSync(target);
+    const before = p.os === 'darwin' ? sealOf(target) : null;
+    const signer = before === null ? null : await signerRule(target, hooks.run);
+    if (replaced) await hooks.beforeReplace?.(target);
     const app = await installFrom(archive, file, p, staging, hooks.run);
     const known = before !== null && (sealOf(app) === before || (signer !== null && (await signerRule(app, hooks.run)) === signer));
     // With no app there before, one may have been deleted by hand, leaving its switches behind.
-    return { app, release, file, newBuild: !known };
+    return { app, release, file, newBuild: !known, replaced };
   } finally {
+    process.removeListener('SIGINT', interrupted);
     rmSync(staging, { recursive: true, force: true });
   }
 }
@@ -398,7 +519,7 @@ Xcode command line tools. In a copy of the Bungee repository:
   npm ci
   npm run setup
   node scripts/package.mjs
-  bungee install --release ./release
+  node packages/cli/dist/bungee.cjs install --release ./release
 
 The last step checks the build against the list package.mjs writes, installs it
 for you only and leaves your system settings alone.

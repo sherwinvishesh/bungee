@@ -44,5 +44,5 @@ if (process.platform === 'darwin') {
   const out = buildMac();
   console.log(`built ${out} (${Math.round(statSync(out).size / 1024)} KB)`);
 } else {
-  console.log(`No native helper is built on ${process.platform} yet; that platform's driver is behind a flag.`);
+  console.log(`No native helper is built on ${process.platform} yet; that platform's driver is behind a flag (see docs/setup).`);
 }

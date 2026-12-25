@@ -86,7 +86,7 @@ describe('sound and distance', () => {
 
 describe('correcting short misheard commands', () => {
   it.each([
-    // All heard by the recogniser in spike S3.
+    // All heard by the recogniser in the first recordings.
     ['Next time.', 'next tab'],
     ['Close this chab.', 'close this tab'],
     ['Hell.', 'help'],
@@ -122,7 +122,7 @@ describe('correcting short misheard commands', () => {
   });
 });
 
-describe('on the recorded transcripts from spike S3', () => {
+describe('on the recorded transcripts made for ADR 0003', () => {
   it('runs the right command for at least 94% of clean clips, with at most 2 wrong commands', () => {
     const s = score(fx.clean);
     expect(s.right / fx.clean.length).toBeGreaterThanOrEqual(0.94);

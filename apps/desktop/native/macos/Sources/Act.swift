@@ -466,8 +466,11 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
 
     case "openPath":
         guard let path = a.str("path"), path.hasPrefix("/") else { return .bad("not-supported", "Only full paths can be opened.") }
-        let ok = NSWorkspace.shared.open(URL(fileURLWithPath: path))
-        return ok ? .good("system") : .bad("target-gone", "That path could not be opened.")
+        // Opening a file runs whatever opens it, and opening a program runs the program. Neither is a folder.
+        let (folder, why) = folderAt(path)
+        guard let folder else { return .bad("not-supported", why ?? "Only folders are opened this way.") }
+        let ok = NSWorkspace.shared.open(URL(fileURLWithPath: folder, isDirectory: true))
+        return ok ? .good("system") : .bad("target-gone", "That folder could not be opened.")
 
     case "openUrl":
         return openUrl(a.str("url") ?? "", appId: a.str("appId") ?? "")

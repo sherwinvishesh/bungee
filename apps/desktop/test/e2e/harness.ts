@@ -2,7 +2,7 @@
 // attributed to the app and its permissions, not to the terminal running the tests.
 //
 // These tests move real windows on this Mac. They run only when BUNGEE_E2E=1, and
-// only on Bungee's own Playground and the apps section 4.1 of the brief allows.
+// only on Bungee's own Playground and on TextEdit, Calculator and Finder windows they opened.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';

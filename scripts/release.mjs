@@ -97,9 +97,13 @@ if (version !== cliVersion) problems.push(`apps/desktop is version ${version} bu
 const dirty = read('git', ['status', '--porcelain']);
 if (dirty === null) problems.push('This folder is not a git repository.');
 else if (dirty) problems.push('The working tree has changes that are not committed. Commit them first: the release is made from main as pushed.');
-const branch = read('git', ['rev-parse', '--abbrev-ref', 'HEAD']);
-if (branch !== 'main') problems.push(`The current branch is ${branch ?? 'unknown'}, not main.`);
 const head = read('git', ['rev-parse', 'HEAD']);
+// What is released is this commit, pushed to the repository's main branch, whatever the branch is called here.
+// If the repository already has a main branch, this commit must be it or come after it: nothing is ever forced.
+const theirMain = read('git', ['ls-remote', 'origin', 'refs/heads/main'])?.split(/\s+/)[0] || null;
+if (theirMain && head && theirMain !== head && read('git', ['merge-base', '--is-ancestor', theirMain, head]) === null) {
+  problems.push(`The repository's main branch (${theirMain.slice(0, 7)}) is not part of this commit's history (${head.slice(0, 7)}). Check out the branch that follows origin/main, pull, and run this again. Do not force a push.`);
+}
 const tagAt = read('git', ['rev-list', '-n', '1', `refs/tags/${tag}`]);
 if (tagAt && tagAt !== head) problems.push(`The tag ${tag} already exists here and is not on the current commit. Bump the version, or move the tag yourself.`);
 const origin = read('git', ['remote', 'get-url', 'origin']);
@@ -193,8 +197,8 @@ const homebrewSteps = [
 // run, or the reason it is skipped. `local` ones are worked out in the dry run too.
 const steps = [
   { say: 'Package the Mac app', cmd: ['node', 'scripts/package.mjs'], local: true, when: () => !existsSync(zip) || olderThanCode(zip, APP_CODE) || `${rel(zip)} is there and newer than the last change to the app` },
-  { say: 'Pack the npm launcher for this release', cmd: ['node', 'scripts/pack-npm.mjs', '--release', releaseUrl, '--repo', repo] },
   { say: 'Write the release list for the zip', cmd: ['node', 'scripts/release-manifest.mjs'] },
+  { say: 'Pack the npm launcher for this release', cmd: ['node', 'scripts/pack-npm.mjs', '--release', releaseUrl, '--repo', repo, '--list', rel(manifest)] },
   {
     say: `Create the app repository ${repo}`,
     if: 'only if it does not exist yet',
@@ -206,7 +210,7 @@ const steps = [
   },
   { say: 'Add it as the origin remote', if: 'only if the repository existed and there is no origin remote', cmd: ['git', 'remote', 'add', 'origin', remoteUrl], when: () => (appRepoExisted && !origin) || 'not needed' },
   { say: 'Check that it is public', fn: () => mustBePublic(repo), show: `gh repo view ${repo} --json visibility   (stops unless PUBLIC)` },
-  { say: 'Push main', cmd: ['git', 'push', '-u', 'origin', 'main'] },
+  { say: 'Push this commit to main', cmd: ['git', 'push', 'origin', 'HEAD:refs/heads/main'] },
   { say: `Tag ${tag} on this commit`, cmd: ['git', 'tag', tag], local: true, when: () => !tagAt || 'the tag is there' },
   { say: `Push the tag`, cmd: ['git', 'push', 'origin', `refs/tags/${tag}`] },
   {
@@ -232,7 +236,8 @@ const steps = [
   {
     say: `Publish ${npmName} ${cliVersion} to npm`,
     if: 'only if this version is not on npm yet; npm may ask for your one-time code',
-    cmd: ['npm', 'publish', rel(tarball), '--access', 'public'],
+    // The full path: npm reads "release/name.tgz" as a GitHub repository called release/name.tgz.
+    cmd: ['npm', 'publish', tarball, '--access', 'public'],
     when: () => !npmPublished || `${npmName} ${cliVersion} is already on npm`,
   },
 ];

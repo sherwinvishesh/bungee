@@ -1,4 +1,4 @@
-// Acceptance 6: in Background mode Bungee works on an app that is not in front, and the
+// In Background mode Bungee works on an app that is not in front, and the
 // frontmost app and the pointer stay exactly where they were. Calculator is put in front,
 // the Playground is left behind it, and a watcher reads the frontmost app and the pointer
 // from the system every 10 ms for the whole run. Each command's effect is checked in the

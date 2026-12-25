@@ -138,7 +138,8 @@ export class SettingsStore {
   private value: Settings;
   private readonly path: string;
 
-  constructor(dir: string) {
+  /** `onUnsaved` hears when a change could not be written. The change still counts until Bungee quits. */
+  constructor(dir: string, private readonly onUnsaved: (why: string) => void = () => undefined) {
     this.path = join(dir, 'settings.json');
     let raw: unknown;
     try {
@@ -156,8 +157,12 @@ export class SettingsStore {
   update(patch: Partial<Settings>): Settings {
     this.value = parseSettings({ ...this.value, ...patch });
     const tmp = `${this.path}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify(this.value, null, 2)}\n`, { mode: 0o600 });
-    renameSync(tmp, this.path);
+    try {
+      writeFileSync(tmp, `${JSON.stringify(this.value, null, 2)}\n`, { mode: 0o600 });
+      renameSync(tmp, this.path);
+    } catch (e) {
+      this.onUnsaved((e as NodeJS.ErrnoException).code === 'ENOSPC' ? 'the disk is full' : 'Bungee can’t write in its own folder');
+    }
     return this.value;
   }
 }

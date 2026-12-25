@@ -51,14 +51,14 @@ const cloud = keys.OPENAI_API_KEY && !local ? 'openai:gpt-6-luna' : null;
 const appRunning = () => sh('pgrep', ['-f', 'Bungee.app/Contents/MacOS/Bungee']).trim().length > 0;
 
 const FILES = [
-  { name: 'instant', about: 'at least 30 instant commands, no model (acceptance 3)', minutes: 2 },
-  { name: 'background', about: 'Background mode leaves the pointer and front app alone (acceptance 6)', minutes: 3 },
-  { name: 'files-bin', about: 'a file moved to the Bin comes back (acceptance 23, files)', minutes: 1 },
-  { name: 'mcp', about: 'a connected agent through MCP (acceptance 30)', minutes: 1 },
-  { name: 'snapback', about: `snap back of a switch, typed text${cloud ? ' and a whole model task' : ''} (acceptance 23, 24)`, minutes: cloud ? 2 : 1, env: cloud ? { BUNGEE_SNAPBACK_MODEL: cloud } : {} },
+  { name: 'instant', about: 'at least 30 instant commands, no model', minutes: 2 },
+  { name: 'background', about: 'Background mode leaves the pointer and front app alone', minutes: 3 },
+  { name: 'files-bin', about: 'a file moved to the Bin comes back', minutes: 1 },
+  { name: 'mcp', about: 'a connected agent through MCP', minutes: 1 },
+  { name: 'snapback', about: `snap back of a switch, typed text${cloud ? ' and a whole model task' : ''}`, minutes: cloud ? 2 : 1, env: cloud ? { BUNGEE_SNAPBACK_MODEL: cloud } : {} },
   {
     name: 'form',
-    about: cloud ? `the sign-up form with ${cloud}, ten runs (acceptance 10)` : 'the sign-up form with the local model (acceptance 9)',
+    about: cloud ? `the sign-up form with ${cloud}, ten runs` : 'the sign-up form with the local model',
     minutes: 6,
     env: cloud ? { BUNGEE_FORM_MODEL: cloud } : {},
   },

@@ -42,13 +42,13 @@ describe('control channel', () => {
     const parent = mkdtempSync(join(tmpdir(), 'bungee-dir-'));
     try {
       const fresh = ensurePrivateDir(join(parent, 'new', 'Bungee'));
-      expect(statSync(fresh).mode & 0o777).toBe(0o700);
+      if (process.platform !== 'win32') expect(statSync(fresh).mode & 0o777).toBe(0o700);
       // A folder left 0755 by an earlier run, for example one made by hand or by another tool, must not stop the app.
       const open = join(parent, 'open');
       mkdirSync(open, { mode: 0o755 });
       chmodSync(open, 0o755);
       ensurePrivateDir(open);
-      expect(statSync(open).mode & 0o777).toBe(0o700);
+      if (process.platform !== 'win32') expect(statSync(open).mode & 0o777).toBe(0o700);
     } finally {
       rmSync(parent, { recursive: true, force: true });
     }
@@ -56,9 +56,9 @@ describe('control channel', () => {
 
   it('lives in a folder and socket only this user can open, with a 0600 token', async () => {
     const { endpoint, dir } = await serve();
-    expect(statSync(dir).mode & 0o777).toBe(0o700);
-    expect(statSync(endpoint).mode & 0o777).toBe(0o600);
-    expect(statSync(tokenPath(dir)).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(statSync(dir).mode & 0o777).toBe(0o700);
+    if (process.platform !== 'win32') expect(statSync(endpoint).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(statSync(tokenPath(dir)).mode & 0o777).toBe(0o600);
     expect(readToken(tokenPath(dir))).toMatch(/^[0-9a-f]{64}$/);
   });
 

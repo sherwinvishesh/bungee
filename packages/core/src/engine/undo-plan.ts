@@ -1,4 +1,4 @@
-// Decides, before a step runs, how it could be reversed (brief section 14.2).
+// Decides, before a step runs, how it could be reversed.
 // The plan is written to the journal with the intent, so it exists even if the
 // step crashes half-way.
 

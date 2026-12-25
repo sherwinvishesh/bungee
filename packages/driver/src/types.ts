@@ -272,6 +272,7 @@ export type DriverAction =
   /** Carry one element onto another with the real pointer. `edge` drops at that edge of it, for a place between two rows. */
   | { kind: 'drag'; target: Target; onto: Target; edge?: 'top' | 'bottom' | 'left' | 'right' }
   | { kind: 'openApp'; name: string }
+  /** Shows a folder. A driver refuses anything else at that path: a file, a script, a program's bundle, or a link to one. */
   | { kind: 'openPath'; path: string }
   /** Opens an http or https address in this browser, as a link in another app would. */
   | { kind: 'openUrl'; url: string; appId: string }
