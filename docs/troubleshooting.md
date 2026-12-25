@@ -38,6 +38,13 @@ Start with `bungee doctor`. It checks the common causes below and prints a fix f
 - **An approved action was cancelled.** Bungee looks again after your yes. If the target, the fields in the window or the dialog text changed while you decided, it cancels rather than act on something you did not see.
 - **The terminal or another agent cannot approve.** This is on purpose. Only your click in Bungee's approval window counts.
 
+## Coding agents
+
+- **The agent does not see Bungee.** Start a new session in it: agents read their list of tools at the start. `bungee connect` shows whether it is connected.
+- **It says Bungee is not open.** Open Bungee and keep it open. With Bungee closed, an agent only gets previews.
+- **It stopped working after Node was changed or removed.** Run `bungee connect <agent>` again; that brings the command up to date.
+- **"The settings file is not plain JSON"** (Antigravity). The file has comments or a mistake in it, so Bungee left it alone. Add the lines it shows by hand.
+
 ## Snap back
 
 - **"This can't be undone".** Sending, paying, publishing and deleting for good cannot be reversed. Bungee says so before it happens.

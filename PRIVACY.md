@@ -18,6 +18,8 @@ Bungee runs on macOS today; anything here about Windows or Linux describes code 
 
 Settings shows this table for the model you have chosen, with the address it talks to.
 
+**If you connect a coding agent** (`bungee connect`, or any agent that starts `bungee mcp`), what it asks Bungee to look at goes to that agent, and from there to the model it uses, under that agent's own terms. That is the names and text of a window's controls, the names of open apps, and pictures if your screenshot setting allows them. It applies even when Bungee's own model runs on this computer. The limits in the next section hold for agents too. Nothing is sent to an agent you have not connected, and `bungee disconnect` ends it.
+
 ## What is never shown to any model
 
 The gate and the code that builds each request make sure of these, so the model cannot ask for them:

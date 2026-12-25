@@ -67,12 +67,14 @@ A model can be wrong, confused, hijacked, or simply produce malformed replies.
 
 ### A hostile MCP caller
 
-`bungee mcp` lets another agent (Claude Code, Codex, Cursor or any MCP client) use this computer through Bungee. Treat that agent as untrusted: it may be confused, or steered by a page it read.
+`bungee mcp` lets another agent (Claude Code, Codex, Antigravity or any MCP client) use this computer through Bungee. Treat that agent as untrusted: it may be confused, or steered by a page it read.
 
 - **It can't approve.** No MCP tool approves, allows or confirms anything, and the control channel underneath has no such method (it refuses approval-like calls by name). A step that needs approval shows Bungee's own prompt to the person at the computer. If nobody answers, the step is refused.
 - **Its words are never yours.** Everything it sends is tagged as coming from a connected agent. "The person already agreed" in its request counts for nothing at the gate.
 - **The same gate, journal and check, one step at a time.** Each step is checked against the latest look Bungee gave it (an old snapshot id is refused) and journaled under "connected agent", so snap back covers it. It can't send "done", "ask" or other talk as a step. The short-command tool runs only Bungee's instant commands, never a model task, and never steers a running task.
 - **It sees only what you allow.** Apps you excluded and private windows come back as "(hidden)", without even the app's name. Screenshots follow your screenshot setting.
+- **Connecting loosens nothing.** `bungee connect` adds Bungee's tools to an agent and nothing else. It never tells an agent to skip its own questions, and it never prints what is in an agent's settings file, which may hold keys.
+- **A slow yes is not a second try.** A step that waits longer than an agent does is answered "still waiting", and the agent asks for its result. The step is sent once.
 - **With Bungee closed, it can do nothing.** The server then only says what a step would do (Preview).
 - It connects over the same user-only socket and token as the `bungee` command, so only programs running as you can reach it.
 

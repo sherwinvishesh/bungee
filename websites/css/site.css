@@ -554,6 +554,19 @@ svg { display: block; }
 .cmdbox-big { margin-bottom: 14px; min-height: 60px; }
 .cmdbox-big code { font-size: clamp(1.05rem, 2.2vw, 1.3rem); }
 
+/* Coding agents: one command each */
+.agents { display: grid; gap: 20px clamp(24px, 5vw, 84px); align-items: center; margin-top: clamp(28px, 4vw, 48px); padding-top: clamp(24px, 3vw, 36px); border-top: 1px solid var(--line); }
+@media (min-width: 900px) { .agents { grid-template-columns: minmax(0, 6fr) minmax(0, 6fr); } }
+.agents h3 { margin-bottom: 10px; font: 700 clamp(1.4rem, 2.4vw, 1.85rem)/1.12 var(--display); letter-spacing: -0.015em; text-wrap: balance; }
+.agents p { max-width: 36em; }
+.a-try { min-width: 0; }
+.js .a-pick { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.a-pick .cmd { font-family: inherit; }
+.a-pick .cmd[aria-pressed="true"] { border-color: var(--signal); color: var(--signal); }
+.a-try .cmdbox { display: inline-flex; }
+.a-try .cmdbox code { min-width: 0; font-size: clamp(0.8125rem, 2.3vw, 1rem); line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
+.a-try .fine { min-height: 2.9em; margin-top: 12px; }
+
 /* The headline arrives, once, on a first visit. */
 @keyframes line-in { from { opacity: 0; transform: translate3d(0, 0.28em, 0); } }
 .js.first .headline { animation: line-in 380ms var(--ease) both; }
@@ -603,6 +616,7 @@ svg { display: block; }
 .f-ctl .you { margin-bottom: 10px; }
 .cmd::before { content: "\201C"; }
 .cmd::after { content: "\201D"; }
+.a-pick .cmd::before, .a-pick .cmd::after { content: none; }
 .desk-foot { display: grid; gap: 6px 32px; margin-top: 16px; }
 .desk-foot .demo-note { margin-top: 0; }
 @media (min-width: 980px) { .desk-foot { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }

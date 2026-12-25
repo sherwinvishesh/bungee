@@ -124,6 +124,25 @@ const seen = new IntersectionObserver((entries) => {
     }
   }
 }, { rootMargin: '0px 0px -8% 0px' });
+// Which coding agent: the command and what was checked for it change together.
+const AGENT_PROOF = {
+  'claude-code': ['ok', 'Verified here', ' with Claude Code 2.1.358: added, connected and removed.'],
+  codex: ['ok', 'Verified here', ' with Codex 0.180.0: added, and it ran steps against a stand-in app.'],
+  antigravity: ['part', 'Builds only:', ' it follows Google’s documentation and hasn’t been run with Antigravity here yet.'],
+};
+const agentButtons = document.querySelectorAll('[data-agent]');
+for (const button of agentButtons) {
+  button.addEventListener('click', () => {
+    const name = button.dataset.agent;
+    const [kind, word, rest] = AGENT_PROOF[name];
+    for (const b of agentButtons) b.setAttribute('aria-pressed', String(b === button));
+    document.getElementById('a-name').textContent = name;
+    const mark = document.createElement('span');
+    mark.className = `st ${kind}`;
+    mark.textContent = word;
+    document.getElementById('a-proof').replaceChildren(mark, rest);
+  });
+}
 // The install command: one press copies it.
 for (const button of document.querySelectorAll('[data-copy]')) {
   button.addEventListener('click', async () => {

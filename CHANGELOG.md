@@ -32,7 +32,8 @@ The first version. What works, and how well it was checked, is in the README's s
 - `bungee report`: the same report of a bad run from the command line.
 - `npx bungee-irci`: finds the installed app, or downloads, checks and installs it for you only, without admin rights.
 - A Mac build can be signed with an Apple Developer ID and notarised by setting environment variables (`RELEASING.md`, section 5). Updates signed by the same maker keep the person's permission switches. Not yet tried with a real certificate.
-- `bungee mcp`: Bungee's tools for another agent (for example Claude Code or Codex) over MCP. Nothing it sends can approve an action.
+- `bungee connect claude-code`, `codex` or `antigravity`: one command lets that agent use your apps through Bungee, with its own model and no key in Bungee. `bungee connect` lists them, `bungee disconnect` undoes it, and Settings › Coding agents has the commands.
+- `bungee mcp`: the same tools for any other agent, over MCP. Nothing it sends can approve an action. A step that waits for you longer than the agent does is answered in time and finished with the `result` tool, so an agent with a one-minute limit no longer gives up while you decide.
 
 ### Install and release
 

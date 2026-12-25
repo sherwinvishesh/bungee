@@ -304,6 +304,17 @@ for (const [engine, type] of Object.entries(ENGINES)) {
     await context.close();
   });
 
+  await check(`${engine}: each coding agent shows its own command and what was checked for it`, async () => {
+    const { page, context } = await open('still=1');
+    for (const [id, proof] of [['codex', /^Verified here/], ['antigravity', /^Builds only/], ['claude-code', /^Verified here/]]) {
+      await page.click(`[data-agent="${id}"]`);
+      must((await page.locator('#agents .cmdbox code').innerText()).trim() === `npx bungee-irci connect ${id}`, `${id} shows another command`);
+      must(proof.test((await page.locator('#a-proof').innerText()).trim()), `${id} claims the wrong thing`);
+      must((await page.locator('[data-agent][aria-pressed="true"]').count()) === 1, 'not exactly one agent is chosen');
+    }
+    await context.close();
+  });
+
   await check(`${engine}: with scripts off, every word is still there`, async () => {
     const { page, context } = await open('', { javaScriptEnabled: false });
     must(await page.locator('h1').isVisible(), 'no headline');

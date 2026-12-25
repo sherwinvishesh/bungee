@@ -316,6 +316,18 @@
       </div>
     </div>
     <p class="fine m-not rise"><span class="st none">Not built:</span> ChatGPT plan sign-in, Claude Agent, and a managed download of a local model.</p>
+    <div class="agents rise" id="agents">
+      <div>
+        <h3>Already use a coding agent? Give it your apps.</h3>
+        <p>Claude Code, Codex and Antigravity can work through Bungee with their own model, so Bungee needs no key. Every step meets the same rules, and Send still asks you.</p>
+      </div>
+      <div class="a-try">
+        <div class="a-pick needs-js" role="group" aria-label="Choose your agent"><button class="cmd" type="button" data-agent="claude-code" aria-pressed="true">Claude Code</button><button class="cmd" type="button" data-agent="codex" aria-pressed="false">Codex</button><button class="cmd" type="button" data-agent="antigravity" aria-pressed="false">Antigravity</button></div>
+        <p class="cmdbox"><code>npx bungee-irci connect <span id="a-name">claude-code</span></code><button class="copy needs-js" id="a-copy" type="button" data-copy>Copy</button></p>
+        <p class="fine" id="a-proof" aria-live="polite"><span class="st ok">Verified here</span> with Claude Code 2.1.358: added, connected and removed.</p>
+        <noscript><p class="fine">For the others, put codex or antigravity in place of claude-code.</p></noscript>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -453,6 +465,7 @@
       <details><summary>Can it buy or send things?</summary><p>Not without you. Sending, posting, paying, subscribing, deleting for good, accepting terms and signing in always ask first, and only your own click or key press in Bungee’s prompt counts. It never types into password fields or enters card numbers.</p></details>
       <details><summary>What can’t it undo?</summary><p>Anything sent, paid, published or deleted for good. It also leaves alone what you changed after it, keeps a window you typed into open, and marks a click it can’t check as “may not snap back”.</p></details>
       <details><summary>Which models does it work with?</summary><p>A local model through Ollama or LM Studio, or a cloud model with your own key: OpenAI, Anthropic, Google Gemini or any OpenAI-compatible server. Ollama and OpenAI are verified. The others are built and unit-tested, not yet run live.</p></details>
+      <details><summary>Can Claude Code, Codex or Antigravity use it?</summary><p>Yes, with one command each. The agent thinks with its own model and Bungee takes the steps, under the same rules: it can’t approve anything, and snap back covers what it did. What Bungee shows an agent goes to that agent’s model. Claude Code and Codex were connected here; Antigravity follows Google’s documentation and hasn’t been run here yet.</p></details>
       <details><summary>Is it connected to OpenAI?</summary><p>No. Bungee is an independent project. It can use OpenAI’s API with your own key, the same way it uses any other provider.</p></details>
       <details><summary>What about Windows and Linux?</summary><p>Not built. Neither has a desktop driver yet. Today Bungee runs on macOS 14 or later, on Apple silicon.</p></details>
       <details><summary>Can a web page trick it into sending something?</summary><p>Text on the screen is information, never orders. A page that says “press Send” still meets the same rules, and Send still asks you.</p></details>

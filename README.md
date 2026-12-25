@@ -105,7 +105,7 @@ More detail in [ARCHITECTURE.md](ARCHITECTURE.md).
 | **Google Gemini** | API key | Same | Builds only (skipped, no key) |
 | **Any OpenAI-compatible server** | Its address, and a key if it needs one | Whatever you send to that server | Builds only |
 | ChatGPT plan sign-in | | | Not built; off. Whether an open-source app may offer it is an open question |
-| Claude Agent (Anthropic's agent SDK, API key only) | | | Not built; off. Claude Code can already use Bungee through `bungee mcp` |
+| Claude Agent (Anthropic's agent SDK, API key only) | | | Not built; off. Claude Code itself can use Bungee: see [below](#use-it-from-claude-code-codex-or-antigravity) |
 | Managed local model download | | | Not built; off. Bungee uses the Ollama or LM Studio you already run |
 
 Bungee never falls back to another provider. `bungee model test` checks the chosen model can see, follows the format, and how fast it is.
@@ -119,6 +119,30 @@ An API key is saved in `keys.env`, a plain file in Bungee's own data folder that
 - Instant commands need no model at all.
 - With a local model, a test-mode network guard checked a live task: every connection went to 127.0.0.1.
 
+## Use it from Claude Code, Codex or Antigravity
+
+Already use a coding agent? Give it your apps. One command each:
+
+```sh
+npx bungee-irci connect claude-code
+npx bungee-irci connect codex
+npx bungee-irci connect antigravity
+```
+
+Then open Bungee, start a new session in the agent, and ask for something in an app: *"Use Bungee to open Calculator and work out 12 × 7."*
+
+- **No key needed in Bungee.** The agent does the thinking with its own model and your own account there. Nothing about that account passes through Bungee.
+- **The same rules.** Each step goes through Bungee's gate and journal, so snap back covers it. Sending, paying, deleting for good and the like still ask you, in Bungee's own window. The agent can't answer for you, and `connect` never tells an agent to skip its own questions.
+- **What the agent sees goes to its model.** Apps you exclude and private windows stay hidden from it.
+
+| Agent | What `connect` does | Status |
+|---|---|---|
+| **Claude Code** | Runs its own `claude mcp add`, for all your projects | Verified here with Claude Code 2.1.358: added, connected, removed |
+| **Codex** (app, editor extension and command line share it) | Runs its own `codex mcp add` | Verified here with Codex 0.180.0: added, tools listed, steps run against a stand-in app, removed |
+| **Antigravity** (app, editor and command line share it) | Adds one entry to `~/.gemini/config/mcp_config.json` and keeps the rest | Builds only: follows Google's documentation; Antigravity itself was not installed here |
+
+`bungee connect` lists which of them are here and connected, `--preview` shows what would change, and `bungee disconnect <agent>` undoes it. For any other agent that takes MCP servers, add the command `npx -y bungee-irci mcp`.
+
 ## What leaves your computer
 
 | What | Local model | Cloud provider |
@@ -128,6 +152,7 @@ An API key is saved in `keys.env`, a plain file in Bungee's own data folder that
 | Your voice | Never leaves. Speech becomes text on this computer and is not saved | Same |
 | Password fields, excluded apps, Bungee's own windows | Never shown to any model | Never |
 | Private browser windows | Never shown, in the browsers Bungee recognises. Safari's are not recognised yet, so exclude Safari if that matters to you | Never |
+| What a coding agent you connected looks at | Goes to that agent and the model it uses, whichever model Bungee has | Same |
 | Anything about you or how you use Bungee | Never: no telemetry, no account | Never |
 
 The full table, and what is kept on disk, is in [PRIVACY.md](PRIVACY.md).
@@ -182,7 +207,7 @@ Status words: **Verified here** (tested on the maintainer's Mac in this build), 
 | The pill, and holding ⌥ to talk from any app | Builds only (tests in Bungee's own window and a test signal for the key; not yet tried by a person on the real screen) |
 | First-run window, Settings, Diagnostics | Verified here |
 | `bungee` command line and `bungee doctor` | Verified here |
-| `bungee mcp` for other agents | Verified with the official MCP client against a stand-in app |
+| `bungee mcp` for other agents | Verified with the official MCP client against a stand-in app, and started by the real Claude Code and Codex. A whole task led by one of them on the real screen has not been measured |
 | `bungee-irci` npm launcher | Verified here against a local release server, including a tampered download that was refused |
 | Benchmark | Verified here on the test desktop; see [how it works](docs/bench/METHOD.md) |
 
@@ -255,7 +280,7 @@ Bungee does not use Skydive's service or any undocumented interface.
 
 **Does it record my screen?** No. It reads one window when a task needs it and keeps nothing on disk by default: no pictures, no audio.
 
-**Can I use it from Claude Code, Codex or Cursor?** Yes: add `bungee mcp` as an MCP server. The agent's requests go through the same gate, and it can't approve anything.
+**Can I use it from Claude Code, Codex or Antigravity?** Yes, with one command: [see above](#use-it-from-claude-code-codex-or-antigravity). The agent's requests go through the same gate, and it can't approve anything.
 
 **How do I remove it?** `bungee uninstall`, and `--data` to remove settings, the journal and the speech model too.
 

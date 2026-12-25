@@ -28,6 +28,9 @@ npm install -g bungee-irci # then: bungee
   journal and downloaded speech model.
 - `bungee doctor` checks this computer, permissions, models and speech, and
   says how to fix what is missing.
+- `bungee connect claude-code`, `codex` or `antigravity` lets that coding agent
+  use your apps through Bungee, with its own model and no key in Bungee.
+  `bungee disconnect <agent>` undoes it.
 - `bungee run "<task>"`, `bungee stop`, `bungee snap-back`, `bungee mcp` and
   more talk to a running Bungee. `bungee --help` lists them all.
 
