@@ -722,13 +722,13 @@ final class Woken {
     }
 
     /// How much longer an app that was asked may take to describe its pages in full. One whose switch still
-    /// reads off after a second did mean no.
+    /// reads off after three seconds did mean no.
     func stillWaking(_ pid: pid_t) -> Double {
         lock.lock(); defer { lock.unlock() }
         guard let at = askedAt[pid] else { return 0 }
         let left = at + WAKE_MS - nowMs()
         if left <= 0 { return 0 }
-        if nowMs() - at > 1000, axBoolean(AXUIElementCreateApplication(pid), "AXEnhancedUserInterface") != true { return 0 }
+        if nowMs() - at > 3000, axBoolean(AXUIElementCreateApplication(pid), "AXEnhancedUserInterface") != true { return 0 }
         return left
     }
 

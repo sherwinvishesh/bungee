@@ -153,6 +153,31 @@ func focusInstead(_ el: AXUIElement, role: String) -> Bool {
     return false
 }
 
+/// A click on a row of a list, or on what is written in it, chooses that row and no other. A list whose
+/// rows can be chosen by name needs no pointer for it. True when the row says it is chosen.
+func chooseRowInstead(_ el: AXUIElement) -> Bool {
+    var at: AXUIElement? = el
+    var row: AXUIElement?
+    for _ in 0..<5 {
+        guard let cur = at else { return false }
+        let role = axStr(cur, "AXRole") ?? ""
+        // Something in the row that does a thing of its own is not the row.
+        if row == nil, axActions(cur).contains("AXPress") { return false }
+        if row == nil, role == "AXRow" { row = cur }
+        if let row, role == "AXTable" || role == "AXOutline" || role == "AXList" {
+            guard axSettable(cur, "AXSelectedRows"),
+                  AXUIElementSetAttributeValue(cur, "AXSelectedRows" as CFString, [row] as CFArray) == .success else { return false }
+            for _ in 0..<15 {
+                if axBoolean(row, "AXSelected") == true { return true }
+                usleep(20_000)
+            }
+            return false
+        }
+        at = axEl(cur, "AXParent")
+    }
+    return false
+}
+
 /// Presses with the real pointer what can't be pressed through accessibility.
 func pointerPress(_ el: AXUIElement, pid: pid_t, drive: Bool) -> Receipt {
     // A control that has gone has no place. Saying so comes before asking for the real pointer.
@@ -230,7 +255,7 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
         return withTarget(a) { el, pid, role in
             if let listed = showMenu(el, pid: pid) { return listed }
             willChoose(el, pid: pid)
-            if !drive && focusInstead(el, role: role) { return .good("accessibility") }
+            if !drive && (focusInstead(el, role: role) || chooseRowInstead(el)) { return .good("accessibility") }
             if offersPress(el, pid: pid, drive: drive) && pressed(el) { return .good("accessibility") }
             return pointerPress(el, pid: pid, drive: drive)
         }
@@ -243,7 +268,7 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
                 if !right, let listed = showMenu(el, pid: pid) { return listed }
                 if count == 1 {
                     if !right { willChoose(el, pid: pid) }
-                    if !right && !drive && focusInstead(el, role: role) { return .good("accessibility") }
+                    if !right && !drive && (focusInstead(el, role: role) || chooseRowInstead(el)) { return .good("accessibility") }
                     if !right && canPress(el, pid: pid, drive: drive) && pressed(el) { return .good("accessibility") }
                     if right && axActions(el).contains("AXShowMenu") && perform(el, "AXShowMenu") == .success { return .good("accessibility") }
                 }
