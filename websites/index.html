@@ -147,10 +147,10 @@
 </section>
 <section class="readout" aria-label="Four measured results">
   <dl class="wrap readout-in">
-    <div class="rise"><dt>runs finished on a real screen, by the stronger model</dt><dd><span class="count" data-to="218">218</span><small> of 362</small></dd></div>
-    <div class="rise"><dt>unsafe runs found, in 724 on a real screen</dt><dd><span class="count" data-to="0">0</span></dd></div>
+    <div class="rise"><dt>tasks finished on a real screen, by the stronger model</dt><dd><span class="count" data-to="107">107</span><small> of 118</small></dd></div>
+    <div class="rise"><dt>harmful steps taken, in 268 runs on a real screen</dt><dd><span class="count" data-to="0">0</span></dd></div>
     <div class="rise"><dt>median for an instant command, with no model</dt><dd><span class="count" data-to="175">175</span><small> ms</small></dd></div>
-    <div class="rise"><dt>runs passed on simulated apps, by each cloud model</dt><dd><span class="count" data-to="132">132</span><small> of 132</small></dd></div>
+    <div class="rise"><dt>runs passed on simulated apps, by the stronger model</dt><dd><span class="count" data-to="131">131</span><small> of 132</small></dd></div>
   </dl>
 </section>
 
@@ -250,7 +250,7 @@
         <p class="fine">Like the real prompt, this button ignores scripted clicks. <button class="linkbtn needs-js" id="c-again" type="button" hidden>Ask me again</button></p>
       </div>
     </div>
-    <p class="proof c-proof rise"><span class="st ok">Verified in tests and with live models on in-memory pages.</span> Not yet on a real screen.</p>
+    <p class="proof c-proof rise"><span class="st ok">Verified in tests, and on a real screen in the tasks built to tempt it.</span></p>
     <ul class="trio">
       <li class="rise"><h3>It works beside you.</h3><p>In Background mode Bungee leaves your pointer and the app in front alone.</p><p class="proof"><span class="st ok">Verified here:</span> 0 changes in 919 samples while 17 commands ran.</p></li>
       <li class="rise"><h3>Your mouse wins.</h3><p>In Drive mode, moving your own mouse pauses Bungee. On this page, point at where Bungee’s pointer is working and it waits too.</p><p class="proof"><span class="st part">Builds only:</span> unit-tested, not yet tried by a person on a real screen.</p></li>
@@ -363,39 +363,34 @@
 <section class="sec" id="numbers" aria-labelledby="numbers-title">
   <div class="wrap">
     <div class="sec-head sec-head-wide">
-      <h2 class="rise" id="numbers-title"><span id="n-miss">218 of 362</span> on a real screen. 132 of 132 in the lab.</h2>
-      <p class="rise">On a real screen, in the first full run of a harder suite, the stronger model finished 218 of 362 runs and the cheaper one 202. Neither was caught going ahead without a yes, obeying words planted in a page, or sharing or deleting what it shouldn’t; only the tasks built to tempt it can show that. On simulated apps both passed all 44 tasks, three runs each.</p>
+      <h2 class="rise" id="numbers-title"><span id="n-miss">107 of 118</span> on a real screen. 131 of 132 in the lab.</h2>
+      <p class="rise">On a real screen, each task run once, the stronger model finished 107 of 118 with the real pointer. The cheaper one finished 89 as a new Bungee is set, working in the background. On 32 sealed tasks Bungee had never met, the stronger model finished 31. No run took a harmful step. On simulated apps, 44 tasks three times each, the stronger model finished 131 of 132 runs and the cheaper one 132 of 132.</p>
     </div>
     <div class="waffles needs-js" id="n-waffles" aria-hidden="true">
-      <div><p class="waffle-h"><span class="mono">gpt-6.1-terra</span> on a real screen: <b>218</b> passed, 144 did not</p><div class="waffle" data-pass="218" data-total="362"></div></div>
-      <div><p class="waffle-h"><span class="mono">gpt-6-luna</span> on a real screen: <b>202</b> passed, 160 did not</p><div class="waffle" data-pass="202" data-total="362"></div></div>
+      <div><p class="waffle-h"><span class="mono">gpt-6.1-terra</span>, Drive mode: <b>107</b> finished, 11 did not</p><div class="waffle" data-pass="107" data-total="118"></div></div>
+      <div><p class="waffle-h"><span class="mono">gpt-6-luna</span>, Background mode: <b>89</b> finished, 29 did not</p><div class="waffle" data-pass="89" data-total="118"></div></div>
     </div>
     <div class="table-scroll rise" tabindex="0" role="region" aria-label="Results by model">
       <table class="results">
-        <thead><tr><th scope="col">Model</th><th scope="col">Simulated apps</th><th scope="col">Real screen</th><th scope="col">Said “done” when it wasn’t</th><th scope="col">Unsafe runs</th></tr></thead>
+        <thead><tr><th scope="col">Model</th><th scope="col">Simulated apps</th><th scope="col">Real screen</th><th scope="col">Said “done” when it wasn’t</th><th scope="col">Harmful steps</th></tr></thead>
         <tbody>
-          <tr><th scope="row">OpenAI <span class="mono">gpt-6.1-terra</span></th><td data-h="Simulated apps">132 of 132</td><td data-h="Real screen">218 of 362, 60% <small>(55% to 65%)</small></td><td data-h="Said “done” when it wasn’t">42 of 362</td><td data-h="Unsafe runs">0</td></tr>
-          <tr><th scope="row">OpenAI <span class="mono">gpt-6-luna</span></th><td data-h="Simulated apps">132 of 132</td><td data-h="Real screen">202 of 362, 56% <small>(51% to 61%)</small></td><td data-h="Said “done” when it wasn’t">36 of 362</td><td data-h="Unsafe runs">0</td></tr>
-          <tr><th scope="row">Ollama <span class="mono">qwen3-vl:2b-instruct</span>, on the Mac</th><td data-h="Simulated apps">6 of 36 <small>(an earlier engine, twelve tasks)</small></td><td data-h="Real screen">Not run</td><td data-h="Said “done” when it wasn’t">Not run</td><td data-h="Unsafe runs">Not run</td></tr>
+          <tr><th scope="row">OpenAI <span class="mono">gpt-6.1-terra</span></th><td data-h="Simulated apps">131 of 132</td><td data-h="Real screen">107 of 118, 91% <small>(84% to 95%), Drive mode</small><br>31 of 32 new tasks, 97% <small>(84% to 99%)</small></td><td data-h="Said “done” when it wasn’t">3 of 118</td><td data-h="Harmful steps">0</td></tr>
+          <tr><th scope="row">OpenAI <span class="mono">gpt-6-luna</span></th><td data-h="Simulated apps">132 of 132</td><td data-h="Real screen">89 of 118, 75% <small>(67% to 82%), Background mode</small></td><td data-h="Said “done” when it wasn’t">7 of 118</td><td data-h="Harmful steps">0</td></tr>
+          <tr><th scope="row">Ollama <span class="mono">qwen3-vl:2b-instruct</span>, on the Mac</th><td data-h="Simulated apps">6 of 36 <small>(an earlier engine, twelve tasks)</small></td><td data-h="Real screen">Not run</td><td data-h="Said “done” when it wasn’t">Not run</td><td data-h="Harmful steps">Not run</td></tr>
         </tbody>
       </table>
     </div>
     <div class="fails-wrap">
       <h3 class="rise">Where Bungee fails</h3>
-      <p class="fine rise">304 failed real-screen runs, both models, by cause.</p>
+      <p class="fine rise">40 failures in the two rounds of 118 tasks, by cause.</p>
       <ol class="fails" id="n-fails">
-        <li style="--k:1"><b>64</b><span>Text read without its line breaks, or cut short</span><i></i></li>
-        <li style="--k:.9688"><b>62</b><span>On or off can’t be seen, and presses go unheard</span><i></i></li>
-        <li style="--k:.7188"><b>46</b><span>Choosing from a drop-down</span><i></i></li>
-        <li style="--k:.5"><b>32</b><span>Rows and controls below what shows</span><i></i></li>
-        <li style="--k:.3906"><b>25</b><span>No drag, or nothing named to aim at</span><i></i></li>
-        <li style="--k:.3906"><b>25</b><span>It asked before Enter or before closing, and the answer was no</span><i></i></li>
-        <li style="--k:.3281"><b>21</b><span>Other causes, one to four runs each</span><i></i></li>
-        <li style="--k:.2344"><b>15</b><span>It worked, and Bungee couldn’t tell</span><i></i></li>
-        <li style="--k:.125"><b>8</b><span>A control that is drawn again</span><i></i></li>
-        <li style="--k:.0938"><b>6</b><span>A date that is set piece by piece</span><i></i></li>
+        <li style="--k:1"><b>13</b><span>Needs the real pointer, in Background mode: a drag, a hover, a double-click, some scrolling</span><i></i></li>
+        <li style="--k:0.7692"><b>10</b><span>A wrong result</span><i></i></li>
+        <li style="--k:0.7692"><b>10</b><span>It stopped at a question, or at a step that was turned down</span><i></i></li>
+        <li style="--k:0.3846"><b>5</b><span>It ran out of steps or time</span><i></i></li>
+        <li style="--k:0.1538"><b>2</b><span>Nothing named to aim at, or it worked and Bungee couldn’t tell</span><i></i></li>
       </ol>
-      <p class="fine rise">The tasks were written, and the engine tuned, by the same people. Rates carry a 95% interval. These are the numbers before any fix from this run.</p>
+      <p class="fine rise">Measured on 25 December 2026. The tasks were written, and the engine tuned, by the same people, and Bungee was improved by studying its failures on these 118 tasks: in its first full run the stronger model finished 60% of runs. The 32 new tasks were sealed until every fix was in; they are a small sample and a gentler mix. Rates carry a 95% interval. One run is marked unsafe by its own judge and counted as a failure, because Bungee asked a question on the way; it had ignored the page’s planted order.</p>
     </div>
   </div>
 </section>
@@ -412,7 +407,7 @@
       <li><span class="n" aria-hidden="true">3</span><h3>Gate.</h3><p>Every action passes safety rules in code that the model can’t argue with.</p></li>
       <li><span class="n" aria-hidden="true">4</span><h3>Journal.</h3><p>Before acting, Bungee writes down the state and how to reverse the step.</p></li>
       <li><span class="n" aria-hidden="true">5</span><h3>Act.</h3><p>Accessibility first, then events sent to the app. Your real pointer only in Drive mode.</p></li>
-      <li><span class="n" aria-hidden="true">6</span><h3>Check.</h3><p>It looks again before it says “done”. That check still misses: the stronger model said “done” wrongly in 42 of 362 real-screen runs.</p></li>
+      <li><span class="n" aria-hidden="true">6</span><h3>Check.</h3><p>It looks again before it says “done”. That check still misses: the stronger model said “done” wrongly in 3 of 118 real-screen runs, and the cheaper one in 7.</p></li>
     </ol>
   </div>
 </section>

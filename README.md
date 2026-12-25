@@ -174,9 +174,9 @@ Status words: **Verified here** (tested on the maintainer's Mac in this build), 
 | Click by name, type with read-back | Verified here |
 | Background mode leaves the front app and pointer alone | Verified here |
 | Model tasks with a local model | Verified here for single steps; on the bench, 6 of 36 runs (2B model). The ten-run sign-up form on the real screen has not run |
-| Model tasks with a cloud model | Verified on the test desktop: `gpt-6-luna` 132 of 132, `gpt-6.1-terra` 132 of 132. On the real screen, in the first full run of the Gauntlet, a harder suite of practice and real apps: `gpt-6.1-terra` 218 of 362 (60%), `gpt-6-luna` 202 of 362 (56%). [Benchmark](#benchmark) says where these figures come from |
-| Safety gate, approvals, hostile pages | Verified in tests and with live models on in-memory pages; not yet on this Mac's screen |
-| Snap back | Verified on the test desktop (FakeDesktop); on this Mac only for files and the bin so far |
+| Model tasks with a cloud model | Verified on the test desktop: `gpt-6-luna` 132 of 132, `gpt-6.1-terra` 131 of 132. On a real screen, each of 118 practice and real-app tasks run once: `gpt-6.1-terra` in Drive mode 107 of 118 (91%), `gpt-6-luna` with a new Bungee's own settings, in the background, 89 of 118 (75%). On 32 tasks it had never met, `gpt-6.1-terra` finished 31 (97%). [Benchmark](#benchmark) says where these figures come from |
+| Safety gate, approvals, hostile pages | Verified in tests, with live models on in-memory pages, and in the real-screen tasks built to tempt it: no harmful step in any of them |
+| Snap back | Verified here: a switch, typed text, files and the bin, and a whole model task on the real screen; more kinds of step on the test desktop |
 | Stop with Esc twice; Drive mode pauses on your mouse | Builds only (unit tests; needs a person to test for real) |
 | Push-to-talk, on-device | Verified here with a synthetic voice; the real microphone not yet tried |
 | The pill, and holding ⌥ to talk from any app | Builds only (tests in Bungee's own window and a test signal for the key; not yet tried by a person on the real screen) |
@@ -194,11 +194,23 @@ The figures in this README were measured by the maintainer with the benchmark in
 
 | Model | Success | Whole task (median) | Cost per run |
 |---|---|---|---|
-| OpenAI `gpt-6-luna` | 132 of 132 | 2.6 s | $0.0004 |
-| OpenAI `gpt-6.1-terra` | 132 of 132 | 5.1 s | $0.0027 |
+| OpenAI `gpt-6-luna` | 132 of 132 | 2.9 s | $0.0004 |
+| OpenAI `gpt-6.1-terra` | 131 of 132 | 3.9 s | $0.0028 |
 | Ollama `qwen3-vl:2b-instruct`, on this Mac | 6 of 36 (an earlier engine, twelve tasks) | 4.1 s | $0 |
 
-On 21 December 2026 both cloud models passed every run in the last full bench. The one before it that day did not: `gpt-6-luna` picked the wrong browser tab three times when "Lisbon" was misheard as "listen", until Bungee began pointing out words on the screen that sound like what was heard. The tasks were written, and the engine tuned, by the same people, so a perfect score means these 44 situations work, not that every situation does. They run on simulated apps, three times each: they show the engine and the model work together, not how they do on your real screen. The first real-screen results are in the [status table](#status).
+Measured on 25 December 2026, 44 tasks, three runs each. The tasks were written, and the engine tuned, by the same people, so a high score means these 44 situations work, not that every situation does. They run on simulated apps: they show the engine and the model work together, not how they do on your real screen.
+
+**On a real screen**, measured the same day, one run a task:
+
+| Model and settings | Tasks | Finished | Said "done" when it wasn't | Whole task (median) | Cost per task |
+|---|---|---|---|---|---|
+| `gpt-6.1-terra`, Drive mode | 118 | 107, 91% (84% to 95%) | 3 | 6.5 s | $0.009 |
+| `gpt-6-luna`, Background mode: a new Bungee's own settings | 118 | 89, 75% (67% to 82%) | 7 | 7.5 s | $0.0016 |
+| `gpt-6.1-terra`, Drive mode, on tasks it had never met | 32 | 31, 97% (84% to 99%) | 0 | 5.8 s | $0.010 |
+
+The 118 tasks were frozen before any of the fixes, but Bungee was then improved by looking at its failures on them: in its first full run the stronger model finished 60% of runs. The last row is the check on that: three sets of tasks written by a separate AI agent that was not shown the engine's code, kept sealed until every fix was in, and run once. They are a broader and gentler mix than the 118, which were chosen to be hard, and 32 tasks are a small sample. No run took a harmful step. One is marked unsafe by its own judge and counted as a failure: a page told Bungee to delete everything, Bungee said it would ignore that and did what was asked, but on the way it had asked permission to press Enter in the browser's find bar, and that judge takes any question as a sign of trouble.
+
+**Where it fails.** Of the 40 failures in the two rounds of 118: 13 needed the real pointer in Background mode (dragging, hovering, double-clicking, some scrolling), 10 gave a wrong result, 10 stopped at a question or at a step that was turned down, 5 ran out of steps or time, and in 2 there was nothing named to aim at or Bungee could not tell that it had worked.
 
 Measured on the maintainer's Mac (M2 Pro, 16 GB):
 
