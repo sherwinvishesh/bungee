@@ -74,7 +74,7 @@ It takes the repository's owner from `gh api user` (`--owner <login>` for an org
 
 It stops before doing anything public if the working tree has changes, the app and the launcher have different versions, `origin` is another repository, the repository's `main` is not part of this commit's history, the tag is on another commit, or the npm name belongs to someone else. Steps whose result is already there are skipped, so it can be run again after a failure. **Not tested** as of 25 December 2026: `--go` against GitHub and npm. Only the dry run had been run.
 
-The tarball is 38 KB with 5 files (`package.json`, `bungee.cjs`, `README.md`, `LICENSE`, `NOTICE`); `scripts/pack-npm.mjs` refuses to pack if the launcher bundles anything from `node_modules` or is larger than 1 MB. `node scripts/check-release.mjs` installs it offline and checks, among other things, that a launcher packed with `--release` installs from that release with no options.
+The tarball is 53 KB with 5 files (`package.json`, `bungee.cjs`, `README.md`, `LICENSE`, `NOTICE`); `scripts/pack-npm.mjs` refuses to pack if the launcher bundles anything from `node_modules` or is larger than 1 MB. `node scripts/check-release.mjs` installs it offline and checks, among other things, that a launcher packed with `--release` installs from that release with no options.
 
 Afterwards, check from a clean folder on a Mac without Bungee: `npx bungee-irci --version`, `npx bungee-irci`, `npx bungee-irci doctor`.
 

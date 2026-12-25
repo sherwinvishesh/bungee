@@ -6,7 +6,9 @@ It runs with a model on your own computer (nothing leaves it) or with a cloud mo
 
 > **Status: 0.1.0, the first release.** It is early: the macOS app has been built and tested on one Mac (Apple silicon, macOS 26.3). Windows and Linux are not built yet. See [the status table](#status) before you rely on anything here.
 
-![Bungee's bar asking before a step that sends something](docs/screenshots/bar-and-approval-dark.png)
+![Bungee's pill at rest and at work, its panel after a finished task with every step and a Snap back button, and the prompt it shows before it presses Send](docs/screenshots/bungee.png)
+
+*Bungee's own interface, drawn with sample content.*
 
 ## Demo
 
@@ -20,13 +22,13 @@ There is no video yet. This is the demo the project is built around, and you can
 
 ## Install
 
-You need macOS 14 or later on Apple silicon, and Node.js 22.12 or later for the command.
+You need macOS 14 or later on Apple silicon, and Node.js 22 or later for the command.
 
 ```sh
 npx bungee-irci              # opens Bungee, or offers to download and install it
 ```
 
-The `bungee-irci` package is a 38 KB launcher with no dependencies. It runs nothing when installed and downloads nothing without asking. When you say yes, it fetches the app from this repository's release, accepts only the release it was published with, checks the download's size and SHA-256, and installs it into `~/Applications` for your user only.
+The `bungee-irci` package is a 53 KB launcher with no dependencies. It runs nothing when installed and downloads nothing without asking. When you say yes, it fetches the app from this repository's release, accepts only the release it was published with, checks the download's size and SHA-256, and installs it into `~/Applications` for your user only.
 
 The app is not signed with an Apple Developer ID yet. Installed this way it opens normally. A zip you download from the release page in a browser needs one extra step (**Open Anyway** in Privacy & Security), and [docs/setup/macos.md](docs/setup/macos.md) walks through it.
 
@@ -122,7 +124,8 @@ An API key is saved in `keys.env`, a plain file in Bungee's own data folder that
 | What you ask, and the controls in the window Bungee is working in | Stays here (127.0.0.1) | Sent to the provider you chose |
 | A picture of that window | Stays here | Sent only when the controls are too thin and the model can see. Settings › What leaves this computer can turn it off |
 | Your voice | Never leaves. Speech becomes text on this computer and is not saved | Same |
-| Password fields, excluded apps, private windows, Bungee's own windows | Never shown to any model | Never |
+| Password fields, excluded apps, Bungee's own windows | Never shown to any model | Never |
+| Private browser windows | Never shown, in the browsers Bungee recognises. Safari's are not recognised yet, so exclude Safari if that matters to you | Never |
 | Anything about you or how you use Bungee | Never: no telemetry, no account | Never |
 
 The full table, and what is kept on disk, is in [PRIVACY.md](PRIVACY.md).

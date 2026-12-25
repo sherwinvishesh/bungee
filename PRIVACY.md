@@ -24,7 +24,7 @@ The gate and the code that builds each request make sure of these, so the model 
 
 - **Password and other secure fields.** They are painted black in every picture. While one has focus no picture is taken, and Bungee refuses to type into one.
 - **Apps you excluded**, and a built-in list of password managers and similar apps. Bungee does not read them, picture them or name them in a request. You can add apps in Settings › Apps Bungee never sees.
-- **Private browser windows**, operating-system permission and security prompts, and Bungee's own windows.
+- **Private browser windows** (Safari's are not recognised yet, so exclude Safari if that matters to you), operating-system permission and security prompts, and Bungee's own windows.
 - A window with more controls than Bungee read gets no picture, because a password field past the cut could not be painted over.
 
 ## What is kept on your computer

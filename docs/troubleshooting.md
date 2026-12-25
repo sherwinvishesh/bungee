@@ -63,7 +63,7 @@ Start with `bungee doctor`. It checks the common causes below and prints a fix f
 - **"Bungee is not running" while it is.** The CLI talks to the app through a socket in the data folder. `bungee --dev` talks to Bungee Dev instead. `BUNGEE_HOME` must be the same for both, if set.
 - **`npx bungee-irci` says it can't reach github.com, or that a download stopped.** Nothing was installed. Check the connection and run it again. Behind a company proxy, download the zip and `bungee-release.json` from the release page into a folder and run `npx bungee-irci install --release <that folder>`.
 - **`npx bungee-irci` says the release list is not the one it was published with.** npx is using an older copy of the launcher. Run `npx bungee-irci@latest`.
-- **`npx: command not found`.** npx comes with Node.js. Install Node.js 22.12 or later from nodejs.org.
+- **`npx: command not found`.** npx comes with Node.js. Install Node.js 22 or later from nodejs.org.
 - **It says there is no build for macOS on x64.** Bungee is built for Apple silicon (M1 and later) only.
 - **"does not match its checksum … Refused".** The download was changed or damaged on the way. Nothing was installed. Try again, or check the release.
 

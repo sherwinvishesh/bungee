@@ -4,7 +4,7 @@ Bungee needs macOS 14 or later. It was built and tested on an Apple silicon Mac 
 
 ## 1. Install
 
-**With npm** (Node.js 22.12 or later):
+**With npm** (Node.js 22 or later):
 
 ```sh
 npx bungee-irci

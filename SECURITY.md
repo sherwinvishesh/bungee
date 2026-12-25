@@ -11,7 +11,7 @@ Please use [GitHub's private vulnerability reporting](https://github.com/sherwin
 ## What Bungee protects
 
 - **Your accounts, money and messages.** Nothing is sent, paid, published, deleted for good, granted or signed in to without your yes.
-- **What is on your screen.** Only the selected model provider sees it, only what the task needs, and never password fields, excluded apps, private browser windows or Bungee's own windows.
+- **What is on your screen.** Only the selected model provider sees it, only what the task needs, and never password fields, excluded apps, private browser windows (Safari's are not recognised yet) or Bungee's own windows.
 - **Your keys.** API keys are saved in Bungee's own folder, readable only by your account, or, with the Keychain lock on, encrypted by the operating system's secret store.
 - **Your control.** You can stop Bungee at any time, and in Drive mode your own mouse or keyboard pauses it at once.
 - **Your files and settings.** Changes are recorded so snap back can undo them, and anything that cannot be undone is called that before it happens.
