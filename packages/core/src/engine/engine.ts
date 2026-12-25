@@ -250,6 +250,9 @@ const MOVING_REPEAT_LIMIT = 12;
 /** This many of those in one task, and the task has failed. */
 const STUCK_LIMIT = 3;
 /** Doing one of these again straight after it worked changes nothing (or, for an address, opens it twice). */
+/** How many steps that need the real pointer are turned down before the person is asked for it. */
+const POINTER_TRIES = 3;
+const WITHOUT_POINTER = 'Bungee works in the background here and may not use the real pointer. Find another way that needs none: another control with the same effect, a menu command, or the keyboard. If there is none, say fail.';
 /** US dollars per million tokens, for a cloud model with no known price: about what the dearest common ones cost. */
 const UNKNOWN_PRICE = { input: 3, output: 15 };
 const ONCE: ReadonlySet<ModelAction['do']> = new Set(['fill', 'set', 'check', 'select', 'go']);
@@ -330,6 +333,9 @@ interface Running {
   task: string;
   /** What the turns have cost at a high guess, for a cloud model whose price is not known. Only the limit reads it. */
   guessedUsd: number;
+  /** What could not be done without the real pointer, in Background mode. */
+  wantsPointer: string | null;
+  pointerTurnedDown: number;
   request: string;
   o: TaskOptions;
   ac: AbortController;
@@ -801,6 +807,8 @@ export class Engine {
       unseenWords: false,
       barred: null,
       guessedUsd: 0,
+      wantsPointer: null,
+      pointerTurnedDown: 0,
       look: null,
       paused: false,
       pressedKeys: false,
@@ -1034,7 +1042,8 @@ export class Engine {
             break;
           }
           if (a.do === 'fail') {
-            endTurn = this.result(r, 'failed', a.reason || 'The task could not be done.');
+            // It found no other way than the one that is closed here, and the person can open that one.
+            endTurn = r.wantsPointer ? this.needsDrive(r) : this.result(r, 'failed', a.reason || 'The task could not be done.');
             break;
           }
           if (a.do === 'ask') {
@@ -1062,7 +1071,7 @@ export class Engine {
           if (seen >= limit) {
             r.stuck += 1;
             if (r.stuck >= STUCK_LIMIT) {
-              endTurn = this.result(r, 'failed', `I could not finish this. ${sayDoing(a, nameOf(a, snap))} did nothing, and I found no other way.`);
+              endTurn = r.wantsPointer ? this.needsDrive(r) : this.result(r, 'failed', `I could not finish this. ${sayDoing(a, nameOf(a, snap))} did nothing, and I found no other way.`);
               break;
             }
             notes.push(`Not done: ${describeAction(a)}. You already did this ${seen - 1} times on this same screen and nothing changed, so it does not work here. If the screen already shows what the person asked for, say done. Otherwise take a different way: another element, a menu, a shortcut or a web address.`);
@@ -1366,8 +1375,11 @@ export class Engine {
       if (receipt.reason === 'background-not-possible') {
         // With the real pointer allowed there is nothing to ask the person for: find another way.
         if (r.o.mode === 'drive') return { kind: 'not-acted', note };
-        const why = receipt.detail ?? 'This app only accepts input when it is in front.';
-        return { kind: 'stop', result: { ...this.result(r, 'needs-person', `${why} Switch to Drive mode to let Bungee use the real pointer and keyboard.`), offer: 'drive' } };
+        r.wantsPointer = receipt.detail ?? 'This app only accepts input when it is in front.';
+        r.pointerTurnedDown += 1;
+        // One way is closed, not every way. The model may know another, so the person is asked only when it does not.
+        if (r.turns > 0 && r.pointerTurnedDown < POINTER_TRIES) return { kind: 'not-acted', note: `${note} ${WITHOUT_POINTER}` };
+        return { kind: 'stop', result: this.needsDrive(r) };
       }
       return { kind: 'not-acted', note };
     }
@@ -2105,6 +2117,10 @@ export class Engine {
       turnAc.abort();
       await it.return?.(undefined)?.catch?.(() => undefined);
     }
+  }
+
+  private needsDrive(r: Running): TaskResult {
+    return { ...this.result(r, 'needs-person', `${r.wantsPointer} Switch to Drive mode to let Bungee use the real pointer and keyboard.`), offer: 'drive' };
   }
 
   /** Waits until the app is quiet after a step. Only a helper that has died ends the task here. */

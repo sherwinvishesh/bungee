@@ -128,7 +128,30 @@ func typingBlocked(_ el: AXUIElement?) -> Bool {
 }
 
 /// Some apps answer "done" to a press on a control that never said it could be pressed, and nothing happens.
-func offersPress(_ el: AXUIElement) -> Bool { !trying.contains("true-press") || axActions(el).contains("AXPress") }
+func offersPress(_ el: AXUIElement, pid: pid_t, drive: Bool) -> Bool { !trying.contains("true-press") || canPress(el, pid: pid, drive: drive) }
+
+/// Whether a control can be pressed without the real pointer. In an app that was just asked to describe its
+/// pages in full, it may say so only a moment from now. With the pointer allowed there is no need to wait.
+func canPress(_ el: AXUIElement, pid: pid_t, drive: Bool) -> Bool {
+    if axActions(el).contains("AXPress") { return true }
+    if drive { return false }
+    while woken.stillWaking(pid) > 0 {
+        usleep(60_000)
+        if axActions(el).contains("AXPress") { return true }
+    }
+    return false
+}
+
+/// A click in a text field puts the caret there, and that needs no pointer. True when the field says it has it.
+func focusInstead(_ el: AXUIElement, role: String) -> Bool {
+    guard ["textfield", "textarea", "searchfield"].contains(role), axSettable(el, "AXFocused"),
+          AXUIElementSetAttributeValue(el, "AXFocused" as CFString, kCFBooleanTrue) == .success else { return false }
+    for _ in 0..<10 {
+        if axBoolean(el, "AXFocused") == true { return true }
+        usleep(20_000)
+    }
+    return false
+}
 
 /// Presses with the real pointer what can't be pressed through accessibility.
 func pointerPress(_ el: AXUIElement, pid: pid_t, drive: Bool) -> Receipt {
@@ -204,10 +227,11 @@ func implicitPid(_ appId: String?) -> pid_t? {
 func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
     switch kind {
     case "press":
-        return withTarget(a) { el, pid, _ in
+        return withTarget(a) { el, pid, role in
             if let listed = showMenu(el, pid: pid) { return listed }
             willChoose(el, pid: pid)
-            if offersPress(el) && pressed(el) { return .good("accessibility") }
+            if !drive && focusInstead(el, role: role) { return .good("accessibility") }
+            if offersPress(el, pid: pid, drive: drive) && pressed(el) { return .good("accessibility") }
             return pointerPress(el, pid: pid, drive: drive)
         }
 
@@ -215,14 +239,15 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
         let right = a.str("button") == "right"
         let count = a.int("count") ?? 1
         if a.obj("target") != nil {
-            return withTarget(a) { el, pid, _ in
+            return withTarget(a) { el, pid, role in
                 if !right, let listed = showMenu(el, pid: pid) { return listed }
                 if count == 1 {
                     if !right { willChoose(el, pid: pid) }
-                    if !right && axActions(el).contains("AXPress") && pressed(el) { return .good("accessibility") }
+                    if !right && !drive && focusInstead(el, role: role) { return .good("accessibility") }
+                    if !right && canPress(el, pid: pid, drive: drive) && pressed(el) { return .good("accessibility") }
                     if right && axActions(el).contains("AXShowMenu") && perform(el, "AXShowMenu") == .success { return .good("accessibility") }
                 }
-                guard drive else { return .bad("background-not-possible", "This click needs the real pointer. Switch to Drive mode.") }
+                guard drive else { return .bad("background-not-possible", "This click needs the real pointer.") }
                 guard let c = restingCenter(el) else { return .bad("target-gone", "The element has no position on screen.") }
                 if isOwnAt(c) { return .bad("own-window", "A Bungee window is in the way.") }
                 _ = activate(pid: pid)
@@ -244,10 +269,10 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
             var hit: AXUIElement?
             if count == 1, !right,
                AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(x), Float(y), &hit) == .success,
-               let el = hit, axActions(el).contains("AXPress"), pressed(el) {
+               let el = hit, canPress(el, pid: axPid(el) ?? 0, drive: drive), pressed(el) {
                 return .good("accessibility")
             }
-            return .bad("background-not-possible", "Clicking at a point needs the real pointer. Switch to Drive mode.")
+            return .bad("background-not-possible", "Clicking at a point needs the real pointer.")
         }
         clickAt(point, right: right, count: count)
         return .good("event-global")
@@ -272,7 +297,7 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
                 if drive, let before, ignoredValue(el, value, before: before), typeInstead(el, value, pid: pid) { return .good("event-global") }
                 return .good("accessibility")
             }
-            guard drive else { return .bad("background-not-possible", "This field only takes typed keys. Switch to Drive mode.") }
+            guard drive else { return .bad("background-not-possible", "This field only takes typed keys.") }
             if typingBlocked(el) { return .bad("secure-field", "Secure typing is on. Bungee will not type now.") }
             _ = activate(pid: pid)
             _ = AXUIElementSetAttributeValue(el, "AXFocused" as CFString, kCFBooleanTrue)
@@ -392,7 +417,7 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
                 if !drive, let win = axEl(el, "AXWindow"), revealScroll(in: win, vertical: vertical, sign: sign, amount: amount, toEnd: false) {
                     return .good("accessibility")
                 }
-                guard drive else { return .bad("background-not-possible", "Scrolling here needs the real pointer. Switch to Drive mode.") }
+                guard drive else { return .bad("background-not-possible", "Scrolling here needs the real pointer.") }
                 _ = activate(pid: pid)
                 let lines = Int32(amount * 3) * Int32(-sign)
                 scrollAt(center(el), dx: vertical ? 0 : lines, dy: vertical ? lines : 0)
@@ -422,7 +447,7 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
             if now == (want ? 1 : 0) { return .good("accessibility") }
             if trying.contains("true-press") {
                 if now == nil { return .bad("not-supported", "Bungee can't see whether this is on or off, so it left it alone.") }
-                if !offersPress(el) { return pointerPress(el, pid: pid, drive: drive) }
+                if !offersPress(el, pid: pid, drive: drive) { return pointerPress(el, pid: pid, drive: drive) }
             }
             return pressed(el) ? .good("accessibility") : .bad("not-supported", "This switch cannot be pressed through accessibility.")
         }
@@ -549,7 +574,7 @@ func selectOption(_ el: AXUIElement, pid: pid_t, role: String, option: String, d
         AXUIElementSetMessagingTimeout(appEl, 0.75)
         var menu = trying.contains("open-list") ? ownListOrNone(el, appEl, pid: pid) : nil
         if menu == nil {
-            if offersPress(el) {
+            if offersPress(el, pid: pid, drive: drive) {
                 guard pressed(el) else { return .bad("not-supported", "The menu did not open.") }
             } else {
                 let r = pointerPress(el, pid: pid, drive: drive)

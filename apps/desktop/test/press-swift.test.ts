@@ -76,8 +76,23 @@ describe('the Mac helper: pressing', () => {
   it('opens a drop-down with the pointer only when a press is not on offer', () => {
     const act = read('Act.swift');
     const body = act.slice(act.indexOf('func selectOption('));
-    expect(body.indexOf('if offersPress(el) {')).toBeGreaterThan(0);
-    expect(body.indexOf('if offersPress(el) {')).toBeLessThan(body.indexOf('pointerPress('));
+    expect(body.indexOf('if offersPress(el, pid: pid, drive: drive) {')).toBeGreaterThan(0);
+    expect(body.indexOf('if offersPress(el, pid: pid, drive: drive) {')).toBeLessThan(body.indexOf('pointerPress('));
+  });
+
+  it('goes by whether the full description was switched on, not by the answer to the request', () => {
+    const wake = read('AX.swift').slice(read('AX.swift').indexOf('func wake('), read('AX.swift').indexOf('func stillWaking('));
+    // The answer is noted for whoever looks into it, and decides nothing.
+    expect(wake).not.toMatch(/guard answer|if answer/);
+    expect(wake).toContain('askedAt[pid] = nowMs()');
+  });
+
+  it('waits for a page that is still waking before it says the real pointer is needed, and never in Drive mode', () => {
+    const act = read('Act.swift');
+    const can = act.slice(act.indexOf('func canPress('), act.indexOf('func pointerPress('));
+    expect(can).toMatch(/if drive \{ return false \}\s+while woken\.stillWaking\(pid\) > 0/);
+    // Nothing may decide on its own that a press is not on offer.
+    expect(act.slice(act.indexOf('func pointerPress(')).match(/axActions\(\w+\)\.contains\("AXPress"\)/g)).toBeNull();
   });
 
   it('gives apps back their usual way of answering, both when told to stop and when Bungee is gone', () => {

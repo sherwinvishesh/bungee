@@ -830,14 +830,39 @@ describe('engine: targets', () => {
     expect(r.model.requests).toHaveLength(1);
   });
 
-  it('asks the person to switch to Drive mode when an app only takes input in front', async () => {
-    const r = await rig([scenes.foregroundOnlyApp()], [{ actions: [{ do: 'click', ref: 'e2' }] }]);
-    const res = await r.engine.run('pick the brush', FAST);
-    expect(res.status).toBe('needs-person');
-    expect(res.summary).toContain('Drive mode');
-    // Offered for the person to choose, never switched to.
-    expect(res.offer).toBe('drive');
-    expect(r.desk.pointerAt).toEqual({ x: 700, y: 500 });
+  describe('in Background mode, a step that needs the real pointer', () => {
+    const brush: ScriptStep = { actions: [{ do: 'click', ref: 'e2' }] };
+
+    it('leads to Drive mode being offered once the model knows no other way', async () => {
+      const r = await rig([scenes.foregroundOnlyApp()], [brush, { actions: [{ do: 'fail', reason: 'There is no other way.' }] }]);
+      const res = await r.engine.run('pick the brush', FAST);
+      expect(told(r.model.requests[1])).toContain('Find another way that needs none');
+      expect(res.status).toBe('needs-person');
+      expect(res.summary).toContain('Drive mode');
+      // Offered for the person to choose, never switched to.
+      expect(res.offer).toBe('drive');
+      expect(r.desk.pointerAt).toEqual({ x: 700, y: 500 });
+    });
+
+    it('does not end a task that can be done another way', async () => {
+      const app = scenes.signUpApp();
+      const { ref } = await rig([app], []);
+      const r = await rig([app], [
+        { actions: [{ do: 'click', ref: ref('Full name') }] },
+        { actions: [{ do: 'fill', ref: ref('Full name'), text: 'Ada' }] },
+        { actions: [{ do: 'done', summary: 'The name is Ada.', evidence: [ref('Full name')] }] },
+      ]);
+      const act = r.desk.act.bind(r.desk);
+      r.desk.act = async (a, o) => (a.kind === 'press' || a.kind === 'click' || a.kind === 'focus' ? { ok: false, delivered: 'none', reason: 'background-not-possible', detail: 'This click needs the real pointer.', elapsedMs: 1 } : act(a, o));
+      expect((await r.engine.run('Put Ada in as the name', FAST)).status).toBe('done');
+    });
+
+    it('is not tried over and over', async () => {
+      const r = await rig([scenes.foregroundOnlyApp()], [brush], { after: 'repeat-last' });
+      const res = await r.engine.run('pick the brush', FAST);
+      expect(res.offer).toBe('drive');
+      expect(res.turns).toBeLessThanOrEqual(5);
+    });
   });
 
   it('drops the rest of a batch after an action it cannot read', async () => {

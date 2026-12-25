@@ -679,6 +679,9 @@ final class Woken {
     private var pids = Set<pid_t>()
     private let lock = NSLock()
     private var closing = false
+    /// What came of the last request, for whoever looks into a page that stays half described.
+    private(set) var last = ""
+    private var askedAt: [pid_t: Double] = [:]
     /// Which apps were asked, kept on disk: a helper that is killed can't tell them it is done,
     /// so the next one does.
     private let note = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("app.bungee.helper.woken")
@@ -700,14 +703,33 @@ final class Woken {
         try? FileManager.default.removeItem(at: note)
     }
 
-    /// Asks once per app. False when it was asked before, when something else already asked, or when it won't.
-    func wake(_ appEl: AXUIElement, pid: pid_t) -> Bool {
+    /// Asks an app once to describe its pages in full. An app can answer "not implemented" and do it all the
+    /// same, and the switch reads on only a moment later. So whatever the answer, it counts as asked.
+    func wake(_ appEl: AXUIElement, pid: pid_t) {
         lock.lock(); defer { lock.unlock() }
-        if closing || pids.contains(pid) || axBoolean(appEl, "AXEnhancedUserInterface") == true { return false }
-        guard AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) == .success else { return false }
+        if closing || pids.contains(pid) { return }
+        if axBoolean(appEl, "AXEnhancedUserInterface") == true {
+            // Someone else asked. Bungee did not switch it on and will not switch it off, but the page may still be on its way.
+            if askedAt[pid] == nil { askedAt[pid] = nowMs() }
+            last = "already on"
+            return
+        }
+        let answer = AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        last = "asked, answer \(answer.rawValue)"
+        askedAt[pid] = nowMs()
         pids.insert(pid)
         write()
-        return true
+    }
+
+    /// How much longer an app that was asked may take to describe its pages in full. One whose switch still
+    /// reads off after a second did mean no.
+    func stillWaking(_ pid: pid_t) -> Double {
+        lock.lock(); defer { lock.unlock() }
+        guard let at = askedAt[pid] else { return 0 }
+        let left = at + WAKE_MS - nowMs()
+        if left <= 0 { return 0 }
+        if nowMs() - at > 1000, axBoolean(AXUIElementCreateApplication(pid), "AXEnhancedUserInterface") != true { return 0 }
+        return left
     }
 
     func letGo() {
@@ -745,7 +767,7 @@ func snapshot(_ p: Params) throws -> [String: Any] {
         _ = axStr(appEl, "AXRole")
         if AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success { usleep(150_000) }
     }
-    var focusedEl = axEl(appEl, "AXFocusedUIElement")
+    let focusedEl = axEl(appEl, "AXFocusedUIElement")
     let focusedSecure = focusedEl.map { (axStr($0, "AXSubrole") == "AXSecureTextField") } ?? false
     let secureFocus = focusedSecure || IsSecureEventInputEnabled()
 
@@ -762,16 +784,9 @@ func snapshot(_ p: Params) throws -> [String: Any] {
     var open: AXUIElement?
     if case .listed(let l, _) = list { open = l }
     func read(_ deadline: Double) -> Walker { readWindow(appEl, pid: pid, win: win, menus: menus, focused: focusedEl, deadline: deadline, maxElements: maxEls, open: open) }
-    var walker = read(started + timeout)
-    if trying.contains("full-tree"), walker.pageHalfAwake, woken.wake(appEl, pid: pid) {
-        let end = nowMs() + WAKE_MS
-        // While the app builds the full description, a look may find the page empty. That is not the end of it.
-        repeat {
-            usleep(200_000)
-            focusedEl = axEl(appEl, "AXFocusedUIElement")
-            walker = read(nowMs() + timeout)
-        } while !walker.pageAwake && nowMs() < end
-    }
+    let walker = read(started + timeout)
+    // Everything is there but what can be done with it. The look does not wait for that: a press does, if it comes first.
+    if trying.contains("full-tree"), walker.pageHalfAwake { woken.wake(appEl, pid: pid) }
     let id = snapshots.put(StoredSnapshot(pid: pid, elements: walker.els, roles: walker.roles, names: walker.names,
                                           window: win.map { windowIdOf($0, pid: pid) }, known: walker.truncated ? [] : walker.known, maxElements: maxEls, trying: trying))
     var d: [String: Any] = [
@@ -779,6 +794,7 @@ func snapshot(_ p: Params) throws -> [String: Any] {
         "window": win.map { windowJSON($0, app: app) } ?? NSNull(), "elements": walker.shown, "truncated": walker.truncated, "offscreen": walker.offscreen,
         "secureFocus": secureFocus, "screenLocked": locked, "elapsedMs": nowMs() - started,
     ]
+    if walker.pageHalfAwake { d["halfAwake"] = woken.last }
     switch list {
     case .none: break
     case .listed(_, let by): d["openList"] = by
