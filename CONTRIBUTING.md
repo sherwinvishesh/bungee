@@ -4,7 +4,7 @@ Thank you for helping. This file covers how to build and test Bungee, the rules 
 
 ## Build and test
 
-You need Node 22 and npm 10 or later. On macOS you also need the Xcode command line tools (for the Swift helper).
+You need Node.js 22.12 or later and npm 10 or later. On macOS you also need the Xcode command line tools (for the Swift helper).
 
 ```sh
 npm ci
@@ -18,7 +18,7 @@ npm run dev            # rebuild and stage Bungee Dev after a change
 | Command | What it runs | Needs |
 |---|---|---|
 | `npx vitest run` | The fast suite: engine on `FakeDesktop`, gate, snap back, providers against fake servers, CLI, launcher | Nothing |
-| `npm run test:live` | Real model providers | A key in `.env` or a local server; otherwise skipped |
+| `npm run test:live` | Real model providers | A key exported in the shell first (`export OPENAI_API_KEY=...`; these tests read only the environment, not `.env`), or a local server; otherwise skipped |
 | `npm run test:ui` | The real Electron windows through Playwright | macOS |
 | `npm run test:e2e` | Bungee Dev on the real desktop, acting only in the Playground | macOS, Accessibility and Screen Recording for Bungee Dev, and your hands off the keyboard |
 | `npm run test:screen` | The same tests one file at a time, with one hands-off notice and a summary; model parts use `gpt-6-luna` when `OPENAI_API_KEY` is in `.env` (`-- --local` for the local model) | The same, with Bungee Dev not running and the screen unlocked |
@@ -36,7 +36,7 @@ The desktop tests act only in Bungee's own Playground, in a sandbox folder insid
 - **Safety lives in code.** A rule about what Bungee may do belongs in the gate (`packages/core/src/gate/`) with a test, not in the model's instructions.
 - **Nothing can approve except the person.** No command, control-channel call, MCP tool or synthetic event may answer an approval. A change that adds a way in must add a test that it cannot approve.
 - **No telemetry.** Bungee sends nothing anywhere except to the model provider the person chose. Do not add analytics, crash reporting or update checks.
-- **Keys stay secret.** Never log, print or commit a key or token. Keys live in the OS secret store.
+- **Keys stay secret.** Never log, print or commit a key or token. An API key is saved in `keys.env`, a plain file in Bungee's own data folder that only the person's account can read (mode 600); a lock in Settings keeps it in the macOS Keychain instead.
 - **Say what is true.** "Done" is reported only after a check. A skipped test is reported as skipped. Status words in docs are **Verified here**, **Verified in CI**, **Builds only** and **Not built**; the README's status table must match what was tested.
 - **Unfinished work stays off.** Put it behind a flag that is off by default and say so in the README's status table.
 - **Plain words.** Interface text and docs use short sentences and everyday words. No hype.

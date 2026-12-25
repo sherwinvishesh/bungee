@@ -3,8 +3,10 @@
 'use strict';
 const { scenes, Scene, STILL, SNAP_MS, easeOut, play, snapEasing, hero, snap, control, privacy, models, fast, numbers, how } = window.Bungee;
 
-window.bungeeUp = true;
 const root = document.documentElement;
+// The scripts came after the page gave up waiting and showed itself without them. Someone may be reading it, so it stays as it is.
+if (root.classList.contains('late')) return;
+window.bungeeUp = true;
 root.classList.add('js');
 
 // The band stretches with the page. One write per frame, transform only.

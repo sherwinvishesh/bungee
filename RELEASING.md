@@ -1,6 +1,6 @@
 # Releasing Bungee
 
-This is the owner's checklist for the first release and for those after it. The private repository exists. There is no release and no npm package yet. Each step that reaches outside this computer is the owner's to take.
+This is the maintainer's checklist for the first release and for those after it. There is no release and no npm package yet. Each step that reaches outside the maintainer's computer is the maintainer's to take.
 
 ## 1. Before anything leaves this computer
 
@@ -48,7 +48,7 @@ This is the owner's checklist for the first release and for those after it. The 
 
 The release list and the file come from the same place, so the checksum proves the download arrived intact, not who made it. Signing (step 5 below) is what proves the maker.
 
-## 4. Publishing `bungee-irci` to npm (checkpoint F)
+## 4. Publishing `bungee-irci` to npm
 
 The launcher downloads the Mac app from a GitHub release, so the app goes up first and npm last. One command does both, in that order.
 
@@ -59,7 +59,7 @@ node scripts/release.mjs        # dry run: prints every command and runs none
 node scripts/release.mjs --go   # runs them and stops at the first failure
 ```
 
-It takes the owner from `gh api user` (`--owner <login>` for an organisation, `--name <repo>` if the repository is not called `bungee`). In order, it:
+It takes the repository's owner from `gh api user` (`--owner <login>` for an organisation, `--name <repo>` if the repository is not called `bungee`). In order, it:
 
 1. checks `gh auth status` and `npm whoami`, and that the npm name is free or already yours;
 2. packages the app again if the zip is missing or older than the last change to the app;
@@ -72,9 +72,9 @@ It takes the owner from `gh api user` (`--owner <login>` for an organisation, `-
 9. runs `npm publish release/bungee-irci-<version>.tgz --access public` (npm asks for your one-time code);
 10. prints `npx bungee-irci`.
 
-It stops before doing anything public if the working tree has changes, the branch is not `main`, the tag is on another commit, or the npm name belongs to someone else. Steps whose result is already there are skipped, so it can be run again after a failure. Only the dry run has been run so far. `--go` has not been tried against GitHub or npm.
+It stops before doing anything public if the working tree has changes, the branch is not `main`, the tag is on another commit, or the npm name belongs to someone else. Steps whose result is already there are skipped, so it can be run again after a failure. **Not tested** as of 25 December 2026: `--go` against GitHub and npm. Only the dry run had been run.
 
-The tarball is 38 KB with 4 files (`package.json`, `bungee.cjs`, `README.md`, `LICENSE`); `scripts/pack-npm.mjs` refuses to pack if the launcher bundles anything from `node_modules` or is larger than 1 MB. `node scripts/check-release.mjs` installs it offline and checks, among other things, that a launcher packed with `--release` installs from that release with no options.
+The tarball is 38 KB with 5 files (`package.json`, `bungee.cjs`, `README.md`, `LICENSE`, `NOTICE`); `scripts/pack-npm.mjs` refuses to pack if the launcher bundles anything from `node_modules` or is larger than 1 MB. `node scripts/check-release.mjs` installs it offline and checks, among other things, that a launcher packed with `--release` installs from that release with no options.
 
 Afterwards, check from a clean folder on a Mac without Bungee: `npx bungee-irci --version`, `npx bungee-irci`, `npx bungee-irci doctor`.
 
@@ -104,7 +104,7 @@ A Developer ID certificate with notarising removes both. The build is ready for 
 
 In CI, also set `CSC_LINK` (the certificate as a base64 `.p12`) and `CSC_KEY_PASSWORD`, and keep all of them as secrets. The workflow in this repository sets none, so its builds are ad hoc.
 
-**Not tested:** signing with a real certificate and notarising, because there is no certificate on this computer. Tested here: the settings and the checks on the result, and that Electron runs under the hardened runtime with these permissions (with the library check off, which ad hoc signing needs). The first signed build is also the first time macOS checks that the speech library carries the same signature as the app, so step 4 matters.
+**Not tested:** signing with a real certificate and notarising, because the project has no Developer ID certificate yet. Tested: the settings and the checks on the result, and that Electron runs under the hardened runtime with these permissions (with the library check off, which ad hoc signing needs). The first signed build is also the first time macOS checks that the speech library carries the same signature as the app, so step 4 matters.
 
 Windows builds should be signed with an Authenticode certificate before they are offered; until then, Windows SmartScreen will warn.
 
@@ -126,7 +126,7 @@ The cask needs macOS 14 and Apple silicon, and installs `Bungee.app`. `brew unin
 
 ### The one-command path
 
-`node scripts/release.mjs --homebrew` (section 4) does everything in section 4, and before publishing to npm it also creates `<owner>/homebrew-bungee` if it does not exist, writes the cask into a temporary clone, checks it against the zip, and pushes it. It stops if a repository it needs is private. Only the dry run has been run so far.
+`node scripts/release.mjs --homebrew` (section 4) does everything in section 4, and before publishing to npm it also creates `<owner>/homebrew-bungee` if it does not exist, writes the cask into a temporary clone, checks it against the zip, and pushes it. It stops if a repository it needs is private. As of 25 December 2026 only the dry run had been run.
 
 ### The manual path
 
@@ -173,7 +173,7 @@ brew uninstall --cask bungeetest/local/bungee
 brew untap bungeetest/local
 ```
 
-Done here with Homebrew 7.0.21 on macOS 26.3. `brew audit --cask --strict` and `brew style` passed, both for the cask with the GitHub address and for the `file://` one. The install put `Bungee.app` in the given folder with its ad hoc signature intact, bundle id `app.bungee.desktop`, and the quarantine flag set. It printed the caveats. Uninstall and untap left nothing in `brew list --cask`, the Caskroom or the trust list. The app was not opened. Two side effects: the first `brew audit` installed Homebrew's own Ruby gems, and with `HOMEBREW_NO_INSTALL_FROM_API=1` it cloned `homebrew/core` (1.5 GB). If that tap was not there before, remove it with `brew untap homebrew/core`. Not tested: a download from a real GitHub release, `livecheck`, `brew upgrade`, `--zap`, and the first open and permission steps on a copy from Homebrew.
+Done by the maintainer with Homebrew 7.0.21 on macOS 26.3. `brew audit --cask --strict` and `brew style` passed, both for the cask with the GitHub address and for the `file://` one. The install put `Bungee.app` in the given folder with its ad hoc signature intact, bundle id `app.bungee.desktop`, and the quarantine flag set. It printed the caveats. Uninstall and untap left nothing in `brew list --cask`, the Caskroom or the trust list. The app was not opened. Two side effects: the first `brew audit` installed Homebrew's own Ruby gems, and with `HOMEBREW_NO_INSTALL_FROM_API=1` it cloned `homebrew/core` (1.5 GB). If that tap was not there before, remove it with `brew untap homebrew/core`. Not tested: a download from a real GitHub release, `livecheck`, `brew upgrade`, `--zap`, and the first open and permission steps on a copy from Homebrew.
 
 ## After each release
 

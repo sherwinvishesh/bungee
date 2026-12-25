@@ -6,6 +6,9 @@ sandbox/
 .env
 .env.*
 !.env.example
+*.p8
+*.p12
+*.pem
 # Dependencies and build output
 node_modules/
 dist/
@@ -33,19 +36,8 @@ models/
 .idea/
 .vscode/
 .playwright-mcp/
-
-# Plans, reports, research and ideas stay on the machine they were written on
-/prompt.md
-/prompt-v2.md
-/PLAN.md
-/STATUS.md
-/V2_PLAN.md
-/V2_STATUS.md
-/OWNER_*.md
-/docs/research/
-/docs/v2/
-/docs/launch/
-/docs/preflight.md
+.claude/
+# Reports that `npm run bench` and `npm run clean-room` write on your machine
 /docs/clean-room-report.md
 /docs/bench/RESULTS.md
 /docs/bench/raw/

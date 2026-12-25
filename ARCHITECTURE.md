@@ -10,7 +10,7 @@ This file explains how Bungee is put together: which processes there are, what e
  ┌──────────── Electron main process ─────────────┐        ┌───────────────┐
  │ windows: bar, overlay, approval, settings,     │◀──────▶│ bungee CLI    │
  │ onboarding, Playground                         │ control│ bungee mcp    │
- │ tray, shortcut, settings, secret store         │ channel│ (no approving)│
+ │ tray, shortcut, settings, API keys             │ channel│ (no approving)│
  │ the only place a "yes" can come from           │        └───────────────┘
  └──────────────────────┬─────────────────────────┘
                         │ messages (checked on both sides)

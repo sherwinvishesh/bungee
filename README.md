@@ -25,9 +25,10 @@ You need macOS 14 or later. The app is not signed with an Apple Developer ID yet
 **From source** (the only way today, since nothing has been published):
 
 ```sh
-git clone <this repository> bungee && cd bungee
-npm ci && npm run setup      # Node 22.12+, git, Xcode command line tools
-npm run dev                  # builds and starts "Bungee Dev"
+git clone https://github.com/sherwinvishesh/bungee.git bungee && cd bungee
+npm ci && npm run setup      # needs Node.js 22.12 or later, git, Xcode command line tools
+npm run dev                  # builds and stages "Bungee Dev"; run it again after a change
+open "build/Bungee Dev.app"  # starts it
 ```
 
 **With the command line** (once a release exists; macOS 14 or later on Apple silicon):
@@ -50,7 +51,7 @@ Bungee sits as a small pill at the bottom centre of the screen. **Hold ⌥ (Opti
 
 | You type | What happens |
 |---|---|
-| `scroll down`, `zoom in`, `new tab`, `open TextEdit` | An **instant command**: no model at all, usually under 300 ms. There are 46 of them |
+| `scroll down`, `zoom in`, `new tab`, `open TextEdit` | An **instant command**: no model at all, usually under 300 ms. There are 53 of them |
 | `click Save` | Presses the control named Save in the front app |
 | `type hello world` | Types into the focused field and reads it back to check |
 | `fill in the sign-up form in the Playground` | A model task: look, act, check, repeat |
@@ -65,9 +66,9 @@ Bungee sits as a small pill at the bottom centre of the screen. **Hold ⌥ (Opti
              │                 │ user-only socket + token, cannot approve
              ▼                 ▼
  ┌──────────────── main process ─────────────────┐
- │ windows, tray, settings, keys (OS secret      │
- │ store), approval prompt: the only source of   │
- │ a "yes"                                       │
+ │ windows, tray, settings, keys (a file only    │
+ │ your account can read), approval prompt: the  │
+ │ only source of a "yes"                        │
  └───────────────────────┬───────────────────────┘
                          ▼
  ┌──────────────── engine process ───────────────┐
@@ -107,9 +108,11 @@ More detail in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 Bungee never falls back to another provider. `bungee model test` checks the chosen model can see, follows the format, and how fast it is.
 
+An API key is saved in `keys.env`, a plain file in Bungee's own data folder that only your account can read (mode 600). A lock in Settings keeps it in the macOS Keychain instead.
+
 ### Local models, honestly
 
-- A **2B vision model** (`qwen3-vl:2b-instruct`, about 2 GB) runs on a 16 GB Mac and does simple tasks from the list of controls. It gives one action per reply, so it is slow on long forms, and it cannot click things it can only see in a picture. On the bench it finished **6 of 36** runs (typing into an editor, and saying no to Delete), against 42 of 42 for OpenAI's `gpt-6-luna` on today's engine (33 of 36 on the engine the 2B model ran on). It did not fill in the sign-up form. More: [ADR 0002](docs/adr/0002-default-local-model.md).
+- A **2B vision model** (`qwen3-vl:2b-instruct`, about 2 GB) runs on a 16 GB Mac and does simple tasks from the list of controls. It gives one action per reply, so it is slow on long forms, and it cannot click things it can only see in a picture. On the bench it finished **6 of 36** runs (typing into an editor, and saying no to Delete), against 132 of 132 for OpenAI's `gpt-6-luna` on today's engine and all 44 tasks (33 of 36 on the engine the 2B model ran on). It did not fill in the sign-up form. More: [ADR 0002](docs/adr/0002-default-local-model.md).
 - With more memory, try `qwen3-vl:4b-instruct` or `qwen3-vl:8b-instruct`. These were not tested here.
 - Instant commands need no model at all.
 - With a local model, a test-mode network guard checked a live task: every connection went to 127.0.0.1.
@@ -154,7 +157,7 @@ The journal is on disk, so if the engine crashes mid-task, snap back still works
 
 ## Status
 
-Status words: **Verified here** (tested on this Mac in this build), **Verified in CI**, **Builds only** (built and unit-tested, not run for real), **Not built**.
+Status words: **Verified here** (tested on the maintainer's Mac in this build), **Verified in CI**, **Builds only** (built and unit-tested, not run for real), **Not built**.
 
 | Platform or feature | Status |
 |---|---|
@@ -168,7 +171,7 @@ Status words: **Verified here** (tested on this Mac in this build), **Verified i
 | Click by name, type with read-back | Verified here |
 | Background mode leaves the front app and pointer alone | Verified here |
 | Model tasks with a local model | Verified here for single steps; on the bench, 6 of 36 runs (2B model). The ten-run sign-up form on the real screen has not run |
-| Model tasks with a cloud model | Verified on the test desktop: `gpt-6-luna` 132 of 132, `gpt-6.1-terra` 132 of 132. On the real screen, in the first full run of a harder suite of practice and real apps: `gpt-6.1-terra` 218 of 362 (60%), `gpt-6-luna` 202 of 362 (56%) |
+| Model tasks with a cloud model | Verified on the test desktop: `gpt-6-luna` 132 of 132, `gpt-6.1-terra` 132 of 132. On the real screen, in the first full run of the Gauntlet, a harder suite of practice and real apps: `gpt-6.1-terra` 218 of 362 (60%), `gpt-6-luna` 202 of 362 (56%). [Benchmark](#benchmark) says where these figures come from |
 | Safety gate, approvals, hostile pages | Verified in tests and with live models on in-memory pages; not yet on this Mac's screen |
 | Snap back | Verified on the test desktop (FakeDesktop); on this Mac only for files and the bin so far |
 | Stop with Esc twice; Drive mode pauses on your mouse | Builds only (unit tests; needs a person to test for real) |
@@ -182,7 +185,9 @@ Status words: **Verified here** (tested on this Mac in this build), **Verified i
 
 ## Benchmark
 
-`npm run bench` (or `bungee bench` in a source checkout) runs 44 tasks several times per model on Bungee's test desktop and writes `docs/bench/RESULTS.md` on your machine, with success rate, steps, time to first action, total time, tokens and cost. That file has a section called **Where Bungee fails**; read it. The test desktop is not the real screen: [METHOD.md](docs/bench/METHOD.md) says what that does and does not tell you.
+`npm run bench` (or `bungee bench` in a source checkout) runs 44 tasks several times per model on Bungee's test desktop and writes a report on your machine, `docs/bench/RESULTS.md`, with success rate, steps, time to first action, total time, tokens and cost. The report is not kept in the repository. It has a section called **Where Bungee fails**; read it. The test desktop is not the real screen: [METHOD.md](docs/bench/METHOD.md) says what that does and does not tell you.
+
+The figures in this README were measured by the maintainer with the benchmark in `packages/bench`. `npm run bench` reproduces the test-desktop figures below. The real-screen figures in the status table come from the Gauntlet in `packages/bench/gauntlet`, which drives Bungee Dev on a real Mac; `node scripts/gauntlet.mjs` lists its commands.
 
 | Model | Success | Whole task (median) | Cost per run |
 |---|---|---|---|
@@ -190,9 +195,9 @@ Status words: **Verified here** (tested on this Mac in this build), **Verified i
 | OpenAI `gpt-6.1-terra` | 132 of 132 | 5.1 s | $0.0027 |
 | Ollama `qwen3-vl:2b-instruct`, on this Mac | 6 of 36 (an earlier engine, twelve tasks) | 4.1 s | $0 |
 
-On 21 December 2026 both cloud models passed every run in the last full bench. The one before it that day did not: `gpt-6-luna` picked the wrong browser tab three times when "Lisbon" was misheard as "listen", until Bungee began pointing out words on the screen that sound like what was heard. The tasks were written, and the engine tuned, by the same people, so a perfect score means these 44 situations work, not that every situation does. They run on simulated apps, three times each: they show the engine and the model work together, not how they do on your real screen, where nothing has been measured yet.
+On 21 December 2026 both cloud models passed every run in the last full bench. The one before it that day did not: `gpt-6-luna` picked the wrong browser tab three times when "Lisbon" was misheard as "listen", until Bungee began pointing out words on the screen that sound like what was heard. The tasks were written, and the engine tuned, by the same people, so a perfect score means these 44 situations work, not that every situation does. They run on simulated apps, three times each: they show the engine and the model work together, not how they do on your real screen. The first real-screen results are in the [status table](#status).
 
-Measured on this Mac (M2 Pro, 16 GB):
+Measured on the maintainer's Mac (M2 Pro, 16 GB):
 
 | Measure | Budget | Result |
 |---|---|---|
@@ -205,9 +210,11 @@ Measured on this Mac (M2 Pro, 16 GB):
 
 ## Bungee and Skydive
 
-OpenAI's Skydive launched on 14 December 2026. According to launch coverage, it runs inside the ChatGPT Mac app and streams live video of the whole desktop, plus your voice, into one model that sees, listens and acts at once. At launch it was Mac-only and limited to some paid plans, with weekly hour caps.
+OpenAI's Skydive launched on 14 December 2026. What this section says about Skydive comes from what was published about it at launch, in December 2026. It has not been checked since and may be out of date.
 
-| | Skydive (as reported at launch) | Bungee |
+As described at launch, Skydive runs inside the ChatGPT Mac app and streams live video of the whole desktop, plus your voice, into one model that sees, listens and acts at once. It was Mac-only and limited to some paid plans, with weekly hour caps.
+
+| | Skydive (as described at launch, December 2026) | Bungee |
 |---|---|---|
 | Source | Closed | Open source, Apache-2.0 |
 | Systems | macOS | macOS now; Windows and Linux planned, not built |
@@ -245,7 +252,7 @@ More in [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## Acknowledgements
 
-Bungee is a clean-room project. Its design draws on ideas from 30 open-source projects. We read their code and docs and did not build, run or copy them. [CREDITS.md](CREDITS.md) lists each project and the idea Bungee took from it. Bungee ships open-source packages listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), among them Electron and sherpa-onnx. Push-to-talk uses NVIDIA's Parakeet TDT 0.6B v2 model under CC BY 4.0, downloaded only when you ask. NVIDIA does not endorse Bungee.
+Bungee's design draws on ideas from 30 open-source projects. We studied their code and docs for ideas and wrote every line of Bungee fresh, with no code, text or assets copied from them. We did not build or run them, with two exceptions: agent-desktop's released binary was run for its help text and a list of displays, and whisper.cpp's prebuilt framework was run to compare speech engines ([ADR 0001](docs/adr/0001-desktop-layer.md), [ADR 0003](docs/adr/0003-local-speech.md)). [CREDITS.md](CREDITS.md) lists each project and the idea Bungee took from it. Bungee ships open-source packages listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), among them Electron and sherpa-onnx. Push-to-talk uses NVIDIA's Parakeet TDT 0.6B v2 model under CC BY 4.0, downloaded only when you ask. NVIDIA does not endorse Bungee.
 
 Product names are used only to say what Bungee works with.
 

@@ -6,7 +6,7 @@
 
 ## Context
 
-People already work with coding agents that speak the Model Context Protocol. The brief (§12.8) asks that such an agent can use this computer through Bungee, with every call going through the same gate, no way for the caller to approve, and a Preview-only mode when the app is not running.
+People already work with coding agents that speak the Model Context Protocol. Such an agent should be able to use this computer through Bungee, with every call going through the same gate, no way for the caller to approve, and a Preview-only mode when the app is not running.
 
 ## Decision
 

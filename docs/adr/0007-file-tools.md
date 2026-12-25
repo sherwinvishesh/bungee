@@ -6,7 +6,7 @@
 
 ## Context
 
-People ask Bungee to tidy folders: rename these, move those, make a copy, get rid of the old drafts. Clicking through Finder or Explorer to do this is slow and fragile, and the result is hard to snap back, because a click in a file manager says little about what happened to the files. The brief (§14.2) asks for file tools that are reliable and reversible, and that work only inside folders the person has approved.
+People ask Bungee to tidy folders: rename these, move those, make a copy, get rid of the old drafts. Clicking through Finder or Explorer to do this is slow and fragile, and the result is hard to snap back, because a click in a file manager says little about what happened to the files. Bungee therefore needs file tools that are reliable and reversible, and that work only inside folders the person has approved.
 
 ## Decision
 

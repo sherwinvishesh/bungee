@@ -24,6 +24,6 @@ Maintainers may edit or remove comments, close issues or pull requests, and bloc
 
 ## Reporting
 
-If someone's behaviour worries you, contact the maintainers privately through the contact listed on the project's repository page. Reports are read by the maintainers only and kept confidential. If a maintainer is involved, contact another one.
+If someone's behaviour worries you, open a private report through the repository's Security tab, or an issue if it is not sensitive. Reports are read by the maintainers only and kept confidential. If a maintainer is involved, contact another one.
 
 This code applies to everyone, maintainers included.

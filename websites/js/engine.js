@@ -116,7 +116,11 @@ class Scene {
   }
 
   step(dt) {
-    if (this.paused) return;
+    // A paused scene has nothing to draw. It leaves the loop here too, in case a job was added while it waited.
+    if (this.paused) {
+      moving.delete(this);
+      return;
+    }
     for (const job of [...this.jobs]) {
       job.t += dt;
       if (job.run(job.t)) {
@@ -152,9 +156,11 @@ class Scene {
     });
   }
 
+  /** While paused the scene is out of the frame loop, so a page of waiting scenes asks for no frames. */
   pause(on) {
     this.paused = on;
-    if (!on && this.jobs.size) wake(this);
+    if (on) moving.delete(this);
+    else if (this.jobs.size) wake(this);
   }
 
   stop() {
@@ -428,8 +434,9 @@ class Journal {
 /**
  * Two pointers. While the visitor's own pointer is on `el`, the scene waits, and `say` is told.
  * A finger can't hover, so a touch on `el` switches the wait on and off while the scene runs.
+ * Pass `touch` as false where nothing would say why the demo stopped: there only a mouse makes it wait.
  */
-function giveWay(scene, el, say = () => {}) {
+function giveWay(scene, el, say = () => {}, touch = true) {
   const set = (on) => {
     if (on === scene.holds.has('yours')) return;
     scene.hold('yours', on);
@@ -437,7 +444,7 @@ function giveWay(scene, el, say = () => {}) {
   };
   el.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && set(true));
   el.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && set(false));
-  el.addEventListener('pointerdown', (e) => {
+  if (touch) el.addEventListener('pointerdown', (e) => {
     if (e.pointerType !== 'mouse' && scene.running) set(!scene.holds.has('yours'));
   });
   return () => set(false);

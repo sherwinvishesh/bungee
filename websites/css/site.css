@@ -113,6 +113,8 @@ svg { display: block; }
 .pull::before { content: ""; position: absolute; inset: -8px -14px; }
 .pull-word, .pl { display: inline-block; transform-origin: 0 60%; }
 .pull-ring { display: inline-block; width: 0.6em; height: 0.6em; margin: 0 0 0 0.13em; padding: 0; background: none; color: inherit; border: 0.118em solid var(--signal); border-radius: 50%; vertical-align: -0.015em; cursor: inherit; }
+/* The ring ships switched off until the script is up. It must look the same either way, on browsers that dim a disabled button too. */
+.pull-ring:disabled { opacity: 1; }
 .pull-ring:focus-visible { border-radius: 50%; outline-offset: 5px; }
 .pull:hover .pull-ring, .pull.held .pull-ring, .pull.taken .pull-ring { background: rgba(200, 245, 60, 0.28); }
 .hero-grid, .hero-desk, .split, .c-desk, .p-grid, .f-grid, .g-grid, .sec-head, .js .m-desk, .trio, .foot-in { grid-template-columns: minmax(0, 1fr); }
@@ -545,7 +547,8 @@ svg { display: block; }
 [data-launch="live"] .cmdbox.when-live, [data-launch="live"] .when-live > .cmdbox { display: inline-flex; }
 .cmdbox code { font: 600 1.0625rem/1 var(--mono); white-space: nowrap; }
 .cmdbox code::before { content: "$ "; color: var(--muted); font-weight: 400; }
-.copy { align-items: center; justify-content: center; min-width: 76px; min-height: 40px; margin-left: 10px; padding: 0 14px; line-height: 1; border: 0; border-radius: 7px; background: var(--signal); color: var(--on-signal); font-size: 0.9375rem; font-weight: 600; transition: transform 120ms var(--ease); }
+.copy { position: relative; align-items: center; justify-content: center; min-width: 76px; min-height: 40px; margin-left: 10px; padding: 0 14px; line-height: 1; border: 0; border-radius: 7px; background: var(--signal); color: var(--on-signal); font-size: 0.9375rem; font-weight: 600; transition: transform 120ms var(--ease); }
+.copy::after { content: ""; position: absolute; inset: -2px 0; }
 .copy:active { transform: scale(0.96); }
 .copy:focus-visible { outline-offset: 2px; }
 .cmdbox-big { margin-bottom: 14px; min-height: 60px; }

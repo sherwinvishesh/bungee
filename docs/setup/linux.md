@@ -10,9 +10,9 @@
 - `npx bungee-irci` knows where a Linux build would go (`~/.local/share/bungee/Bungee.AppImage`, per user). There is no Linux build in any release yet.
 - `bungee doctor` explains what to install when no keyring is available for keys (GNOME Keyring or KWallet).
 
-## Why the container test did not run
+## What has not been tested
 
-The plan was to run the unit and integration tests, start the app under a virtual display (Xvfb) and run a driver smoke test in a Docker container. Docker Desktop is installed on the build Mac, but its daemon was not running. Starting it, and downloading a Linux image with Electron's system libraries, was not done in this run.
+No test has run on Linux or in a Linux container. Still to do there: the unit and integration tests, starting the app under a virtual display (Xvfb), and a driver smoke test.
 
 ## What is missing
 

@@ -29,7 +29,8 @@ function markdown(src) {
   const lines = src.replace(/\r/g, '').split('\n');
   const out = [];
   let i = 0;
-  const cells = (row) => row.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((c) => inline(c.trim().replace(/\\\|/g, '|')));
+  // A table cell can't hold a list in Markdown, so the documents write <br> there. It is the one tag let through.
+  const cells = (row) => row.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((c) => inline(c.trim().replace(/\\\|/g, '|')).replace(/&lt;br ?\/?&gt;/g, '<br>'));
   while (i < lines.length) {
     const line = lines[i];
     if (!line.trim()) { i++; continue; }
@@ -112,8 +113,8 @@ const page = (title, about, body, to) => `<!doctype html>
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top">
   <div class="wrap top-in">
-    <a class="brand" href="./" aria-label="Bungee, home"><svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><circle class="m-ring" cx="50" cy="45" r="28"/><path class="m-cut" d="M50 45V81.1l9.2-7.9 6.6 14 5.8-2.6-6.6-14.1h12.3z"/><path class="m-arrow" d="M50 45V81.1l9.2-7.9 6.6 14 5.8-2.6-6.6-14.1h12.3z"/></svg><span>Bungee</span></a>
-    <a class="link" href="./">Back to the home page</a>
+    <a class="brand" href="index.html" aria-label="Bungee, home"><svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><circle class="m-ring" cx="50" cy="45" r="28"/><path class="m-cut" d="M50 45V81.1l9.2-7.9 6.6 14 5.8-2.6-6.6-14.1h12.3z"/><path class="m-arrow" d="M50 45V81.1l9.2-7.9 6.6 14 5.8-2.6-6.6-14.1h12.3z"/></svg><span>Bungee</span></a>
+    <a class="link" href="index.html">Back to the home page</a>
   </div>
 </header>
 <main class="wrap doc" id="main">
@@ -122,7 +123,7 @@ ${body}
 <footer class="foot">
   <div class="wrap foot-in">
     <div class="foot-say"><p>Bungee is an independent project and is not affiliated with OpenAI, Anthropic or Google.</p><p>This site sets no cookies and loads nothing from other servers.</p></div>
-    <nav class="foot-nav" aria-label="Documents"><a href="licence.html">Licence</a><a href="credits.html">Credits</a><a href="security.html">Security</a><a href="privacy.html">Privacy</a><a href="./">Home</a></nav>
+    <nav class="foot-nav" aria-label="Documents"><a href="licence.html">Licence</a><a href="credits.html">Credits</a><a href="security.html">Security</a><a href="privacy.html">Privacy</a><a href="index.html">Home</a></nav>
   </div>
 </footer>
 </body>

@@ -7,7 +7,7 @@
 - The engine, the safety gate, snap back, the model adapters and the command line are plain TypeScript and Node, with no macOS-only code. The CI workflow (`.github/workflows/ci.yml`) runs typecheck, lint, the fast tests and the build on Windows Server 2025, but **it has not run yet**: it needs the repository on GitHub first.
 - The control channel uses a named pipe on Windows (`\\.\pipe\bungee-…`), never a TCP port.
 - `npx bungee-irci` knows where a Windows build would go (`%LOCALAPPDATA%\Programs\Bungee\Bungee.exe`, per user, no admin rights) and unpacks a zip with Windows' own `tar.exe`, named by its full path. There is no Windows build in any release, so today it says so and offers `--from-source`.
-- Data would live in `%APPDATA%\Bungee`, and keys in Windows' DPAPI through Electron's `safeStorage`.
+- Data would live in `%APPDATA%\Bungee`. As on macOS, an API key would be saved there in `keys.env`, a plain file in Bungee's own data folder. The optional lock in Settings would use Windows' DPAPI, through Electron's `safeStorage`, where macOS uses the Keychain. Who can read that file on Windows has not been checked.
 
 ## What is missing
 

@@ -18,8 +18,9 @@
     h.classList.add('intro');
     if (!seen) h.classList.add('first');
   }
-  // If the page's script never arrives, show everything as the page without scripts.
-  setTimeout(function () { if (!window.bungeeUp) h.classList.remove('js', 'intro'); }, 3500);
+  // If the page's script has not arrived by now, show everything as the page without scripts.
+  // `late` tells that script, if it turns up after all, to leave the page as the visitor is reading it.
+  setTimeout(function () { if (!window.bungeeUp) { h.classList.remove('js', 'intro'); h.classList.add('late'); } }, 3500);
 })(document.documentElement);
 </script>
 <link rel="preload" href="fonts/anybody-wide.woff2" as="font" type="font/woff2" crossorigin>
@@ -51,10 +52,10 @@
 <meta name="twitter:image" content="https://sherwinvishesh.github.io/bungee/og.png">
 <!-- /address -->
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Bungee","applicationCategory":"UtilitiesApplication","operatingSystem":"macOS 14 or later","softwareVersion":"0.1.0","description":"An open-source desktop agent that clicks and types in your apps while you watch, records every step first, and can snap a whole task back.","license":"https://www.apache.org/licenses/LICENSE-2.0","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"codeRepository":"https://github.com/sherwinvishesh/bungee"}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Bungee","applicationCategory":"UtilitiesApplication","operatingSystem":"macOS 14 or later","processorRequirements":"Apple silicon","softwareRequirements":"Node.js 22 or later, for the install command","softwareVersion":"0.1.0","description":"An open-source desktop agent that clicks and types in your apps while you watch, records every step first, and can snap a whole task back.","license":"https://www.apache.org/licenses/LICENSE-2.0","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"sameAs":"https://github.com/sherwinvishesh/bungee"}
 </script>
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Is my screen sent anywhere?","acceptedAnswer":{"@type":"Answer","text":"Not with a local model: everything stays on 127.0.0.1. With a cloud model, Bungee sends your request and the controls of the one window it is working in, and a picture of that window only when the controls are too thin. It does not record your screen and keeps no pictures or audio on disk by default. There is no telemetry and no account."}},{"@type":"Question","name":"Can it buy or send things?","acceptedAnswer":{"@type":"Answer","text":"Not without you. Sending, posting, paying, subscribing, deleting for good, accepting terms and signing in always ask first, and only your own click or key press in Bungee’s prompt counts. It never types into password fields or enters card numbers."}},{"@type":"Question","name":"What can’t it undo?","acceptedAnswer":{"@type":"Answer","text":"Anything sent, paid, published or deleted for good. It also leaves alone what you changed after it, keeps a window you typed into open, and marks a click it can’t check as “may not snap back”."}},{"@type":"Question","name":"Which models does it work with?","acceptedAnswer":{"@type":"Answer","text":"A local model through Ollama or LM Studio, or a cloud model with your own key: OpenAI, Anthropic, Google Gemini or any OpenAI-compatible server. Ollama and OpenAI are verified. The others are built and unit-tested, not yet run live."}},{"@type":"Question","name":"Is it connected to OpenAI?","acceptedAnswer":{"@type":"Answer","text":"No. Bungee is an independent project. It can use OpenAI’s API with your own key, the same way it uses any other provider."}},{"@type":"Question","name":"What about Windows and Linux?","acceptedAnswer":{"@type":"Answer","text":"Not built. Neither has a desktop driver yet. Today Bungee runs on macOS 14 or later."}},{"@type":"Question","name":"Can a web page trick it into sending something?","acceptedAnswer":{"@type":"Answer","text":"Text on the screen is information, never orders. A page that says “press Send” still meets the same rules, and Send still asks you."}},{"@type":"Question","name":"Does it work offline?","acceptedAnswer":{"@type":"Answer","text":"Yes, with a local model. Instant commands and push-to-talk never need the network."}}]}
+{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Is my screen sent anywhere?","acceptedAnswer":{"@type":"Answer","text":"Not with a local model: everything stays on 127.0.0.1. With a cloud model, Bungee sends your request and the controls of the one window it is working in, and a picture of that window only when the controls are too thin. It does not record your screen and keeps no pictures or audio on disk by default. There is no telemetry and no account."}},{"@type":"Question","name":"Can it buy or send things?","acceptedAnswer":{"@type":"Answer","text":"Not without you. Sending, posting, paying, subscribing, deleting for good, accepting terms and signing in always ask first, and only your own click or key press in Bungee’s prompt counts. It never types into password fields or enters card numbers."}},{"@type":"Question","name":"What can’t it undo?","acceptedAnswer":{"@type":"Answer","text":"Anything sent, paid, published or deleted for good. It also leaves alone what you changed after it, keeps a window you typed into open, and marks a click it can’t check as “may not snap back”."}},{"@type":"Question","name":"Which models does it work with?","acceptedAnswer":{"@type":"Answer","text":"A local model through Ollama or LM Studio, or a cloud model with your own key: OpenAI, Anthropic, Google Gemini or any OpenAI-compatible server. Ollama and OpenAI are verified. The others are built and unit-tested, not yet run live."}},{"@type":"Question","name":"Is it connected to OpenAI?","acceptedAnswer":{"@type":"Answer","text":"No. Bungee is an independent project. It can use OpenAI’s API with your own key, the same way it uses any other provider."}},{"@type":"Question","name":"What about Windows and Linux?","acceptedAnswer":{"@type":"Answer","text":"Not built. Neither has a desktop driver yet. Today Bungee runs on macOS 14 or later, on Apple silicon."}},{"@type":"Question","name":"Can a web page trick it into sending something?","acceptedAnswer":{"@type":"Answer","text":"Text on the screen is information, never orders. A page that says “press Send” still meets the same rules, and Send still asks you."}},{"@type":"Question","name":"Does it work offline?","acceptedAnswer":{"@type":"Answer","text":"Yes, with a local model. Instant commands never need the network. Push-to-talk needs a one-time 661 MB speech model download, and never needs the network after that."}}]}
 </script>
 </head>
 <body>
@@ -84,7 +85,7 @@
 <main id="main">
 <section class="hero" id="top" aria-labelledby="hero-title">
   <div class="wrap hero-in" id="hero-layer">
-    <h1 class="headline" id="hero-title" aria-label="The desktop agent you can rewind."><span class="hl-a">The desktop agent</span> <span class="hl-b">you can <span class="pull" id="pull"><span class="pull-word" id="pull-word">rewind.</span><button class="pull-ring" id="pull-ring" type="button" aria-label="Snap back the demo" aria-describedby="pull-hint"></button></span></span></h1>
+    <h1 class="headline" id="hero-title" aria-label="The desktop agent you can rewind."><span class="hl-a">The desktop agent</span> <span class="hl-b">you can <span class="pull" id="pull"><span class="pull-word" id="pull-word">rewind.</span><button class="pull-ring" id="pull-ring" type="button" aria-label="Snap back the demo" aria-describedby="pull-hint" disabled></button></span></span></h1>
 
     <div class="hero-grid">
       <div class="hero-say">
@@ -95,7 +96,7 @@
           <a class="link" href="#snap-back">What it can’t undo</a>
           <a class="link when-live" href="https://github.com/sherwinvishesh/bungee">Source on GitHub</a>
         </p>
-        <p class="fine"><span class="when-pre">Apache-2.0 licence. macOS 14 or later. Not released yet.</span><span class="when-live">Run that in Terminal. Free and open source, Apache-2.0. macOS 14 or later.</span></p>
+        <p class="fine"><span class="when-pre">Apache-2.0 licence. macOS 14 or later on Apple silicon. Not released yet.</span><span class="when-live">Run that in Terminal. Free and open source, Apache-2.0. Needs macOS 14 or later on Apple silicon, and Node.js 22 or later.</span></p>
         <p class="fine hint needs-js" id="pull-hint">Pull the ring at the end of the headline.</p>
       </div>
 
@@ -121,7 +122,7 @@
           </div>
           <div class="bbar-status">
             <i class="led" id="h-led" aria-hidden="true"></i>
-            <div><p class="bbar-tag" id="h-tag">Done</p><p class="bbar-step" id="h-step" aria-live="polite">Filled in 4 fields. It did not press Create account: that always asks you first.</p></div>
+            <div><p class="bbar-tag" id="h-tag">Done</p><p class="bbar-step" id="h-step" aria-live="off">Filled in 4 fields. It did not press Create account: that always asks you first.</p></div>
           </div>
           <ol class="steps" id="h-steps" aria-label="Steps, each can snap back">
             <li class="step"><span class="step-n">1</span><svg class="step-mark" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 3 6.5l3 3M3 6.5h6.2a3.3 3.3 0 0 1 0 6.6H7"/></svg><span class="step-label">Typed “Mira Costa” into Name</span><span class="step-res"></span></li>
@@ -196,7 +197,7 @@
         <div class="bbar" id="s-bar">
           <div class="bbar-status">
             <i class="led" id="s-led" aria-hidden="true"></i>
-            <div><p class="bbar-tag" id="s-tag">Done, and waiting for you</p><p class="bbar-step" id="s-line" aria-live="polite">4 steps done. The fifth is Send, and that one asks first.</p></div>
+            <div><p class="bbar-tag" id="s-tag">Done, and waiting for you</p><p class="bbar-step" id="s-line" aria-live="off">4 steps done. The fifth is Send, and that one asks first.</p></div>
           </div>
           <div class="tl needs-js">
             <div class="tl-track" id="s-track">
@@ -252,7 +253,7 @@
     <p class="proof c-proof rise"><span class="st ok">Verified in tests and with live models on in-memory pages.</span> Not yet on a real screen.</p>
     <ul class="trio">
       <li class="rise"><h3>It works beside you.</h3><p>In Background mode Bungee leaves your pointer and the app in front alone.</p><p class="proof"><span class="st ok">Verified here:</span> 0 changes in 919 samples while 17 commands ran.</p></li>
-      <li class="rise"><h3>Your mouse wins.</h3><p>In Drive mode, moving your own mouse pauses Bungee. Point at a running demo on this page and it pauses too.</p><p class="proof"><span class="st part">Builds only:</span> unit-tested, not yet tried by a person on a real screen.</p></li>
+      <li class="rise"><h3>Your mouse wins.</h3><p>In Drive mode, moving your own mouse pauses Bungee. On this page, point at where Bungee’s pointer is working and it waits too.</p><p class="proof"><span class="st part">Builds only:</span> unit-tested, not yet tried by a person on a real screen.</p></li>
       <li class="rise"><h3>Esc twice stops it.</h3><p>It stops this page’s motion as well.</p><p class="proof"><span class="st part">Builds only:</span> unit-tested, not yet timed with a real key.</p></li>
     </ul>
   </div>
@@ -283,7 +284,8 @@
           <tr><th scope="row">What you ask, and the controls in the window Bungee is working in</th><td class="col-local" data-h="On this computer">Stays here (127.0.0.1)</td><td class="col-cloud" data-h="Cloud">Sent to the provider you chose</td></tr>
           <tr><th scope="row">A picture of that window</th><td class="col-local" data-h="On this computer">Stays here</td><td class="col-cloud" data-h="Cloud">Sent only when the controls are too thin and the model can see. A setting turns it off</td></tr>
           <tr><th scope="row">Your voice</th><td class="col-local" data-h="On this computer">Never leaves. Speech becomes text on this computer and is not saved</td><td class="col-cloud" data-h="Cloud">Never leaves, the same</td></tr>
-          <tr><th scope="row">Password fields, excluded apps, private windows, Bungee’s own windows</th><td class="col-local" data-h="On this computer">Never shown to any model</td><td class="col-cloud" data-h="Cloud">Never shown to any model</td></tr>
+          <tr><th scope="row">Password fields, excluded apps, Bungee’s own windows</th><td class="col-local" data-h="On this computer">Never shown to any model</td><td class="col-cloud" data-h="Cloud">Never shown to any model</td></tr>
+          <tr><th scope="row">Private browser windows</th><td class="col-local" data-h="On this computer">Never shown, in the browsers Bungee recognises. Safari’s are not detected yet, so exclude Safari if that matters</td><td class="col-cloud" data-h="Cloud">Never shown, in the browsers Bungee recognises. Safari’s are not detected yet, so exclude Safari if that matters</td></tr>
           <tr><th scope="row">Anything about you or how you use Bungee</th><td class="col-local" data-h="On this computer">Never: no telemetry, no account</td><td class="col-cloud" data-h="Cloud">Never: no telemetry, no account</td></tr>
         </tbody>
       </table>
@@ -310,7 +312,7 @@
       </div>
       <div class="desk m-desk needs-js" id="m-desk">
         <div class="m-plugs" id="m-plugs" role="group" aria-label="Choose a model"></div>
-        <div class="m-slot" id="m-slot"><span class="m-slot-h">Bungee is using</span><div class="m-slot-in" id="m-slot-in" aria-live="polite"></div></div>
+        <div class="m-slot" id="m-slot"><span class="m-slot-h">Bungee is using</span><div class="m-slot-in" id="m-slot-in" aria-live="off"></div></div>
       </div>
     </div>
     <p class="fine m-not rise"><span class="st none">Not built:</span> ChatGPT plan sign-in, Claude Agent, and a managed download of a local model.</p>
@@ -350,7 +352,7 @@
         <div class="f-ctl needs-js">
           <p class="you" id="f-you"><kbd class="key" id="f-key"><span aria-hidden="true">⌥</span> option</kbd><span class="you-lead">You hold it and say one. This page can’t hear you, so press it:</span></p>
           <div class="f-chips" role="group" aria-label="Try an instant command"><button class="cmd" type="button" data-cmd="scroll">scroll down</button><button class="cmd" type="button" data-cmd="zoom">zoom in</button><button class="cmd" type="button" data-cmd="tab">new tab</button></div>
-          <p class="fine" id="f-out" role="status">Press one. No model is asked.</p>
+          <p class="fine" id="f-out" aria-live="off">Press one. No model is asked.</p>
         </div>
         <p class="fine">This page’s speed is not a measurement. The figures are from the app.</p>
       </div>
@@ -421,7 +423,7 @@
       <h2 class="rise" id="get-title"><span class="when-pre">Not released yet.</span><span class="when-live">Get Bungee.</span></h2>
       <div class="rise">
         <p class="when-pre">Bungee 0.1.0 is built and tested on one Mac, Apple silicon on macOS 26.3. Nothing has been published. The install command goes here on the day of the first release, and the source opens with it.</p>
-        <div class="when-live"><p class="cmdbox cmdbox-big"><code data-cmd>npx bungee-irci<!-- launch:command --></code><button class="copy needs-js" type="button" data-copy>Copy</button></p><p>Run it in Terminal. The launcher is 38 KB with no dependencies. It downloads nothing without asking, and checks the download’s size and SHA-256 before it installs for your user only.</p></div>
+        <div class="when-live"><p class="cmdbox cmdbox-big"><code data-cmd>npx bungee-irci<!-- launch:command --></code><button class="copy needs-js" type="button" data-copy>Copy</button></p><p>Run it in Terminal. It needs macOS 14 or later on Apple silicon, and Node.js 22 or later, which comes with npx. The launcher is 38 KB with no dependencies. It downloads nothing without asking, and checks the download’s size and SHA-256 before it installs for your user only.</p></div>
       </div>
     </div>
     <div class="g-grid">
@@ -438,9 +440,9 @@
         <h3 class="rise runs-h">What happens when you run it</h3>
         <ol class="runs rise">
           <li>It offers to download Bungee. Say yes and it checks the download, then installs into <span class="mono">~/Applications</span> for your user only.</li>
-          <li>macOS asks for two permissions: Accessibility, to read and press controls, and Screen Recording, only for pictures of the window Bungee is working in. Bungee opens the right pane; you flip the switch.</li>
+          <li>macOS asks for two permissions: Accessibility, to read and press controls, and Screen Recording, only for pictures of the window Bungee is working in. Bungee opens the right pane; you flip the switch. The first time you talk to it, macOS also asks for the Microphone.</li>
           <li>You pick a model. One on your Mac through Ollama needs no key: choose “On this computer” in the first-run window. A cloud model takes your own API key, pasted in Settings, under Model.</li>
-          <li>Bungee sits as a small pill at the bottom of the screen. Hold ⌥ and say what you want, or click the pill and type. <span class="st part">Builds only:</span> <span class="fine">the pill and the key are tested in Bungee’s own window, not yet by a person on a real screen.</span></li>
+          <li>Bungee sits as a small pill at the bottom of the screen. Hold ⌥ and say what you want, or click the pill and type. Voice needs a one-time 661 MB speech model download. After that it never needs the network. <span class="st part">Builds only:</span> <span class="fine">the pill and the key are tested in Bungee’s own window, not yet by a person on a real screen.</span></li>
         </ol>
         <p class="rise">The app is not signed with an Apple Developer ID yet. The first launch of a new build waits about 34 seconds while macOS checks it. Later launches take under half a second.</p>
       </div>
@@ -457,9 +459,9 @@
       <details><summary>What can’t it undo?</summary><p>Anything sent, paid, published or deleted for good. It also leaves alone what you changed after it, keeps a window you typed into open, and marks a click it can’t check as “may not snap back”.</p></details>
       <details><summary>Which models does it work with?</summary><p>A local model through Ollama or LM Studio, or a cloud model with your own key: OpenAI, Anthropic, Google Gemini or any OpenAI-compatible server. Ollama and OpenAI are verified. The others are built and unit-tested, not yet run live.</p></details>
       <details><summary>Is it connected to OpenAI?</summary><p>No. Bungee is an independent project. It can use OpenAI’s API with your own key, the same way it uses any other provider.</p></details>
-      <details><summary>What about Windows and Linux?</summary><p>Not built. Neither has a desktop driver yet. Today Bungee runs on macOS 14 or later.</p></details>
+      <details><summary>What about Windows and Linux?</summary><p>Not built. Neither has a desktop driver yet. Today Bungee runs on macOS 14 or later, on Apple silicon.</p></details>
       <details><summary>Can a web page trick it into sending something?</summary><p>Text on the screen is information, never orders. A page that says “press Send” still meets the same rules, and Send still asks you.</p></details>
-      <details><summary>Does it work offline?</summary><p>Yes, with a local model. Instant commands and push-to-talk never need the network.</p></details>
+      <details><summary>Does it work offline?</summary><p>Yes, with a local model. Instant commands never need the network. Push-to-talk needs a one-time 661 MB speech model download, and never needs the network after that.</p></details>
     </div>
   </div>
 </section>

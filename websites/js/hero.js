@@ -36,6 +36,10 @@ function hero() {
   const scene = new Scene(7);
   const ptr = new Pointer(scene, layer);
   const journal = new Journal();
+  // The page ships the ring switched off, so that without scripts it is not a button that does nothing.
+  ring.disabled = false;
+  // The status line is read aloud only from the visitor's own press. The demo playing by itself stays quiet.
+  const aloud = () => line.setAttribute('aria-live', 'polite');
 
   // What the task does, as the journal holds it: each step can be done again and reversed.
   const TASK = [
@@ -278,7 +282,11 @@ function hero() {
   }
 
   // The visitor's controls.
-  snapBtn.addEventListener('click', () => (journal.done ? snapBack() : again()));
+  snapBtn.addEventListener('click', () => {
+    aloud();
+    if (journal.done) snapBack();
+    else again();
+  });
   pauseBtn.addEventListener('click', () => {
     const on = !scene.holds.has('button');
     scene.hold('button', on);
@@ -316,6 +324,7 @@ function hero() {
   };
   const fire = () => {
     show();
+    aloud();
     if (journal.done) snapBack();
     else status('', 'Nothing to snap back', 'Every step is already back. Press Run it again, then pull.');
   };

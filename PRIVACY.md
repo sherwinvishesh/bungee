@@ -2,6 +2,8 @@
 
 Bungee runs on your computer. It has no account, no server of its own, no analytics and no telemetry. The only thing it sends anywhere is what a task needs, and only to the model provider you chose. If you choose a model on this computer, nothing leaves at all.
 
+Bungee runs on macOS today; anything here about Windows or Linux describes code that is written but not yet built or released.
+
 ## What leaves your computer
 
 | What | With a model on this computer (Ollama, LM Studio) | With your own server | With a cloud provider (OpenAI, Anthropic, Gemini, an OpenAI-compatible service) |

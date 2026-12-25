@@ -28,5 +28,5 @@ await writeFile(path.join(site, 'sitemap.xml'), `<?xml version="1.0" encoding="U
 
 const font = (await readFile(path.join(site, 'fonts/anybody-wide.woff2'))).toString('base64');
 const template = await readFile(path.join(here, '404.template.html'), 'utf8');
-await writeFile(path.join(site, '404.html'), template.replace('{{FONT}}', font).replace('{{HOME}}', address.pathname));
+await writeFile(path.join(site, '404.html'), template.replace('{{FONT}}', font).replaceAll('{{HOME}}', address.pathname));
 console.log(`address set to ${address}  (home path ${address.pathname})`);

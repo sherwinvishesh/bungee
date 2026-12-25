@@ -26,7 +26,7 @@ Start with `bungee doctor`. It checks the common causes below and prints a fix f
 
 - **"No model yet."** Choose one in Settings › Model or onboarding.
 - **Local model not found.** Bungee looks for Ollama on 127.0.0.1:11434 and LM Studio on 127.0.0.1:1234. Start the server, then run `bungee models list`. Pull a small vision model with `ollama pull qwen3-vl:2b-instruct`.
-- **A small local model fills in one field per turn, or asks for help.** That is the limit of a 2-billion-parameter model. A larger local model (4B or 8B) or a cloud model does better; see `docs/bench/RESULTS.md`.
+- **A small local model fills in one field per turn, or asks for help.** That is the limit of a 2-billion-parameter model. A larger local model (4B or 8B) or a cloud model does better; see the Benchmark section of the README.
 - **"The key was refused."** The provider rejected it. Bungee does not retry with a rejected key. Paste a new one in Settings › Model or with `bungee key <provider>`.
 - **"Stopped because this task reached its cost limit".** The task hit the spending limit per task in Settings › Behaviour. Raise it or split the task.
 - `bungee model test` checks that the current model can see, follows the action format, and how fast it answers.

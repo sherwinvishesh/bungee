@@ -31,6 +31,8 @@ function snap() {
   const scene = new Scene(11);
   const ptr = new Pointer(scene, desk);
   const journal = new Journal();
+  // The status line is read aloud only from the visitor's own press or key. The demo playing by itself stays quiet.
+  const aloud = () => line.setAttribute('aria-live', 'polite');
   const targets = [$('s-file'), note, $('s-pin'), $('s-map')];
 
   // The four steps. Each knows how to do itself and how to reverse itself, and the reversal
@@ -187,6 +189,7 @@ function snap() {
   };
   track.addEventListener('pointerdown', (e) => {
     if (scene.running || e.button > 0) return;
+    aloud();
     drag = e.pointerId;
     track.setPointerCapture(e.pointerId);
     handle.classList.add('held');
@@ -214,12 +217,14 @@ function snap() {
     const to = { ArrowLeft: journal.done - 1, ArrowDown: journal.done - 1, ArrowRight: journal.done + 1, ArrowUp: journal.done + 1, Home: 0, End: 4 }[e.key];
     if (to === undefined) return;
     e.preventDefault();
+    aloud();
     seek(to);
     place(journal.done / 4, true);
   });
   addEventListener('resize', () => { if (!scene.running) place(journal.done / 4); }, { passive: true });
 
   snapBtn.addEventListener('click', async () => {
+    aloud();
     if (STILL) {
       seek(0);
       place(0);
@@ -237,7 +242,11 @@ function snap() {
     snapping = false;
     paint();
   });
-  redoBtn.addEventListener('click', () => (STILL ? showDone() : run()));
+  redoBtn.addEventListener('click', () => {
+    aloud();
+    if (STILL) showDone();
+    else run();
+  });
 
   showDone();
   let seen = false;

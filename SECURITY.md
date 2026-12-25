@@ -2,9 +2,11 @@
 
 Bungee reads your screen and clicks and types for you. That makes it worth attacking, and it means a mistake can cost you something real. This file says what Bungee protects, who might attack it, what Bungee does about each, and what it does not try to handle. Where something is planned but not built, it says so.
 
+Bungee runs on macOS today; anything here about Windows or Linux describes code that is written but not yet built or released.
+
 ## Reporting a problem
 
-Please use GitHub's private vulnerability reporting on the project's repository, not a public issue. Include what you did, what Bungee did, and the version (`bungee --version`).
+Please use [GitHub's private vulnerability reporting](https://github.com/sherwinvishesh/bungee/security/advisories/new) on the project's repository, not a public issue. Include what you did, what Bungee did, and the version (`bungee --version`).
 
 ## What Bungee protects
 

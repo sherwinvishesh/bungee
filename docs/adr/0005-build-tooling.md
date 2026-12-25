@@ -18,7 +18,7 @@ Bungee is one Electron app plus a command-line tool, an npm launcher and some en
 | Bundler | esbuild. Packages export TypeScript source; only the app and CLI are bundled | 0.28.2 |
 | Tests | vitest. Unit tests run on `FakeDesktop`; real-desktop tests are separate | 5.1.2 |
 | Lint | eslint with typescript-eslint. A rule forbids importing `electron` in `core`, `driver` and `providers` | 10.17.0 / 8.76.0 |
-| App shell | Electron (pinned by the brief) | 45.8.2 |
+| App shell | Electron | 45.8.2 |
 | Packaging | electron-builder, `dir` target, zipped with `ditto` on macOS | 26.18.0 |
 | Fuses | @electron/fuses (applied by electron-builder; read back to check) | 2.1.3 |
 | Native helper (macOS) | `swiftc` from the command line tools, target `macos14.0` | Swift 6.2.4 |
@@ -50,7 +50,7 @@ Two things led here. With the `GrantFileProtocolExtraPrivileges` fuse off, `file
 - `OnlyLoadAppFromAsar` on.
 - `GrantFileProtocolExtraPrivileges` off.
 
-The app is signed ad hoc (`identity: '-'`). The brief says Mac builds are unsigned, so there is no Developer ID. Hardened runtime is off because an ad hoc signature cannot use it for distribution anyway. An `afterPack` hook removes the camera and Bluetooth usage strings from `Info.plist`, since Bungee uses neither.
+The app is signed ad hoc (`identity: '-'`), because the project has no Developer ID certificate yet. Hardened runtime is off because an ad hoc signature cannot use it for distribution anyway. An `afterPack` hook removes the camera and Bluetooth usage strings from `Info.plist`, since Bungee uses neither.
 
 ### Dependency installs
 
@@ -58,7 +58,7 @@ The app is signed ad hoc (`identity: '-'`). The brief says Mac builds are unsign
 - Electron's binary is fetched by running its `install.js` on purpose. `npm ci` deletes that binary, so `scripts/setup.mjs` runs it again.
 - When a dependency is added, the lockfile is regenerated with `npm install --ignore-scripts`. A small merge script then keeps the previous entry order, so the diff shows only real changes. The result is checked with a semantic diff before `npm ci` is run from it.
 
-## Measurements (this Mac, 18 December 2026)
+## Measurements (the maintainer's M2 Pro Mac, 18 December 2026)
 
 | Measure | Value |
 |---|---|
@@ -74,5 +74,5 @@ On the first launch, the main thread stayed in `_dyld_start`, with a 96 KB footp
 
 - Engine packages are tested in plain Node in about 1.5 s; no Electron is needed.
 - One bundler for everything keeps the build to one script.
-- Windows and Linux packaging go through the same script in M9.
-- Packages are not published separately. `bungee-irci` (M9) is its own bundle.
+- Windows and Linux packaging will go through the same script.
+- Packages are not published separately. `bungee-irci` is its own bundle.

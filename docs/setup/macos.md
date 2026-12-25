@@ -4,7 +4,7 @@ Bungee needs macOS 14 or later. It was built and tested on an Apple silicon Mac 
 
 ## 1. Install
 
-**With npm** (Node 22 or later):
+**With npm** (Node.js 22.12 or later):
 
 ```sh
 npx bungee-irci
@@ -12,15 +12,17 @@ npx bungee-irci
 
 It looks for Bungee in `~/Applications` and `/Applications`. If it is not there, it says what it will download, how big it is and from where, and asks first. Then it downloads the zip, checks its SHA-256 against the release list, and installs `~/Applications/Bungee.app` for you only, with no admin password. A file whose checksum does not match is refused and nothing is installed. There is no public release yet, so for now point it at a release you built (`--release ./release`) or build from source.
 
-**From source:**
+**From source** (Node.js 22.12 or later, git and the Xcode command line tools):
 
 ```sh
-git clone <repository> bungee && cd bungee
+git clone https://github.com/sherwinvishesh/bungee.git bungee && cd bungee
 npm ci
 npm run setup
 node scripts/package.mjs
-npx ./release/bungee-irci-0.1.0.tgz install --release ./release
+node packages/cli/dist/bungee.cjs install --release ./release
 ```
+
+`npm run setup` builds the `bungee` command at `packages/cli/dist/bungee.cjs`. `node scripts/package.mjs` writes the app's zip and its release list to `release/`. The last line checks the zip against that list and installs `~/Applications/Bungee.app` for you only.
 
 ## 2. The first launch
 
@@ -50,7 +52,7 @@ From a terminal: `bungee permissions` shows them, and `bungee permissions open a
 Onboarding asks where the model runs:
 
 - **On this computer.** Install [Ollama](https://ollama.com) or LM Studio, then pull a small vision model, for example `ollama pull qwen3-vl:2b-instruct` (about 2 GB). Bungee finds the server on 127.0.0.1, and nothing leaves your computer.
-- **My API key.** Paste a key for OpenAI, Anthropic or Gemini. It is kept in the macOS Keychain.
+- **My API key.** Paste a key for OpenAI, Anthropic or Gemini. An API key is saved in `keys.env`, a plain file in Bungee's own data folder that only your account can read (mode 600). A lock in Settings keeps it in the macOS Keychain instead.
 - **My own server.** Any OpenAI-compatible address.
 
 ## 5. A first task

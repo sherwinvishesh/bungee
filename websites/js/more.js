@@ -1,7 +1,7 @@
 // The smaller demos: the privacy switch, the model slot, instant commands, the numbers and the loop.
 (() => {
 'use strict';
-const { Scene, Pointer, hear, heardAll, play, snapEasing, STILL, SNAP_MS, SPEED, easeOut } = window.Bungee;
+const { Scene, Pointer, hear, heardAll, play, snapEasing, giveWay, STILL, SNAP_MS, SPEED, easeOut } = window.Bungee;
 
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
@@ -73,7 +73,13 @@ function models() {
     b.type = 'button';
     b.className = 'plug';
     b.append(el.dataset.name, el.querySelector('.st').cloneNode(true));
-    b.addEventListener('click', () => choose(el.dataset.name, true));
+    b.addEventListener('click', () => {
+      // The visitor chose: Bungee's pointer stops choosing, and from here the slot is read aloud.
+      scene.stop();
+      ptr.show(false);
+      slot.setAttribute('aria-live', 'polite');
+      choose(el.dataset.name, true);
+    });
     buttons.set(el.dataset.name, [b, el]);
     plugs.append(b);
   }
@@ -83,6 +89,8 @@ function models() {
     if (moved) play(slot, [{ transform: 'translate3d(-26px,0,0)', opacity: 0.2 }, { transform: 'none', opacity: 1 }], { duration: SNAP_MS, easing: snapEasing() });
   }
   choose('Ollama', false);
+  // Two pointers: while the visitor's mouse is on the desk, Bungee's waits.
+  giveWay(scene, desk, undefined, false);
   scene.finish = () => { scene.stop(); ptr.show(false); choose('Ollama', false); };
   let seen = false;
   return {
@@ -145,6 +153,7 @@ function fast() {
   for (const b of desk.querySelectorAll('.cmd')) {
     b.addEventListener('click', () => {
       scene.stop();
+      out.setAttribute('aria-live', 'polite');
       run(b.dataset.cmd, b.textContent);
       if (quiet()) return;
       // The visitor's press stands in for holding the key: it dips for a moment.
@@ -205,6 +214,7 @@ function numbers() {
     }
     grid.append(...cells);
   }
+  giveWay(scene, $('numbers-title'), undefined, false);
   scene.finish = () => { scene.stop(); ptr.show(false); miss.classList.add('marked'); };
   let seen = false;
   return {
@@ -245,6 +255,9 @@ function how() {
   const wide = () => getComputedStyle(loop).gridTemplateColumns.split(' ').length > 1;
   const draw = (k) => { fill.style.transform = wide() ? `scaleX(${k})` : `scaleY(${k})`; };
   const rest = () => { items.forEach((li) => li.classList.remove('lit')); draw(0); ptr.show(false); };
+  /** Where the walk ends: every step lit and the whole line drawn. What the button shows when motion is off. */
+  const whole = () => { items.forEach((li) => li.classList.add('lit')); draw(1); };
+  const release = giveWay(scene, loop, undefined, false);
   scene.finish = () => { scene.stop(); rest(); };
 
   async function walk() {
@@ -267,7 +280,11 @@ function how() {
     await scene.wait(500);
     ptr.show(false);
   }
-  $('how-play').addEventListener('click', () => { if (!quiet()) scene.run(walk); });
+  $('how-play').addEventListener('click', () => {
+    if (quiet()) return void whole();
+    release();
+    scene.run(walk);
+  });
   let seen = false;
   return { scene, enter() { if (!seen && !quiet()) { seen = true; scene.run(walk); } } };
 }

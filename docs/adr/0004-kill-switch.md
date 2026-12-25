@@ -1,12 +1,12 @@
-# ADR 0004: The kill switch and telling the person's input from Bungee's (spike S4)
+# ADR 0004: The kill switch and telling the person's input from Bungee's
 
-- Status: Accepted. Measured in unit tests and on FakeDesktop; the real Esc timing on this Mac waits for the owner (acceptance 7 and 8).
+- Status: Accepted. Measured in unit tests and on FakeDesktop; the real Esc timing has not been measured, because it needs a person's own key presses.
 - Date: 20 December 2026
 - Scope: how Bungee hears Esc pressed twice from any app, how it knows which input is the person's, and what a stop does
 
 ## Context
 
-The brief asks for one stop that works from any app: Esc twice, the Stop button, the tray and `bungee stop` must all abort the model, drop queued actions, release held keys and buttons, clear the overlay, and say what was done. The listener must not swallow Esc in other apps. In Drive mode, Bungee shares the real pointer and keyboard, so the person's own input must pause it at once. Bungee also posts input itself, so it has to tell its own events from the person's. The budget is under 100 ms from the second Esc to all input stopped.
+Bungee needs one stop that works from any app: Esc twice, the Stop button, the tray and `bungee stop` must all abort the model, drop queued actions, release held keys and buttons, clear the overlay, and say what was done. The listener must not swallow Esc in other apps. In Drive mode, Bungee shares the real pointer and keyboard, so the person's own input must pause it at once. Bungee also posts input itself, so it has to tell its own events from the person's. The budget is under 100 ms from the second Esc to all input stopped.
 
 ## Options considered
 
@@ -33,9 +33,9 @@ The brief asks for one stop that works from any app: Esc twice, the Stop button,
 | Drive mode pauses on a pointer move with no step taken; Background mode does not | Passed (`engine.test.ts`) |
 | Stop part-way through a streamed batch: nothing runs after the stop | Passed (`engine.test.ts`) |
 | Model stream ended after the abort, live | OpenAI 9.0 ms; Ollama 1.0, 1.8 and 3.9 ms (ADR 0006) |
-| Bungee's own input is not taken for the person's, on this Mac | Drive-mode instant commands (click, select all, type, undo, redo) ran to the end without pausing in the e2e run for acceptance 3 |
+| Bungee's own input is not taken for the person's, on this Mac | Drive-mode instant commands (click, select all, type, undo, redo) ran to the end without pausing in the end-to-end run on the real desktop |
 | Idle cost of the listener | 0.0 % CPU over a 10 s window, all 7 processes |
-| **Second real Esc to all input stopped, on this Mac** | **Not yet measured.** It needs the person's own key presses; it is part of the guided run for acceptance 7 and 8 |
+| **Second real Esc to all input stopped, on this Mac** | **Not yet measured.** It needs a person's own key presses |
 
 ## Consequences
 

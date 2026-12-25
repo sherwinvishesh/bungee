@@ -2,17 +2,17 @@
 
 - Status: Accepted
 - Date: 18 December 2026
-- Scope: `packages/speech`, push-to-talk in the bar (brief §9.5, spike S3, acceptance 28)
+- Scope: `packages/speech`, push-to-talk in the bar
 
 ## Context
 
-Push-to-talk must turn a short spoken phrase into the right instant command, and the audio must stay on the device (§9.5, acceptance 28). Spike S3 asked for a comparison of whisper.cpp with a Node speech library that ships prebuilt binaries, on latency, accuracy on short commands, and packaging effort.
+Push-to-talk must turn a short spoken phrase into the right instant command, and the audio must stay on the device. Two routes were compared, whisper.cpp and a Node speech library that ships prebuilt binaries, on latency, accuracy on short commands, and packaging effort.
 
 What matters for Bungee is not word accuracy. It is whether the words run **the same instant command** as the phrase that was spoken. A transcript like "Scroll down." and "scroll down" count the same, and "Next time." for "next tab" counts as a miss.
 
 ## How it was measured
 
-All runs were on this Mac (Apple M2 Pro, macOS 26.3), from a script in a scratch folder. Nothing was sent anywhere while recognising.
+All runs were on one Mac (Apple M2 Pro, macOS 26.3), from a script in a scratch folder. Nothing was sent anywhere while recognising.
 
 - **Phrases.** 47 short commands, one or more for most built-in instant commands ("open Calculator", "scroll down three", "go to the Desktop folder", "click Saffron", "snap back to step three", "pause the music", "help", …).
 - **Voices.** Each phrase spoken by 6 macOS voices with `say` (Samantha, Daniel, Karen, Moira, Rishi, Tessa: American, British, Australian, Irish, Indian and South African English), as 16 kHz mono WAV. 282 clips.
@@ -60,7 +60,7 @@ The wrong commands left over were mostly names Bungee could not know ("click Jun
 |---|---|---|
 | How it ships | One npm package with N-API prebuilt binaries for macOS (arm64, x64), Windows (x64, ia32, arm64) and Linux (x64, arm64). No install script. About 35 MB on macOS arm64 | A prebuilt framework for Apple platforms only. Windows has prebuilt command-line zips. There is no maintained Node binding with prebuilt binaries |
 | Where it runs | Inside Bungee's engine process, which already blocks network access | A native library per platform: linked into the Swift helper on macOS, and a separate program or our own binding elsewhere |
-| Build tools needed | None | cmake and a C++ toolchain per platform for anything not prebuilt (cmake is not installed on this Mac) |
+| Build tools needed | None | cmake and a C++ toolchain per platform for anything not prebuilt (cmake was not installed on the test Mac) |
 | Speed without a GPU | ~70–100 ms per command (Parakeet, 2 threads) | ~0.9–1.5 s per command (base.en, CPU) |
 | Model licences | Parakeet weights: CC BY 4.0 (NVIDIA), export by the sherpa-onnx project (Apache-2.0). Moonshine English: MIT | Whisper weights: MIT |
 | Library licence | Apache-2.0 (and onnxruntime, MIT) | MIT |

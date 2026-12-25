@@ -43,8 +43,10 @@ window.
    optional. If Bungee is already on in that list but still asks, the switch
    belongs to an older copy: press **Reset** under Settings › Permissions, then
    turn it on again.
-4. If macOS asks whether Bungee may use "Bungee Safe Storage", choose
-   **Always Allow**. That is where your key is kept, encrypted.
+4. An API key is saved in `keys.env`, a plain file in Bungee's own data folder
+   that only your account can read (mode 600). A lock in Settings keeps it in
+   the macOS Keychain instead; with the lock on, macOS may ask whether Bungee
+   may use "Bungee Safe Storage".
 
 ## What Bungee is
 
