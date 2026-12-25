@@ -1,5 +1,5 @@
 // Bungee's MCP server, driven by the official MCP client library over stdio, as
-// Claude Code, Codex or Cursor would: the bungee command is built and started as a
+// Claude Code, Codex or Antigravity would: the bungee command is built and started as a
 // child process. Behind it is a stand-in for the app: a real control channel and a
 // real engine on a pretend desktop, with a person who says no.
 
@@ -148,7 +148,7 @@ describe('bungee mcp, with the official MCP client', () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
     expect(names).toEqual(
-      ['look', 'screenshot', 'click', 'type', 'fill', 'set_checked', 'choose', 'press', 'scroll', 'open', 'go', 'read', 'list_apps', 'wait', 'command', 'stop', 'snap_back', 'status'].sort(),
+      ['look', 'screenshot', 'click', 'type', 'fill', 'set_checked', 'choose', 'press', 'scroll', 'open', 'go', 'read', 'list_apps', 'wait', 'command', 'result', 'stop', 'snap_back', 'status'].sort(),
     );
     expect(names.some((n) => /approv|confirm|allow|consent|grant/i.test(n))).toBe(false);
     const look = tools.find((t) => t.name === 'look')!;

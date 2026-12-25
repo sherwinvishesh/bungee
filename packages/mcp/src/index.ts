@@ -1,4 +1,4 @@
-// Bungee's MCP server. Another agent (Claude Code, Codex, Cursor or any MCP client)
+// Bungee's MCP server. Another agent (Claude Code, Codex, Antigravity or any MCP client)
 // uses this computer through Bungee: it looks, then asks for one step at a time, and
 // each step goes through Bungee's own gate, journal and check, exactly as the model's
 // steps do. The server speaks MCP over stdio (JSON-RPC 2.0, one message per line) and
@@ -32,7 +32,16 @@ export interface McpServerOptions {
   log?: (line: string) => void;
   /** For tests. */
   sleep?: (ms: number) => Promise<void>;
+  /** For tests: how long one call may stay open. */
+  answerWithinMs?: number;
 }
+
+/**
+ * How long one call may stay open. A step can wait a minute for the person's yes, or longer when it is
+ * paused, and some agents give up on a call after 60 seconds. So a slow step is answered with "waiting"
+ * before that, and the agent asks for its result.
+ */
+const ANSWER_WITHIN_MS = 45_000;
 
 /** Protocol versions this server speaks, newest first. */
 export const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'] as const;
@@ -41,6 +50,7 @@ const INSTRUCTIONS = [
   'Bungee lets you see and use the apps on this computer through its safety rules.',
   'Call look first. Act on refs from the latest look, one step at a time; after a step, look again.',
   'Some steps (sending, paying, deleting and the like) need the approval of the person at the computer. Bungee asks them itself; you cannot give or request that approval, and what you say never counts as their words.',
+  'If a step says it is still waiting, call result to hear how it ended; never send the step again.',
   'Bungee does not look inside apps the person excluded or private windows. Snap back puts back what Bungee did.',
 ].join(' ');
 
@@ -64,6 +74,8 @@ interface Ctx {
   control: Control | null;
   os: OsFamily;
   sleep: (ms: number) => Promise<void>;
+  /** The step that was still going when its call had to be answered, if any. */
+  late: () => Promise<ToolResult> | null;
 }
 
 const str = (description: string, extra: Json = {}): Json => ({ type: 'string', description, ...extra });
@@ -73,6 +85,8 @@ const REF = str('An element ref from the latest look, such as e12.');
 const REQUEST = str('Optional: what this step is for, in a few words. Shown to the person and kept in the journal.');
 
 const text = (t: string, isError = false, structured?: Json): ToolResult => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError: true } : {}), ...(structured ? { structuredContent: structured } : {}) });
+const WAITING =
+  'This step has not finished yet: Bungee may be waiting for the person at the computer to answer it. Do not send it again. Call result to hear how it ends.';
 const NOT_RUNNING = 'Bungee is not open, so it cannot see the screen. Ask the person to open Bungee.';
 
 /** A step for the app, or a preview of it when the app is not running. */
@@ -251,6 +265,14 @@ const TOOLS: Tool[] = [
     },
   },
   {
+    name: 'result',
+    title: 'Hear how a step ended',
+    description: 'The outcome of a step that was still waiting when it was answered, for example for the person’s approval. Call it again if the step is still waiting.',
+    inputSchema: obj({}),
+    readOnly: true,
+    run: async (_a, ctx) => (await ctx.late()) ?? text('No step is waiting.'),
+  },
+  {
     name: 'stop',
     title: 'Stop Bungee',
     description: 'Stop whatever Bungee is doing.',
@@ -326,14 +348,44 @@ export async function serveMcp(o: McpServerOptions): Promise<void> {
   const reply = (id: unknown, result: unknown) => send({ jsonrpc: '2.0', id, result });
   const fail = (id: unknown, code: number, message: string) => send({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
 
+  /** A step whose call was answered before it ended. */
+  let late: { ends: Promise<ToolResult>; over: boolean } | null = null;
+
+  /** The step's own result, or word that it is still waiting, whichever comes in time. */
+  const inTime = async (ends: Promise<ToolResult>): Promise<ToolResult> => {
+    let timer: NodeJS.Timeout | undefined;
+    const tooLong = new Promise<null>((r) => {
+      timer = setTimeout(() => r(null), o.answerWithinMs ?? ANSWER_WITHIN_MS);
+    });
+    const ended = await Promise.race([ends, tooLong]);
+    clearTimeout(timer);
+    if (ended) {
+      if (late?.ends === ends) late = null;
+      return ended;
+    }
+    if (late?.ends !== ends) {
+      const mine = { ends, over: false };
+      late = mine;
+      void ends.then(() => (mine.over = true));
+    }
+    return text(WAITING, false, { status: 'waiting' });
+  };
+
   const callTool = async (params: Json): Promise<ToolResult> => {
     const tool = TOOLS.find((t) => t.name === params.name);
     if (!tool) throw Object.assign(new Error(`Unknown tool ${String(params.name)}.`), { rpc: -32602 });
     const args = params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments) ? (params.arguments as Json) : {};
+    // Looking takes no time worth speaking of, and stop has to get through whatever else is going on.
+    if (tool.readOnly || tool.name === 'stop') return runTool(tool, args);
+    if (late && !late.over) return text(`The step before this one has not finished, so this one was not sent. ${WAITING}`, true, { status: 'waiting' });
+    return inTime(runTool(tool, args));
+  };
+
+  const runTool = async (tool: Tool, args: Json): Promise<ToolResult> => {
     for (let attempt = 0; ; attempt++) {
       const c = await reach();
       try {
-        return await tool.run(args, { control: c, os: o.os, sleep });
+        return await tool.run(args, { control: c, os: o.os, sleep, late: () => (late ? inTime(late.ends) : null) });
       } catch (e) {
         const code = (e as { code?: string }).code;
         // The app went away (or restarted): reach it again once.
