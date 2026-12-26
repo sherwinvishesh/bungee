@@ -25,7 +25,7 @@ import { screenSoundsLike, soundsLike } from './sounds';
 import { recheckApproval } from './recheck';
 import { asksOnlyToPress } from './press-words';
 import { caretGoal, keepBreaks, movingKey, numberReadings, opensSomething, ownSeparators } from './text-care';
-import { decideFrame, DEFAULT_SIGHT, frameNote, undescribed, type SightOptions } from './sight';
+import { decideFrame, DEFAULT_SIGHT, frameNote, isLarge, listsControls, surfaces, surfacesNote, undescribed, type SightOptions } from './sight';
 import { resolveTarget } from './targeting';
 import { isWindowKey, planUndo } from './undo-plan';
 import { sayAction, sayAsked, sayDoing, snapBack, timeline, type SnapBackOptions, type SnapBackResult, type StepResult, type Timeline } from './snapback';
@@ -270,6 +270,17 @@ const LOOK_AGAIN_MS = [0, 120, 250];
 const PAGE_OPENS_MS = 2400;
 /** This many turns in a row on screens that were all there before, and the model is told it goes round in circles. */
 const ROUND_TURNS = 5;
+/** Waits between looks at a window that lists nothing to press yet, before a short command goes to the model. */
+const JUST_OPENED_MS = [0, 250, 400, 700];
+/** Pictures that may fail one after another before a task goes on without them. */
+const PICTURE_TRIES = 3;
+/** A map or a game moves for a moment after a press, and announces none of it. */
+const PICTURE_SETTLES_MS = 450;
+const SEE_WHERE_IT_WENT = 'That was a press on a place in a picture, and the list can not show what it did. Look at the screenshot below: is there a mark, a pin or a selection now, about where you meant it? If so, go on with the task: near enough is enough, unless the person asked for an exact place. If it is somewhere else, press the right place first.';
+/** After this many presses in the same picture, placing a mark has turned into fussing over it. */
+const PRESSES_TO_PLACE = 2;
+const NEAR_ENOUGH = 'You have pressed this picture several times now. If the mark in the screenshot below is in the right area, leave it and do the next step of the task: small corrections do not get closer than this. Press again only if it is plainly in the wrong area.';
+const SEE_WHERE_IT_MOVED = 'That zoomed or moved a picture, and the list can not show how. Look at the screenshot below, and go by where things are now.';
 /** How long a greyed-out control gets to come alive: many apps check a form a moment after its last field. */
 const ENABLE_WAIT_MS = 1500;
 /** How often a wait looks whether what it waits for is there. */
@@ -402,6 +413,14 @@ interface Running {
   points: ModelCoordinateSpace;
   /** Null until asked; false after a capture failed, for the rest of the task. */
   canCapture: boolean | null;
+  /** Pictures that failed one after another. */
+  captureFails: number;
+  /** The large picture whose middle was not pressed, because the middle is hardly ever meant. */
+  middle: string | null;
+  /** What the model last pointed at in a picture and was turned down for, because the list has something else there. */
+  pointed: string | null;
+  /** How often the same picture was pressed. */
+  pressesIn: { name: string; n: number };
   frames: number;
   /** Planted orders already reported to the person in this task. */
   planted: Set<string>;
@@ -701,7 +720,13 @@ export class Engine {
       if (s.kind === 'clickByName') {
         const o: TaskOptions = { ...DEFAULT_TASK, ...options };
         // In the app the request is for, which need not be the one in front.
-        const snap = await this.d.driver.snapshot({ maxElements: Math.max(o.screen.maxElements * 3, 300), timeoutMs: o.snapshotTimeoutMs, ...tryOut(o.flags), ...(o.appId ? { appId: o.appId } : {}) }).catch(() => null);
+        let snap: Snapshot | null = null;
+        // A window that has only just opened lists its controls a moment later.
+        for (const wait of JUST_OPENED_MS) {
+          if (wait) await new Promise((done) => setTimeout(done, wait));
+          snap = await this.d.driver.snapshot({ maxElements: Math.max(o.screen.maxElements * 3, 300), timeoutMs: o.snapshotTimeoutMs, ...tryOut(o.flags), ...(o.appId ? { appId: o.appId } : {}) }).catch(() => null);
+          if (snap && (!snap.window || this.hidden(snap, o) || snap.screenLocked || !('problem' in instantAction(s, snap, '~')) || listsControls(snap))) break;
+        }
         if (!snap || this.hidden(snap, o) || 'problem' in instantAction(s, snap, '~')) return false;
       }
     }
@@ -810,6 +835,10 @@ export class Engine {
       frame: null,
       points: 'frame-pixels',
       canCapture: null,
+      captureFails: 0,
+      middle: null,
+      pointed: null,
+      pressesIn: { name: '', n: 0 },
       frames: 0,
       planted: new Set(),
       codes: new Set(),
@@ -967,7 +996,12 @@ export class Engine {
       // What the last steps changed. Nothing is named from inside a window Bungee does not look into.
       const changed = actedOn && r.o.flags['what-changed'] && !this.hidden(snap, r.o) && !this.hidden(actedOn, r.o) ? whatChanged(actedOn, snap) : undefined;
       actedOn = null;
-      const screen = frame ? `${this.screenFor(snap, r.o, changed)}\n${frameNote(frame.geometry, r.points, r.o.flags['see-surfaces'] && !this.hidden(snap, r.o) ? (undescribed(snap)?.name ?? null) : null)}` : this.screenFor(snap, r.o, changed);
+      const aboutPicture = !frame
+        ? ''
+        : r.o.flags['press-in-picture'] && !this.hidden(snap, r.o)
+          ? `${frameNote(frame.geometry, r.points)}${surfacesNote(snap, frame.geometry, r.points)}`
+          : frameNote(frame.geometry, r.points, r.o.flags['see-surfaces'] && !this.hidden(snap, r.o) ? (undescribed(snap)?.name ?? null) : null);
+      const screen = frame ? `${this.screenFor(snap, r.o, changed)}\n${aboutPicture}` : this.screenFor(snap, r.o, changed);
 
       // 2. Ask the model.
       this.setState(r.task, 'thinking');
@@ -1115,11 +1149,14 @@ export class Engine {
             break;
           }
           if (outcome.note) notes.push(outcome.note);
+          // What went wrong is often plain to see and nowhere in the list.
+          if (outcome.kind === 'not-acted' && r.o.flags['keep-seeing']) r.wantsPicture = true;
           if (outcome.kind === 'acted') {
             actedOn = snap;
             noEffect = outcome.unconfirmed && !mediaKey(a) ? describeAction(a) : null;
             // The list has nothing to say about this step, so the next turn looks at the window itself.
             if (noEffect && r.o.flags['look-harder']) r.wantsPicture = true;
+            if (outcome.picture) r.wantsPicture = true;
             askedClick = outcome.asked === true;
             changedSinceLook = true;
             reacted = !outcome.note && !outcome.unconfirmed && (a.do === 'click' || a.do === 'key' || a.do === 'scroll') ? { described: describeAction(a), doing: sayDoing(a, nameOf(a, snap)), look: look(snap), quiet: a.do === 'key' && SHOWS_NOTHING.has(parseCombo(a.keys).canonical) } : null;
@@ -1166,7 +1203,7 @@ export class Engine {
     gen: number,
     keysGo: SnapshotElement | null = null,
   ): Promise<
-    | { kind: 'acted'; note?: string; endBatch: boolean; unconfirmed?: boolean; asked?: boolean }
+    | { kind: 'acted'; note?: string; endBatch: boolean; unconfirmed?: boolean; asked?: boolean; /** Done to a map, a game or a drawing: only a picture shows what came of it. */ picture?: boolean }
     | { kind: 'not-acted'; note: string; final?: boolean }
     | { kind: 'stale' }
     | { kind: 'stop'; result: TaskResult }
@@ -1183,8 +1220,9 @@ export class Engine {
     // The gate refuses anything that acts there; the rest (wait, switch, done) carries on.
     const res: ReturnType<typeof resolveTarget> = this.hidden(snap, r.o)
       ? { ok: true, element: null, target: null, ...(a.do === 'click' && 'x' in a ? { point: { x: a.x, y: a.y } } : {}) }
-      : resolveTarget(a, snap, keysGo);
+      : resolveTarget(a, snap, keysGo, r.o.flags['press-in-picture'] && r.frame ? { insists: a.do === 'click' && 'x' in a && r.pointed === a.name } : null);
     if (!res.ok) {
+      if (a.do === 'click' && 'x' in a && res.problem === 'no-match') r.pointed = a.name;
       this.emit({ type: 'step', task: r.task, step: null, described, status: 'skipped', reason: res.message });
       if (res.problem === 'ambiguous') {
         const q = `${res.message} Which one did you mean?`;
@@ -1193,6 +1231,16 @@ export class Engine {
       return { kind: 'not-acted', note: `Not done: ${described}. ${res.message}` };
     }
     const el = res.element;
+    // `press-in-picture`: the middle of a map that fills the window is hardly ever the place that is meant, unless it is asked for twice.
+    const pictures = r.o.flags['press-in-picture'] && r.turns > 0 && el && (a.do === 'click' || a.do === 'scroll') && !this.hidden(snap, r.o) ? surfaces(snap, { spread: true, share: 0.015 }) : [];
+    const inPicture = !!el && pictures.includes(el) && (a.do === 'scroll' || (a.do === 'click' && 'x' in a && !res.target));
+    if (a.do === 'click' && 'ref' in a && el && el.role !== 'image' && pictures.includes(el) && isLarge(el, snap) && r.middle !== el.name && r.canCapture !== false && !onlyNames(r.asked, el.name)) {
+      r.middle = el.name;
+      r.wantsPicture = true;
+      const why = `"${plain(el.name, 60)}" is a picture that fills much of the window, and its reference presses the middle of it.`;
+      this.emit({ type: 'step', task: r.task, step: null, described, status: 'skipped', reason: why });
+      return { kind: 'not-acted', note: `Not done: ${described}. ${why} Give x and y of the very place you mean on the screenshot below. It may be in another, smaller picture of the window.` };
+    }
     // A drag has a second end, and both must be on the screen now.
     let onto: { element: SnapshotElement; target: Target } | null = null;
     if (a.do === 'drag') {
@@ -1425,7 +1473,9 @@ export class Engine {
 
     // The step is done by now. Not hearing whether the app has settled is no reason to fail the task.
     const quiet = await this.settled(r);
-    const check = a.do === 'go' && browser ? await this.checkWentTo(r, a.url, browser, titles) : await this.check(r, a, res.target, quiet.events, before, snap, receipt);
+    if (inPicture) await this.sleep(PICTURE_SETTLES_MS, r.ac.signal);
+    if (inPicture && a.do === 'click') r.pressesIn = { name: el.name, n: r.pressesIn.name === el.name ? r.pressesIn.n + 1 : 1 };
+    const check = inPicture ? { confirmed: false, after: null, note: a.do === 'scroll' ? SEE_WHERE_IT_MOVED : r.pressesIn.n > PRESSES_TO_PLACE ? NEAR_ENOUGH : SEE_WHERE_IT_WENT } : a.do === 'go' && browser ? await this.checkWentTo(r, a.url, browser, titles) : await this.check(r, a, res.target, quiet.events, before, snap, receipt);
     // `shortcut-looks`: a shortcut that may open something ends the reply's steps, so the next one is chosen on the screen it left.
     const combo = a.do === 'key' ? parseCombo(a.keys) : null;
     const looksAfter = !!combo && r.o.flags['shortcut-looks'] === true && opensSomething(combo.mods, combo.key);
@@ -1436,7 +1486,7 @@ export class Engine {
       r.settled = same;
       if (SEEN_FOR_ITSELF.has(a.do)) r.sureSteps += 1;
       r.tried = r.tried.filter((t) => t.what !== doing);
-    } else if (!mediaKey(a)) didNotWork(r, doing, NOTHING_CHANGED);
+    } else if (!mediaKey(a) && !inPicture) didNotWork(r, doing, NOTHING_CHANGED);
     r.did.push(a.do === 'go' ? `Opened ${a.url}` : (label ?? described));
     // A click or a key can close the window it was meant for. The model must know at once, before it does that to the next one.
     let closed = (a.do === 'click' || a.do === 'key') && snap.window && !snap.window.popup ? await this.closedWindow(snap.window.id) : false;
@@ -1471,7 +1521,7 @@ export class Engine {
     if (a.do === 'click' && targetInfo?.name) r.pressed = [...r.pressed.slice(-11), targetInfo.name];
     r.barred = null;
     this.emit({ type: 'step', task: r.task, step, described, label, status: 'done', reversibility: plan.reversibility, target: targetInfo, ...(res.point ? { point: res.point } : {}) });
-    return { kind: 'acted', ...(check.note ? { note: check.note } : {}), ...(check.confirmed ? {} : { unconfirmed: true }), ...(asked ? { asked } : {}), endBatch: closed || (asked && !r.o.flags['press-only']) || closedTab || approved || verdict.decision === 'ask' || ('stop' in check && check.stop === true) || looksAfter };
+    return { kind: 'acted', ...(check.note ? { note: check.note } : {}), ...(check.confirmed || inPicture ? {} : { unconfirmed: true }), ...(inPicture ? { picture: true } : {}), ...(asked ? { asked } : {}), endBatch: closed || inPicture || (asked && !r.o.flags['press-only']) || closedTab || approved || verdict.decision === 'ask' || ('stop' in check && check.stop === true) || looksAfter };
   }
 
   /**
@@ -2105,16 +2155,18 @@ export class Engine {
     if (r.o.sight.policy === 'never' || !model.receives.screenshots) return null;
     r.points = model.points ?? 'frame-pixels';
     if (r.canCapture === null) r.canCapture = await this.d.driver.capabilities().then((c) => c.screenshots, () => false);
-    const decision = decideFrame({ snap, options: r.o.sight, modelSees: true, canCapture: r.canCapture, hidden: this.hidden(snap, r.o) !== null, wanted: r.wantsPicture, surfaces: r.o.flags['see-surfaces'] === true });
+    const decision = decideFrame({ snap, options: r.o.sight, modelSees: true, canCapture: r.canCapture, hidden: this.hidden(snap, r.o) !== null, wanted: r.wantsPicture, surfaces: r.o.flags['see-surfaces'] === true, spread: r.o.flags['surface-spread'] === true });
     if (!decision.send || !snap.window) return null;
     let f;
     try {
       f = await this.d.driver.screenshot({ window: snap.window.id, maxEdge: r.o.sight.maxEdge });
     } catch {
-      // Carry on with the element list; do not try again in this task.
-      r.canCapture = false;
+      // Carry on with the element list. One that failed can be a window that was just moving; several are not.
+      r.captureFails += 1;
+      if (!r.o.flags['keep-seeing'] || r.captureFails >= PICTURE_TRIES) r.canCapture = false;
       return null;
     }
+    r.captureFails = 0;
     this.checkStopped(r);
     r.frames += 1;
     r.wantsPicture = false;

@@ -298,16 +298,16 @@ describe('engine: screenshots for models that can see', () => {
     expect(pointSpaceFor('gpt-6-luna')).toBe('frame-pixels');
   });
 
-  it('carries on with the element list when a capture fails, and does not try again', async () => {
-    const r = setup([sketchApp()], [{ actions: [{ do: 'wait', ms: 0 }] }, DONE]);
+  it('carries on with the element list when a capture fails, tries again on later turns, and gives up after three', async () => {
+    const r = setup([sketchApp()], [...Array.from({ length: 5 }, () => ({ actions: [{ do: 'wait' as const, ms: 0 }] })), DONE]);
     let tries = 0;
     r.desk.screenshot = async () => {
       tries += 1;
       throw new Error('capture refused');
     };
     const res = await r.engine.run('Look.', FAST);
-    expect(tries).toBe(1);
-    expect(r.model.requests).toHaveLength(2);
+    expect(tries).toBe(3);
+    expect(r.model.requests).toHaveLength(6);
     expect(images(r.model.requests[1])).toHaveLength(0);
     expect(res.frames).toBe(0);
   });

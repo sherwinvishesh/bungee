@@ -10,6 +10,8 @@ import type { ModelAction } from '../actions/types';
 import { basic, variants } from '../gate/normalise';
 import { matchLabels } from '../gate/labels';
 import { plain } from '../plain';
+import { INTERACTIVE } from './prompt';
+import { surfaceAt } from './sight';
 
 export type Resolution =
   | { ok: true; element: SnapshotElement | null; target: Target | null; point?: Point; snappedFrom?: Point }
@@ -19,6 +21,8 @@ export type Resolution =
 export const MAX_SNAP_DESTRUCTIVE = 24;
 /** Furthest any other click may be moved, in points. */
 export const MAX_SNAP = 400;
+/** How far from a point in a picture a control of the same name may be, in points, to be what was meant. */
+const NEAR_PICTURE = 60;
 /** Two candidates closer than this to each other's distance are a tie. */
 const TIE_MARGIN = 4;
 
@@ -50,9 +54,14 @@ export function nameFits(said: string, el: SnapshotElement): boolean {
 
 /**
  * `focus` is where keys go now, when this batch moved focus after the screen was read
- * (a field just filled). It must be an element of `snap`.
+ * (a field just filled). It must be an element of `snap`. `seen` is for a point read off a
+ * screenshot. In a map, a game or a drawing it is that very point: what is drawn there is not in the
+ * list, so no name on the list can be right or wrong about it. The same goes for one of several
+ * choices inside one control. The gate judges both the element and the name that was given. A model
+ * that `insists` on something the list knows nothing about gets that point too, with no element, and
+ * then the gate asks the person.
  */
-export function resolveTarget(action: ModelAction, snap: Snapshot, focus: SnapshotElement | null = null): Resolution {
+export function resolveTarget(action: ModelAction, snap: Snapshot, focus: SnapshotElement | null = null, seen: { insists: boolean } | null = null): Resolution {
   const byRef = new Map(snap.elements.map((e) => [e.ref, e]));
   const ref = 'ref' in action && typeof action.ref === 'string' ? action.ref : undefined;
   if (ref !== undefined) {
@@ -68,7 +77,10 @@ export function resolveTarget(action: ModelAction, snap: Snapshot, focus: Snapsh
   if (action.do === 'click' && 'x' in action) {
     const p = { x: action.x, y: action.y };
     const want = basic(action.name);
-    const named = snap.elements.filter((e) => e.bounds && e.enabled && want !== '' && basic(e.name) === want);
+    const drawn = seen ? surfaceAt(snap, p) : null;
+    // A control of that very name close by is what was meant, on a picture as anywhere.
+    const named = snap.elements.filter((e) => e.bounds && e.enabled && want !== '' && basic(e.name) === want && (!drawn || (INTERACTIVE.has(e.role) && distance(p, e.bounds) <= NEAR_PICTURE)));
+    if (drawn && !named.length) return { ok: true, element: drawn, target: null, point: p };
     if (named.length) {
       const ranked = named.map((e) => ({ e, d: distance(p, e.bounds as Rect) })).sort((a, b) => a.d - b.d);
       const best = ranked[0]!;
@@ -88,8 +100,14 @@ export function resolveTarget(action: ModelAction, snap: Snapshot, focus: Snapsh
     if (under && !under.enabled && basic(under.name) === want) {
       return { ok: false, problem: 'no-match', message: `"${plain(action.name)}" is disabled right now.` };
     }
+    if (seen && want) {
+      // "No, skip" inside one large button that reads "Welcome! Start, No, skip": that spot, not the button's middle.
+      const holds = snap.elements.filter((e) => e.bounds && e.enabled && !e.secure && INTERACTIVE.has(e.role) && contains(e.bounds, p) && basic(e.name).includes(want)).sort((a, b) => area(a.bounds as Rect) - area(b.bounds as Rect))[0];
+      if (holds) return { ok: true, element: holds, target: null, point: p };
+      if (seen.insists && under && !INTERACTIVE.has(under.role)) return { ok: true, element: null, target: null, point: p };
+    }
     if (under && under.name && !under.unnamed) {
-      return { ok: false, problem: 'no-match', message: `At that point is ${under.role} "${plain(under.name)}", not "${plain(action.name)}". Use a reference.` };
+      return { ok: false, problem: 'no-match', message: `At that point is ${under.role} "${plain(under.name)}" (${under.ref}), not "${plain(action.name)}". If that is the one you mean, press it by its reference.` };
     }
     return { ok: true, element: null, target: null, point: p };
   }

@@ -168,6 +168,19 @@ export const FLAGS = {
     says: 'When the person corrects what was heard, the last reading was wrong and is not given again.',
     on: true, since: 'Round 3',
   },
+  // Round 4: a game played in the owner's own browser, and played again by the engine in a hidden one.
+  'press-in-picture': {
+    says: 'A press on a place in a map, a game or a drawing goes to that very place, and the model sees what it did before the next step.',
+    on: true, since: 'Round 4',
+  },
+  'surface-spread': {
+    says: 'How much of a surface is described goes by where things are, not by how many there are: a strip of adverts describes nothing else.',
+    on: true, since: 'Round 4',
+  },
+  'keep-seeing': {
+    says: 'One picture that could not be taken does not end pictures for the task, and a step that failed is followed by a picture.',
+    on: true, since: 'Round 4',
+  },
 } as const satisfies Record<string, FlagInfo>;
 
 export type Flags = Readonly<Record<string, boolean>>;
