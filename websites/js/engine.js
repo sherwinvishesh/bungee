@@ -172,13 +172,15 @@ class Scene {
     this.running = false;
   }
 
-  /** Runs a script to its end. A stop part-way is not an error. */
+  /** Runs a script to its end, and says whether it got there. A stop part-way is not an error. */
   async run(script) {
     const signal = this.begin();
     try {
       await script(signal);
+      return true;
     } catch (e) {
       if (!(e instanceof Stopped)) throw e;
+      return false;
     } finally {
       if (this.signal === signal) this.running = false;
     }
@@ -206,7 +208,8 @@ class Pointer {
     this.ring.className = 'ptr-ring';
     layer.append(el);
     // A resize, a rotation or a late font moves the target: stand on it again.
-    if ('ResizeObserver' in window) new ResizeObserver(() => this.settle()).observe(layer);
+    this.wide = layer.clientWidth;
+    if ('ResizeObserver' in window) new ResizeObserver(() => { this.wide = layer.clientWidth; this.settle(); }).observe(layer);
   }
 
   /** A point on an element, in the layer's own coordinates. Read at the moment it is needed. */
@@ -220,6 +223,8 @@ class Pointer {
     this.x = x;
     this.y = y;
     this.el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
+    // Near the right edge the name stands on the pointer's other side, so it is never cut off.
+    this.el.classList.toggle('flip', x > this.wide - 104);
   }
 
   settle() {
@@ -450,5 +455,72 @@ function giveWay(scene, el, say = () => {}, touch = true) {
   return () => set(false);
 }
 
-window.Bungee = { SPEED, STILL, chance, spring, SNAP_MS, inOut, easeOut, snapEasing, play, fade, Stopped, scenes, Scene, Pointer, type, hear, heardAll, Journal, giveWay };
+/**
+ * A word with a ring at its end, on something elastic. Drag the ring and the word stretches; let go
+ * and both snap back, and `fire` is called. A press, Enter or Space does the same pull for the visitor.
+ */
+function elastic({ box, word, ring, max = 150, blocked = () => false, fire }) {
+  let grab = null;
+  function set(px) {
+    if (!px) {
+      word.style.transform = '';
+      ring.style.transform = '';
+      return;
+    }
+    const w = word.offsetWidth || 1;
+    word.style.transform = `scale(${(1 + px / w).toFixed(4)},${(1 - Math.min(0.1, px / w / 3)).toFixed(4)})`;
+    ring.style.transform = `translate3d(${px.toFixed(1)}px,0,0)`;
+  }
+  /** How far the ring may travel: never past the edge of the screen. */
+  const limit = () => Math.max(4, Math.min(max, root.clientWidth - ring.getBoundingClientRect().right - 8));
+  function release() {
+    const from = [word.style.transform || 'none', ring.style.transform || 'none'];
+    set(0);
+    const easing = snapEasing();
+    play(word, [{ transform: from[0] }, { transform: 'none' }], { duration: SNAP_MS, easing });
+    play(ring, [{ transform: from[1] }, { transform: 'none' }], { duration: SNAP_MS, easing });
+  }
+  function press() {
+    if (blocked()) return;
+    if (STILL || root.classList.contains('stopped')) return void fire();
+    set(Math.min(64, limit()));
+    play(word, [{ transform: 'none' }, { transform: word.style.transform }], { duration: 170, easing: 'ease-out' });
+    play(ring, [{ transform: 'none' }, { transform: ring.style.transform }], { duration: 170, easing: 'ease-out' });
+    setTimeout(() => {
+      release();
+      fire();
+    }, 190);
+  }
+  box.addEventListener('pointerdown', (e) => {
+    if (blocked() || e.button > 0) return;
+    grab = { x: e.clientX, id: e.pointerId, moved: false, dx: 0, limit: limit() };
+    box.setPointerCapture(e.pointerId);
+    box.classList.add('held');
+  });
+  box.addEventListener('pointermove', (e) => {
+    if (!grab || e.pointerId !== grab.id) return;
+    const dx = Math.max(0, e.clientX - grab.x);
+    if (dx > 4) grab.moved = true;
+    grab.dx = dx;
+    // The word stretches as far as the screen allows. How far the finger went is what counts.
+    set(Math.min(grab.limit, 150 * (1 - Math.exp(-dx / 150))));
+  });
+  const letGo = (e) => {
+    if (!grab || e.pointerId !== grab.id) return;
+    const { dx, moved } = grab;
+    grab = null;
+    box.classList.remove('held');
+    release();
+    if (dx > 22) fire();
+    else if (!moved && e.type === 'pointerup') press();
+  };
+  box.addEventListener('pointerup', letGo);
+  box.addEventListener('pointercancel', letGo);
+  ring.addEventListener('click', (e) => {
+    if (e.detail === 0) press(); // Enter or Space; a mouse or finger is handled above
+  });
+  return { set, release, limit };
+}
+
+window.Bungee = { SPEED, STILL, chance, spring, SNAP_MS, inOut, easeOut, snapEasing, play, fade, Stopped, scenes, Scene, Pointer, type, hear, heardAll, Journal, giveWay, elastic };
 })();

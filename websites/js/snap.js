@@ -221,7 +221,8 @@ function snap() {
     seek(to);
     place(journal.done / 4, true);
   });
-  addEventListener('resize', () => { if (!scene.running) place(journal.done / 4); }, { passive: true });
+  // The handle stands where the track says. Whenever the track changes size (a late font, a rotation), it stands there again.
+  new ResizeObserver(() => { if (!scene.running && drag === null) place(journal.done / 4); }).observe(track);
 
   snapBtn.addEventListener('click', async () => {
     aloud();

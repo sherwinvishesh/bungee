@@ -261,66 +261,152 @@ for (const [engine, type] of Object.entries(ENGINES)) {
     await context.close();
   });
 
-  await check(`${engine}: the hero snaps back from its button and from the ring`, async () => {
+  // The first screen: what its three small apps show, as one line each.
+  const apps = (page) => page.evaluate(() => {
+    const v = (id) => document.querySelector(`#${id} .v`).textContent;
+    return {
+      pics: [...document.querySelectorAll('#w-pics .v')].map((e) => e.textContent).join('|'),
+      diary: [v('d-what'), v('d-from'), document.getElementById('d-meet').classList.contains('on') ? 'on' : 'off'].join('|'),
+      form: [v('h-name'), v('h-email'), v('h-plan'), document.getElementById('h-check').classList.contains('on') ? 'on' : 'off'].join('|'),
+      front: document.querySelector('.screen .win.front').id, face: document.getElementById('h-screen').dataset.face, pill: document.getElementById('h-doing').textContent,
+    };
+  });
+  const BEFORE = { pics: 'IMG_187|IMG_204|IMG_219|IMG_193|IMG_211', diary: '||off', form: '|||off' };
+  const AFTER = { pics: 'Harbour 1|Harbour 3|Harbour 5|Harbour 2|Harbour 4', diary: 'Plan the fair|13:00|on', form: 'Mira Costa|mira@example.com|Team|on' };
+
+  await check(`${engine}: the hero does each of its three jobs, and snaps back from its button and from the ring`, async () => {
     const { page, context } = await open('still=1');
-    const filled = () => page.evaluate(() => [...document.querySelectorAll('#h-win .v')].map((e) => e.textContent).join('|') + (document.getElementById('h-check').classList.contains('on') ? '|on' : '|off'));
-    must((await filled()) === 'Mira Costa|mira@example.com|Team|on', `start: ${await filled()}`);
+    let a = await apps(page);
+    must(a.pics === AFTER.pics && a.pill === 'Done' && a.front === 'w-pics', `start: ${JSON.stringify(a)}`);
+    must((await page.textContent('#h-asked')) === '“Rename these pictures Harbour 1 to 5, in the order they were taken”', 'the still page does not show what was said');
     await page.click('#h-snap');
-    must((await filled()) === '|||off', `after the button: ${await filled()}`);
-    must((await page.textContent('#h-snap-word')) === 'Run it again', 'the button did not offer to run again');
+    a = await apps(page);
+    must(a.pics === BEFORE.pics && a.pill === 'Snapped back', `after the button: ${JSON.stringify(a)}`);
+    must((await page.textContent('#h-snap-word')) === 'Do it again', 'the button did not offer to do it again');
     await page.click('#h-snap');
-    must((await filled()) === 'Mira Costa|mira@example.com|Team|on', 'run again did not fill the form');
+    must((await apps(page)).pics === AFTER.pics, 'doing it again did not rename the pictures');
     await page.focus('#pull-ring');
     await page.keyboard.press('Enter');
-    must((await filled()) === '|||off', 'Enter on the ring did not snap back');
+    must((await apps(page)).pics === BEFORE.pics, 'Enter on the ring did not snap back');
+    for (const job of ['diary', 'form', 'pics']) {
+      await page.click(`[data-job="${job}"]`);
+      a = await apps(page);
+      must(a[job] === AFTER[job] && a.front === (job === 'pics' ? 'w-pics' : `w-${job}`), `${job}: ${JSON.stringify(a)}`);
+      must((await page.locator('#h-steps .step').count()) === { diary: 3, form: 4, pics: 5 }[job], `${job}: the journal has another number of steps`);
+      await page.click('#h-snap');
+      must((await apps(page))[job] === BEFORE[job], `${job} did not snap back`);
+      must(/asked the app to undo/.test(await page.textContent('#h-result')) === (job === 'diary'), `${job}: the wrong thing is said about the press`);
+    }
     await context.close();
+    // The same with motion on: nothing left over from the spoken words may lie over the button.
+    const live = await open('intro=0&speed=8');
+    for (const job of ['diary', 'form']) {
+      await live.page.click(`[data-job="${job}"]`);
+      await live.page.waitForFunction(() => document.getElementById('h-doing').textContent === 'Done' && !document.getElementById('h-snap').disabled, null, { timeout: 9000 });
+      must((await apps(live.page))[job] === AFTER[job], `${job} did not finish with motion on`);
+      await live.page.click('#h-snap', { timeout: 2000 });
+      await live.page.waitForFunction(() => document.getElementById('h-doing').textContent === 'Snapped back' && !document.getElementById('h-snap').disabled, null, { timeout: 5000 });
+      must((await apps(live.page))[job] === BEFORE[job], `${job} did not snap back with motion on`);
+    }
+    await live.context.close();
   });
 
-  await check(`${engine}: the request is said, not typed: the key goes down, the pill listens, then shows what it heard`, async () => {
+  await check(`${engine}: the job is said, not typed, and holding the key talks for as long as it is held`, async () => {
     const { page, context } = await open('', {});
-    await page.waitForFunction(() => document.getElementById('h-key').classList.contains('down'), null, { timeout: 8000 });
-    must(await page.evaluate(() => document.getElementById('h-bar').classList.contains('listen') && getComputedStyle(document.querySelector('#h-bar .eq')).display !== 'none'), 'no bars in the pill while the key is down');
-    must((await page.textContent('#h-name .v')) === '', 'the form was touched before the request was heard');
-    must((await page.textContent('#h-tag')) === 'Listening', `the bar says ${await page.textContent('#h-tag')}`);
-    await page.waitForFunction(() => document.querySelector('#h-field .v').textContent === '“fill in the sign-up form”', null, { timeout: 8000 });
-    must(await page.evaluate(() => !document.getElementById('h-key').classList.contains('down') && !document.getElementById('h-bar').classList.contains('listen')), 'the key is still down after the words were heard');
-    must(await page.evaluate(() => [...document.getElementById('h-said').children].every((w) => getComputedStyle(w).opacity === '1')), 'a spoken word is still hidden');
+    const face = (name) => page.waitForFunction((n) => document.getElementById('h-screen').dataset.face === n, name, { timeout: 9000 });
+    const down = () => page.evaluate(() => document.getElementById('h-key').classList.contains('down'));
+    await face('listen');
+    must(await down(), 'the key is not down while someone talks');
+    must(await page.evaluate(() => getComputedStyle(document.querySelector('#h-bar .eq')).display !== 'none' && getComputedStyle(document.querySelector('#h-bar .bp-mark')).display === 'none'), 'the pill does not show its three bars');
+    must((await apps(page)).pics === BEFORE.pics, 'a picture was renamed before the words were heard');
+    await face('heard');
+    must((await page.textContent('#h-doing')) === '“Rename these pictures Harbour 1 to 5, in the order they were taken”' && !(await down()), 'the pill does not show what it heard, or the key is still down');
+    // The visitor takes over, with the mouse on the page's key: the next job, and it listens until they let go.
+    await page.locator('#h-key').scrollIntoViewIfNeeded();
+    const box = await page.locator('#h-key').boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await face('listen');
+    await page.waitForTimeout(4600);
+    let a = await apps(page);
+    must(a.face === 'listen' && a.front === 'w-diary' && a.diary === BEFORE.diary, `while held: ${JSON.stringify(a)}`);
+    must((await page.evaluate(() => [...document.querySelectorAll('#h-said span')].filter((w) => w.style.opacity !== '0').map((w) => w.textContent).join(' '))) === 'Add “Plan the fair” at the first hour Priya and I are both free', 'the words are not all there');
+    await page.mouse.up();
+    await face('heard');
+    // Then with the real key on the keyboard, cutting that job short. Let go at once and it still says the whole sentence.
+    await face('work');
+    await page.keyboard.down('Alt');
+    await face('listen');
+    must((await apps(page)).diary === AFTER.diary, 'the job that was cut short is not finished');
+    await page.keyboard.up('Alt');
+    await face('heard');
+    must((await page.textContent('#h-doing')) === '“Fill in the sign-up form with my details”', `heard ${await page.textContent('#h-doing')}`);
     await context.close();
-    // With no motion the same thing is there to read, and the bars never show.
     const still = await open('still=1');
-    must((await still.page.textContent('#h-you')).replace(/\s+/g, ' ').includes('You hold it and say “fill in the sign-up form”'), 'the spoken request is not on the still page');
-    must((await still.page.textContent('#h-field .v')) === '“fill in the sign-up form”', 'the pill does not show what it heard on the still page');
     must(await still.page.evaluate(() => [...document.querySelectorAll('.eq')].every((e) => getComputedStyle(e).display === 'none')), 'bars showing on the still page');
     await still.context.close();
   });
 
-  await check(`${engine}: the desk builds itself on each load, ends on any key, and gives way to the visitor's pointer`, async () => {
+  await check(`${engine}: the first screen builds itself on each load, ends on any key, and gives way to the visitor's pointer`, async () => {
     const { page, context } = await open('', {});
     must(await page.evaluate(() => document.documentElement.classList.contains('intro-on')), 'no intro on a first visit');
     if (engine === 'chromium') {
-      await page.waitForTimeout(2600);
-      const box = await page.locator('#h-win').boundingBox();
+      await page.waitForFunction(() => document.querySelector('#w-pics .v').textContent === 'Harbour 1', null, { timeout: 12000 });
+      const box = await page.locator('#w-pics').boundingBox();
       await page.mouse.move(box.x + 30, box.y + 30, { steps: 4 });
-      await page.waitForTimeout(120);
-      must((await page.textContent('#h-tag')) === 'Paused', `did not pause: ${await page.textContent('#h-tag')}`);
-      const shown = () => page.evaluate(() => ['h-field', 'h-name', 'h-email'].map((id) => document.querySelector(`#${id} .v`).textContent).join('|') + '|' + document.getElementById('h-key').className);
-      const before = await shown();
+      await page.waitForTimeout(100);
+      must((await apps(page)).pill === 'Paused while you use the mouse', `did not pause: ${(await apps(page)).pill}`);
+      const before = (await apps(page)).pics;
       await page.waitForTimeout(700);
-      must((await shown()) === before, 'kept going while paused');
+      must((await apps(page)).pics === before, 'kept going while paused');
       await page.mouse.move(5, 5, { steps: 3 });
       await page.waitForTimeout(120);
-      must((await page.textContent('#h-tag')) !== 'Paused', 'did not carry on');
+      must((await apps(page)).pill !== 'Paused while you use the mouse', 'did not carry on');
     }
     await page.keyboard.press('ArrowDown');
     await page.waitForTimeout(80);
     must(!(await page.evaluate(() => document.documentElement.classList.contains('intro-on'))), 'a key did not end the intro');
-    must((await page.textContent('#h-name .v')) === 'Mira Costa' && (await page.textContent('#h-tag')) === 'Done', 'the intro did not end in the finished state');
+    const a = await apps(page);
+    must(a.pics === AFTER.pics && a.pill === 'Done', `the intro did not end in the finished state: ${JSON.stringify(a)}`);
     must(await page.evaluate(() => document.documentElement.classList.contains('first')), 'the headline did not arrive on a first visit');
     await page.reload({ waitUntil: 'load' });
     must(!(await page.evaluate(() => document.documentElement.classList.contains('first'))), 'the headline arrived again in the same tab');
-    must(await page.evaluate(() => document.documentElement.classList.contains('intro-on')), 'the desk did not build itself again');
+    must(await page.evaluate(() => document.documentElement.classList.contains('intro-on')), 'the screen did not build itself again');
     await page.goto(`${site.address}?intro=0`, { waitUntil: 'load' });
     must(!(await page.evaluate(() => document.documentElement.classList.contains('intro-on'))), 'intro=0 did not skip it');
+    await context.close();
+    // Left alone, it plays to its end: the job done, the ring pulled, every name put back.
+    const whole = await open('speed=8');
+    await whole.page.waitForFunction(() => document.getElementById('h-doing').textContent === 'Snapped back' && !document.documentElement.classList.contains('intro-on'), null, { timeout: 12000 });
+    must((await apps(whole.page)).pics === BEFORE.pics, 'the intro did not put the names back');
+    await whole.context.close();
+  });
+
+  await check(`${engine}: a job's time runs for as long as it took, and the ring at the end leads back to the top`, async () => {
+    const { page, context } = await open('intro=0&speed=8');
+    const rows = await page.evaluate(() => [...document.querySelectorAll('.ask-row')].map((r) => [Number(r.dataset.ms), r.querySelector('.ask-s').textContent]));
+    must(rows.length === 7 && rows.every(([ms, s]) => (ms / 1000).toFixed(1) === s), `a time differs from its run: ${JSON.stringify(rows)}`);
+    const row = page.locator('.ask-row').nth(5);
+    await row.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(700);
+    await row.locator('button').click();
+    must(await row.evaluate((r) => r.classList.contains('on')) && (await page.locator('.ask-row.on').count()) === 1, 'pressing a time did not start it, or two run at once');
+    await page.waitForFunction(() => !document.querySelector('.ask-row.on'), null, { timeout: 6000 });
+    must((await row.locator('.ask-s').textContent()) === '5.4', 'the time did not come back');
+    await page.locator('#end-ring').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => scrollY < 4, null, { timeout: 9000 });
+    await context.close();
+  });
+
+  await check(`${engine}: a phone can't be pushed sideways while things move`, async () => {
+    const { page, context } = await open('intro=0&speed=3', { viewport: { width: 390, height: 844 }, hasTouch: true });
+    for (let y = 0; y < await page.evaluate(() => document.documentElement.scrollHeight); y += 1500) {
+      await page.evaluate((v) => scrollTo({ top: v, behavior: 'instant' }), y);
+      await page.waitForTimeout(160);
+      const x = await page.evaluate(() => { scrollBy({ left: 300, behavior: 'instant' }); const at = scrollX; scrollTo({ left: 0, behavior: 'instant' }); return at; });
+      must(x === 0, `it moved ${x}px at ${y}`);
+    }
     await context.close();
   });
 
@@ -386,9 +472,10 @@ for (const [engine, type] of Object.entries(ENGINES)) {
   await check(`${engine}: with scripts off, every word is still there`, async () => {
     const { page, context } = await open('', { javaScriptEnabled: false });
     must(await page.locator('h1').isVisible(), 'no headline');
-    for (const id of ['snap-title', 'control-title', 'privacy-title', 'models-title', 'agents-title', 'fast-title', 'numbers-title', 'how-title', 'get-title', 'q-title']) must(await page.locator(`#${id}`).isVisible(), `${id} is hidden`);
+    for (const id of ['ask-title', 'snap-title', 'control-title', 'privacy-title', 'models-title', 'agents-title', 'fast-title', 'numbers-title', 'how-title', 'get-title', 'q-title']) must(await page.locator(`#${id}`).isVisible(), `${id} is hidden`);
     must((await page.locator('.m-card').first().isVisible()) && (await page.locator('.m-card').count()) === 6, 'the model list is hidden');
-    must((await page.textContent('#h-name .v')) === 'Mira Costa', 'the hero demo is empty');
+    must((await page.textContent('#w-pics .v')) === 'Harbour 1' && (await page.locator('#h-steps .step').count()) === 5, 'the hero demo is empty');
+    must((await page.locator('.ask-row').last().isVisible()) && (await page.locator('.ask-row button').count()) === 0, 'the jobs are hidden, or have a button that does nothing');
     must(!(await page.locator('#stop-motion').isVisible()), 'a control that needs scripts is showing');
     const hidden = await page.evaluate(() => [...document.querySelectorAll('.rise')].filter((e) => getComputedStyle(e).opacity !== '1').length);
     must(hidden === 0, `${hidden} things are faded out`);
@@ -402,9 +489,9 @@ for (const [engine, type] of Object.entries(ENGINES)) {
     await sweep(page);
     must(await page.evaluate(() => document.getAnimations().length === 0), 'an animation is running');
     must(await page.evaluate(() => [...document.querySelectorAll('.ptr')].every((p) => getComputedStyle(p).display === 'none')), 'a pointer is showing');
-    must((await page.textContent('#h-tag')) === 'Done', 'the hero is not in its finished state');
+    must((await page.textContent('#h-doing')) === 'Done', 'the hero is not in its finished state');
     await page.click('#h-snap');
-    must((await page.textContent('#h-name .v')) === '', 'snap back did not work without motion');
+    must((await page.textContent('#w-pics .v')) === 'IMG_187', 'snap back did not work without motion');
     if (engine === 'chromium') await page.screenshot({ path: path.join(NOTES, 'shots/reduced-motion.png'), fullPage: true }).catch(() => {});
     await context.close();
   });
@@ -413,17 +500,17 @@ for (const [engine, type] of Object.entries(ENGINES)) {
     const { page, context } = await open('still=1');
     const seen = new Set();
     let ringless = '';
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; i < 120; i++) {
       await page.keyboard.press('Tab');
       const info = await page.evaluate(() => { const a = document.activeElement; if (!a || a === document.body) return null; const s = getComputedStyle(a); return { key: a.id || a.textContent.trim().slice(0, 24) || a.tagName, ring: s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2 }; });
       if (!info) continue;
-      if (seen.has(info.key) && seen.size > 20) break;
+      if (info.key === 'Skip to the content' && seen.size > 20) break; // round again
       seen.add(info.key);
       if (!info.ring) ringless = info.key;
     }
     must(!ringless, `no focus ring on "${ringless}"`);
     must([...seen].some((k) => /^Copy/.test(k)), 'Tab never reached the Copy button');
-    for (const id of ['pull-ring', 'h-snap', 's-note', 's-handle', 's-snap', 'c-no', 'c-yes', 'p-switch', 'a-snap', 'copy-claude-code', 'copy-codex', 'copy-antigravity', 'how-play', 'stop-motion']) must(seen.has(id), `Tab never reached #${id}`);
+    for (const id of ['pull-ring', 'h-snap', 'h-key', 'end-ring', 's-note', 's-handle', 's-snap', 'c-no', 'c-yes', 'p-switch', 'a-snap', 'copy-claude-code', 'copy-codex', 'copy-antigravity', 'how-play', 'stop-motion']) must(seen.has(id), `Tab never reached #${id}`);
     await context.close();
     return `${seen.size} stops`;
   });

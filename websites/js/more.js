@@ -1,4 +1,4 @@
-// The smaller demos: the privacy switch, the model slot, instant commands, the numbers and the loop.
+// The smaller demos: the real jobs and their times, the privacy switch, the model slot, instant commands, the numbers and the loop.
 (() => {
 'use strict';
 const { Scene, Pointer, hear, heardAll, play, snapEasing, giveWay, STILL, SNAP_MS, SPEED, easeOut } = window.Bungee;
@@ -6,6 +6,50 @@ const { Scene, Pointer, hear, heardAll, play, snapEasing, giveWay, STILL, SNAP_M
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
 const quiet = () => STILL || root.classList.contains('stopped');
+
+/** Jobs: press a time and it runs as long as the job really took. One at a time. */
+function asks() {
+  const rows = [...$('ask-list').children].map((row) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'ask-t';
+    const time = row.querySelector('p.ask-t');
+    button.append(...time.childNodes);
+    time.replaceWith(button);
+    const ms = Number(row.dataset.ms);
+    const shown = button.querySelector('.ask-s');
+    const seconds = (ms / 1000).toFixed(1);
+    button.setAttribute('aria-label', `Sit through these ${seconds} seconds`);
+    return { row, button, shown, seconds, ms, bar: row.querySelector('.ask-bar') };
+  });
+  const scene = new Scene(29);
+  let on = null;
+  const rest = () => {
+    if (!on) return;
+    on.row.classList.remove('on');
+    on.bar.style.removeProperty('--k');
+    on.shown.textContent = on.seconds;
+    on = null;
+  };
+  async function sit(r) {
+    const same = on === r;
+    scene.stop();
+    rest();
+    if (same || quiet()) return;
+    on = r;
+    r.row.classList.add('on');
+    const whole = await scene.run(() => scene.tween(r.ms, (k) => {
+      r.bar.style.setProperty('--k', k.toFixed(4));
+      const now = ((r.ms * k) / 1000).toFixed(1);
+      if (now !== r.shown.textContent) r.shown.textContent = now;
+    }, (k) => k));
+    if (whole && on === r) setTimeout(() => { if (on === r && !scene.running) rest(); }, 900);
+  }
+  for (const r of rows) r.button.addEventListener('click', () => sit(r));
+  scene.finish = () => { scene.stop(); rest(); };
+  let seen = false;
+  return { scene, enter() { if (!seen && !quiet()) { seen = true; sit(rows[0]); } } };
+}
 
 /** Privacy: one switch decides where the request goes, and the table shows what that means. */
 function privacy() {
@@ -289,6 +333,7 @@ function how() {
   return { scene, enter() { if (!seen && !quiet()) { seen = true; scene.run(walk); } } };
 }
 
+window.Bungee.asks = asks;
 window.Bungee.privacy = privacy;
 window.Bungee.models = models;
 window.Bungee.fast = fast;

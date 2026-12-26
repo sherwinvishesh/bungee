@@ -1,7 +1,7 @@
 // Page-wide behaviour: the band, Stop motion, Esc twice, and starting each scene when it is in view.
 (() => {
 'use strict';
-const { scenes, Scene, STILL, SNAP_MS, easeOut, play, snapEasing, hero, snap, control, privacy, models, agents, fast, numbers, how } = window.Bungee;
+const { scenes, Scene, STILL, SNAP_MS, easeOut, play, snapEasing, elastic, hero, asks, snap, control, privacy, models, agents, fast, numbers, how } = window.Bungee;
 
 const root = document.documentElement;
 // The scripts came after the page gave up waiting and showed itself without them. Someone may be reading it, so it stays as it is.
@@ -63,7 +63,7 @@ document.addEventListener('visibilitychange', () => { for (const scene of scenes
 /** Each part of a desk drops into place on the spring, one after another. Returns how long that takes. */
 function assemble(el) {
   const desk = el.closest('.desk');
-  if (!desk || desk.classList.contains('built') || desk.classList.contains('hero-desk')) return 0;
+  if (!desk || desk.classList.contains('built')) return 0;
   desk.classList.add('built');
   if (STILL || root.classList.contains('stopped')) return 0;
   const parts = [...desk.querySelectorAll('.win, .bbar, .ask, .node, .plug, .m-slot, .f-ctl')];
@@ -81,9 +81,10 @@ function watch(el, part) {
 }
 
 const $ = (id) => document.getElementById(id);
-watch($('hero-desk'), hero());
+watch($('h-screen'), hero());
 // The rest is set up a piece at a time, between frames, so the hero never waits on it.
 const later = [
+  () => watch($('ask-list'), asks()),
   () => watch($('s-desk'), snap()),
   () => watch($('c-desk'), control()),
   () => watch($('p-wire'), privacy()),
@@ -147,4 +148,15 @@ function entrances() {
   for (const el of document.querySelectorAll('.rise, .fails, .waffle')) seen.observe(el);
 }
 setUp();
+
+// The name at the end is on the same elastic: pull its ring and the page snaps back to the top.
+const end = $('end-ring');
+end.disabled = false;
+elastic({
+  box: $('end'), word: $('end-word'), ring: end,
+  fire() {
+    scrollTo({ top: 0, behavior: STILL || root.classList.contains('stopped') ? 'auto' : 'smooth' });
+    document.querySelector('.brand').focus({ preventScroll: true });
+  },
+});
 })();
