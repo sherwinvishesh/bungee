@@ -315,7 +315,7 @@ Choose **A coding agent I have** in the set-up guide, or the agent in Settings â
 | Agent | What `connect` does | Status |
 |---|---|---|
 | **Claude Code** | Runs its own `claude mcp add`, for all your projects | Verified here with Claude Code 2.1.358: connected, and it led a whole job on a stand-in desktop with its real model. As Bungee's brain it has only been started, not given a job with a real key |
-| **Codex** (app, editor extension and command line share it) | Runs its own `codex mcp add` | Verified here with Codex 0.180.0: whole jobs on a stand-in desktop with its real model, both ways: 14 s led from Codex, 12 s as Bungee's brain |
+| **Codex** (app, editor extension and command line share it) | Runs its own `codex mcp add` | Verified here with Codex 0.180.0: whole jobs on a stand-in desktop with its real models, both ways. As Bungee's brain, with `gpt-6-luna`, it finished 44 of the 44 benchmark tasks in one run each, 5.5 s a task (median, its start included) |
 | **Antigravity** (app, editor and command line share it) | Adds one entry to `~/.gemini/config/mcp_config.json` and keeps the rest | Builds only: follows Google's documentation, both ways, and tested with a stand-in; Antigravity itself was not installed here |
 
 ## How it compares

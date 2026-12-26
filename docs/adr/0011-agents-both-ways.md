@@ -22,6 +22,7 @@ People should be able to type in the coding agent they have and let Bungee do it
 | What | How it was checked |
 |---|---|
 | Both ways with the real Codex 0.180.0 and its real model, on a stand-in desktop | Pass: one task each, 12 s and 14 s |
+| The real Codex 0.180.0 with `gpt-6-luna` as Bungee's brain, on the 44 benchmark tasks, one run each | 44 of 44, median 5.5 s with its start included |
 | The real Claude Code 2.1.358 leading a job with its real model, on a stand-in desktop | Pass: 8 s |
 | Claude Code started by Bungee | Starts, takes its options, reports a wrong key. Never given a job with a real key |
 | Antigravity | A stand-in made from its documentation. **Never run** |
