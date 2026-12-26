@@ -24,7 +24,7 @@ Code, Codex and Antigravity can use your apps through it too.
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-c8f53c?style=flat-square&labelColor=121821" alt="Licence: Apache-2.0"></a>
 <img src="https://img.shields.io/badge/macOS-14%2B%20Apple%20silicon-e6ebf0?style=flat-square&labelColor=121821" alt="macOS 14 or later, on Apple silicon">
 <a href="#try-it-in-a-minute"><img src="https://img.shields.io/badge/node-22%2B-e6ebf0?style=flat-square&labelColor=121821" alt="Node 22 or later"></a>
-<a href="#use-it-from-claude-code-codex-or-antigravity"><img src="https://img.shields.io/badge/MCP-19%20tools-e6ebf0?style=flat-square&labelColor=121821" alt="MCP: 19 tools"></a>
+<a href="#with-claude-code-codex-or-antigravity"><img src="https://img.shields.io/badge/MCP-both%20ways-e6ebf0?style=flat-square&labelColor=121821" alt="Works with coding agents, both ways, over MCP"></a>
 <a href="#what-bungee-can-and-cannot-do-on-your-mac"><img src="https://img.shields.io/badge/telemetry-none-4fdc9a?style=flat-square&labelColor=121821" alt="Telemetry: none"></a>
 
 **[Website](https://sherwinvishesh.github.io/bungee/)** ·
@@ -32,7 +32,7 @@ Code, Codex and Antigravity can use your apps through it too.
 **[Try it](#try-it-in-a-minute)** ·
 **[Commands](https://sherwinvishesh.github.io/bungee/docs/commands.html)** ·
 **[Without a mouse](https://sherwinvishesh.github.io/bungee/docs/without-a-mouse.html)** ·
-**[Coding agents](#use-it-from-claude-code-codex-or-antigravity)** ·
+**[Coding agents](#with-claude-code-codex-or-antigravity)** ·
 **[Status](#status)** ·
 **[Security](SECURITY.md)** ·
 **[Contributing](CONTRIBUTING.md)**
@@ -54,8 +54,8 @@ Code, Codex and Antigravity can use your apps through it too.
 
 > **Status: 0.1.0, the first release.** It is early. The macOS app has been built and tested on one Mac
 > (Apple silicon, macOS 26.3). The Windows and Linux apps are built and have not been run on such a
-> computer, so there is no download for them. [The status table](#status) says how well each part was
-> checked.
+> computer yet: they are in the package for whoever wants to be the first. [The status table](#status) says
+> how well each part was checked.
 
 ## Watch it work
 
@@ -100,7 +100,7 @@ can't be reversed, such as sending or paying, asks you first.
 - [Snap back, and its limits](#snap-back-and-its-limits)
 - [What Bungee can and cannot do on your Mac](#what-bungee-can-and-cannot-do-on-your-mac)
 - [Bring your own model](#bring-your-own-model)
-- [Use it from Claude Code, Codex or Antigravity](#use-it-from-claude-code-codex-or-antigravity)
+- [With Claude Code, Codex or Antigravity](#with-claude-code-codex-or-antigravity)
 - [How it compares](#how-it-compares)
 - [How well it works](#how-well-it-works)
 - [Status](#status)
@@ -114,17 +114,19 @@ can't be reversed, such as sending or paying, asks you first.
 
 ## Try it in a minute
 
-You need macOS 14 or later on Apple silicon, and Node.js 22 or later for the command.
+You need Node.js 22 or later, and macOS 14 or later on Apple silicon. The same command installs the Windows
+and Linux apps, which nobody has tried on a real computer yet.
 
 ```sh
-npx bungee-irci              # opens Bungee, or offers to download and install it
+npx bungee-irci              # opens Bungee, or offers to install it
 ```
 
 The package is `bungee-irci` because plain `bungee` on npm is another project's;
-[its page](npm/bungee-irci/README.md) says what the letters stand for. It is a 58 KB launcher with no
-dependencies. It runs nothing when installed and downloads nothing without asking. When you say yes, it
-fetches the app from this repository's release, accepts only the release it was published with, checks
-the download's size and SHA-256, and installs it into `~/Applications` for your user only.
+[its page](npm/bungee-irci/README.md) says what the letters stand for. It is one package for
+every system, about 10 MB, with no dependencies, and it runs nothing when installed. Bungee itself is in it.
+When you say yes, it downloads the two things Bungee runs on from where they are published (Electron and the
+sherpa-onnx speech library, 126 MB on a Mac), puts the app together, checks every file against its SHA-256,
+and installs it for your user only.
 
 Then:
 
@@ -262,7 +264,8 @@ never less.
 | **Google Gemini** | API key | Same | Builds only (skipped, no key) |
 | **Any OpenAI-compatible server** | Its address, and a key if it needs one | Whatever you send to that server | Builds only |
 | ChatGPT plan sign-in | | | Not built; off. Whether an open-source app may offer it is an open question |
-| Claude Agent (Anthropic's agent SDK, API key only) | | | Not built; off. Claude Code itself can use Bungee: see [below](#use-it-from-claude-code-codex-or-antigravity) |
+| **A coding agent you have**: Codex, Claude Code or Antigravity | Installed and signed in, then pick it in Settings › Model | The request, the window's controls, sometimes a picture of that window, to that agent and its model | Codex: verified here on a stand-in desktop. The others: Builds only. [What was checked](#what-was-checked) |
+| Claude Agent (Anthropic's agent SDK, API key only) | | | Not built; off. Claude Code itself works both ways: see [below](#with-claude-code-codex-or-antigravity) |
 | Managed local model download | | | Not built; off. Bungee uses the Ollama or LM Studio you already run |
 
 Bungee never falls back to another provider. `bungee model test` checks the chosen model can see, follows the format, and how fast it is. An API key is saved in `keys.env`, a plain file in Bungee's own data folder that only your account can read (mode 600). A lock in Settings keeps it in the macOS Keychain instead.
@@ -277,9 +280,13 @@ Bungee never falls back to another provider. `bungee model test` checks the chos
 
 </details>
 
-## Use it from Claude Code, Codex or Antigravity
+## With Claude Code, Codex or Antigravity
 
-Already use a coding agent? Give it your apps. One command each:
+It works both ways. Type in your coding agent and Bungee does it on your screen, or ask Bungee and let your agent do the thinking.
+
+### Type in your agent, and Bungee does it
+
+One command each, once:
 
 ```sh
 npx bungee-irci connect claude-code
@@ -287,19 +294,29 @@ npx bungee-irci connect codex
 npx bungee-irci connect antigravity
 ```
 
-Then open Bungee, start a new session in the agent, and ask for something in an app: *"Use Bungee to open Calculator and work out 12 × 7."*
+Or press **Connect** in Settings › Coding agents. Then start a new session in the agent and ask for something in an app: *"Use Bungee to open Calculator and work out 12 × 7."* Bungee opens by itself when the agent needs it.
 
 - **No key needed in Bungee.** The agent does the thinking with its own model and your own account there. Nothing about that account passes through Bungee.
-- **The same rules.** Each step goes through Bungee's gate and journal, so snap back covers it. Sending, paying, deleting for good and the like still ask you, in Bungee's own window. The agent can't answer for you, and `connect` never tells an agent to skip its own questions.
+- **It sees what Bungee's own model would see,** and is held to the same checks: it can't say "done" before the screen shows it, and it isn't allowed to press a dead button again and again.
+- **The same rules.** Each step goes through Bungee's gate and journal. Sending, paying, deleting for good and the like still ask you, in Bungee's own window. The agent can't answer for you, and `connect` never tells an agent to skip its own questions.
+- **One job is one job.** Escape stops it, and one snap back undoes all of it.
 - **What the agent sees goes to its model.** Apps you exclude and private windows stay hidden from it.
+
+`bungee connect` lists which agents are here and connected, `--preview` shows what would change, and `bungee disconnect <agent>` undoes it. For any other agent that takes MCP servers, add the command `npx -y bungee-irci mcp`.
+
+### Ask Bungee, and your agent does the thinking
+
+Choose **A coding agent I have** in the set-up guide, or the agent in Settings › Model, or run `bungee model codex`. For each job Bungee starts the agent you have, as itself and with its own sign-in, and gives it Bungee's tools and nothing else: it can't read your files or run commands. It needs a few seconds to start, so a plain model is quicker for small things.
+
+**Claude Code works this way on an Anthropic API key or a company cloud account, not on a Claude plan.** Anthropic doesn't let other apps run on a plan, so Bungee checks first and says so. Typing in Claude Code, the first way, works on any plan.
+
+### What was checked
 
 | Agent | What `connect` does | Status |
 |---|---|---|
-| **Claude Code** | Runs its own `claude mcp add`, for all your projects | Verified here with Claude Code 2.1.358: added, connected, removed |
-| **Codex** (app, editor extension and command line share it) | Runs its own `codex mcp add` | Verified here with Codex 0.180.0: added, tools listed, steps run against a stand-in app, removed |
-| **Antigravity** (app, editor and command line share it) | Adds one entry to `~/.gemini/config/mcp_config.json` and keeps the rest | Builds only: follows Google's documentation; Antigravity itself was not installed here |
-
-`bungee connect` lists which of them are here and connected, `--preview` shows what would change, and `bungee disconnect <agent>` undoes it. For any other agent that takes MCP servers, add the command `npx -y bungee-irci mcp`.
+| **Claude Code** | Runs its own `claude mcp add`, for all your projects | Verified here with Claude Code 2.1.358: connected, and it led a whole job on a stand-in desktop with its real model. As Bungee's brain it has only been started, not given a job with a real key |
+| **Codex** (app, editor extension and command line share it) | Runs its own `codex mcp add` | Verified here with Codex 0.180.0: whole jobs on a stand-in desktop with its real model, both ways: 14 s led from Codex, 12 s as Bungee's brain |
+| **Antigravity** (app, editor and command line share it) | Adds one entry to `~/.gemini/config/mcp_config.json` and keeps the rest | Builds only: follows Google's documentation, both ways, and tested with a stand-in; Antigravity itself was not installed here |
 
 ## How it compares
 
@@ -308,7 +325,7 @@ OpenAI's Skydive launched on 14 December 2026. What this table says about it com
 | | Skydive (as described at launch, December 2026) | Bungee |
 |---|---|---|
 | Source | Closed | Open source, Apache-2.0 |
-| Systems | macOS | macOS now. The Windows and Linux apps are built and not tested there |
+| Systems | macOS | macOS. The Windows and Linux apps are built and not tested there |
 | Model | OpenAI's | Yours: local (Ollama, LM Studio) or OpenAI, Anthropic, Gemini, any compatible server |
 | What it sees | Live video of the whole desktop | The accessibility tree of one window, plus a picture of that window when needed |
 | Cost | Paid ChatGPT plans | Free; you pay your cloud provider, or nothing with a local model |
@@ -375,8 +392,8 @@ Status words: **Verified here** (tested on the maintainer's Mac in this build), 
 | macOS app from source (Bungee Dev) | Verified here |
 | macOS packaged app (`Bungee.app`, unsigned) | Builds only: packages (also from a fresh clone), starts and quits here; installs from a local release server and from a local Homebrew tap; no task watched in it yet |
 | Homebrew cask | Builds only: installs from a local tap. Releases go out on npm, so it isn't offered |
-| Windows app | Builds only: packaged and unit-tested on a Mac. It has not been run on a Windows computer, so it is in no release and there is no download. [What is missing](docs/setup/windows.md) |
-| Linux app | Builds only: packaged for x64 and arm64, and the arm64 one run in a container with a screen in memory. It has not been run on a Linux computer, so it is in no release and there is no download. [What is missing](docs/setup/linux.md) |
+| Windows app | Builds only: packaged and unit-tested on a Mac. It installs from the npm package. It has not been run on a Windows computer. [What is missing](docs/setup/windows.md) |
+| Linux app | Builds only: packaged for x64 and arm64, and the arm64 one run in a container with a screen in memory. It installs from the npm package. It has not been run on a Linux computer. [What is missing](docs/setup/linux.md) |
 | CI workflow | Written; no run has finished yet. macOS is the supported system; the Linux and Windows runs only show what still breaks there, and two jobs package the Windows and the Linux app |
 | Instant commands (31 checked in the Playground, none called a model) | Verified here |
 | Click by name, type with read-back | Verified here |
@@ -390,8 +407,8 @@ Status words: **Verified here** (tested on the maintainer's Mac in this build), 
 | The pill, and holding ⌥ to talk from any app | Builds only (tests in Bungee's own window and a test signal for the key; not yet tried by a person on the real screen) |
 | First-run window, Settings, Diagnostics | Verified here |
 | `bungee` command line and `bungee doctor` | Verified here |
-| `bungee mcp` for other agents | Verified with the official MCP client against a stand-in app, and started by the real Claude Code and Codex. A whole task led by one of them on the real screen has not been measured |
-| `bungee-irci` npm launcher | Verified here against a local release server, including a tampered download that was refused |
+| `bungee mcp` for other agents | Verified with the official MCP client, and by the real Claude Code and Codex with their real models, each leading a whole job on a stand-in desktop. A task led by one of them on the real screen has not been measured |
+| `bungee-irci` on npm, one package for Mac, Windows and Linux | Verified here: from the package and the published downloads, the Mac app came out byte for byte as it was built. A changed download and a changed package were refused. The Windows and Linux apps go together the same way and have not been run on such a computer |
 | Benchmark | Verified here on the test desktop; see [how it works](docs/bench/METHOD.md) |
 
 ## Develop
@@ -424,8 +441,9 @@ packages/core/       the engine: look, act and check, the gate, the journal, sna
 packages/driver/     one interface to the desktop, and a make-believe desktop for tests
 packages/providers/  the models: Ollama, LM Studio, OpenAI, Anthropic, Gemini, compatible servers
 packages/speech/     push-to-talk, turned into text on your computer
+packages/agents/     the coding agents you have: finding, connecting and hiring them
 packages/mcp/        the tools Bungee gives to coding agents
-packages/cli/        the bungee command and the launcher
+packages/cli/        the bungee command and the installer
 packages/bench/      the benchmark and the real-screen Gauntlet
 npm/bungee-irci/     what is published on npm
 websites/            the website and its docs, plain HTML, CSS and JavaScript

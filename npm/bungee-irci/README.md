@@ -38,8 +38,12 @@ One command that installs [Bungee](#what-bungee-does), opens it and talks to it.
 npx bungee-irci
 ```
 
-That one line downloads Bungee for your Mac, checks it, installs it and opens it. A short guide then sets it
-up with you. After that, hold **⌥ Option** in any app, say the whole job, and let go.
+One package for **Mac, Windows and Linux**. That line installs Bungee on your computer and opens it, and a
+short guide sets it up with you. After that, hold **⌥ Option** (**Alt** on Windows and Linux) in any app, say
+the whole job, and let go.
+
+Already use a coding agent? **Claude Code, Codex and Antigravity** can work in your apps through Bungee, and
+Bungee can let them do its thinking. [Both ways take one step.](#with-your-coding-agent)
 
 <!-- live -->
 <p align="center">
@@ -63,7 +67,8 @@ up with you. After that, hold **⌥ Option** in any app, say the whole job, and 
   or **N**.
 - **You choose the model.** One on your own computer through Ollama or LM Studio, or OpenAI, Anthropic or Gemini
   with your own key. Your voice becomes text on your Mac and is never sent.
-- **Your coding agent can use it too.** Claude Code, Codex and Antigravity connect with one command.
+- **It works with your coding agent, both ways.** Type in Claude Code, Codex or Antigravity and Bungee does it on
+  your screen, or ask Bungee and let your agent do the thinking.
 
 ## What the name means
 
@@ -109,7 +114,9 @@ bungee
 
 `bungee --help` lists the rest.
 
-## Give your coding agent your apps
+## With your coding agent
+
+### Type in your agent, and Bungee does it
 
 ```sh
 npx bungee-irci connect claude-code
@@ -117,9 +124,17 @@ npx bungee-irci connect codex
 npx bungee-irci connect antigravity
 ```
 
-The agent thinks with its own model, so Bungee needs no key for it. `--preview` shows what would change
-first, and `bungee disconnect <agent>` undoes it. Any other agent that speaks MCP can start the server
-itself:
+Run the line for yours once, start a new session, and ask for something in an app:
+
+> Use Bungee to open Calculator and work out 12 × 7.
+
+The agent thinks with its own model, so Bungee needs no key. Bungee opens by itself when it is needed, checks
+every step, and asks you, not the agent, before anything is sent, paid for or deleted for good. The whole job
+is one job in Bungee: Escape stops it, and one snap back undoes it.
+
+The agent gets nine tools. The two it uses most are `begin` and `act`, to lead a job step by step, and `do_task`
+hands Bungee a whole job to do with its own model. `--preview` shows what a command would change, and
+`bungee disconnect <agent>` takes it out again. Any other agent that speaks MCP can start the server itself:
 
 ```json
 {
@@ -128,6 +143,19 @@ itself:
   }
 }
 ```
+
+### Ask Bungee, and your agent does the thinking
+
+Choose the agent in the set-up guide or in **Settings › Model**, or:
+
+```sh
+bungee model codex
+```
+
+For each job Bungee starts the agent you have, with its own sign-in, and gives it Bungee's tools and nothing
+else: it can't read your files or run commands. Codex and Antigravity use the sign-in they have. Claude Code
+needs an Anthropic API key or a company cloud account, because Anthropic doesn't let other apps run on a Claude
+plan. (Typing in Claude Code, the first way, works on any plan.)
 
 ## Use it in a script
 
@@ -153,27 +181,33 @@ deleting for good wait for your own key press or click in Bungee's window.
 ## What the installer does, and doesn't
 
 - **Installing this package runs nothing.** There are no install scripts and no dependencies.
-- **It asks before it downloads.** It shows the app's size and where it comes from, and waits for your yes.
-<!-- live -->
-- **It accepts one release only.** This version knows the fingerprint of the release it was published
-  with. The app must match that list's size and SHA-256, or it is refused and nothing is installed.
-<!-- /live -->
-<!-- npm -->
-- **It accepts one app only.** The app is a package of its own on npm,
-  [bungee-irci-darwin-arm64](https://www.npmjs.com/package/bungee-irci-darwin-arm64), about 125 MB. This version
-  knows its exact size and SHA-256. Anything else is refused, and nothing is installed.
-<!-- /npm -->
-- **It installs for you alone**, in `~/Applications`, without admin rights. Bungee then opens as a normal
+- **The app is in the package**, for every system: its code, its helpers and its icons, about 10 MB in all.
+- **It asks before it downloads.** Bungee runs on two things other projects publish: Electron, from its own
+  releases on GitHub, and the sherpa-onnx speech library, from npm. It shows both with their sizes, 126 to 160 MB
+  together, and waits for your yes.
+- **It accepts nothing else.** The package knows the SHA-256 of both downloads and of every single file of the
+  finished app. If one is different, nothing is installed.
+- **It installs for you alone**, without admin rights: in `~/Applications` on a Mac, in your own app folder and
+  the Start menu on Windows, and in `~/.local/share` and the app menu on Linux. Bungee then opens as a normal
   app, so the system's permissions belong to Bungee and not to your terminal.
 - **It sends nothing about you.** No telemetry and no account.
 
-`bungee install --release <address or folder>` installs a build of your own, and
+Can't reach GitHub or npm from that computer? Put the two files in a folder and set `BUNGEE_DOWNLOADS` to it:
+the checks are the same. `bungee install --release <address or folder>` installs a build of your own, and
 `bungee install --from-source` shows how to make one.
 
 ## What you need
 
-Node.js 22 or later, and for the app macOS 14 or later on Apple silicon. The Windows and Linux apps are
-built and have not been run on such a computer, so there is no download for them yet.
+Node.js 22 or later, and:
+
+| System | What it needs | How far it is |
+|---|---|---|
+| **Mac** | macOS 14 or later, Apple silicon | Built, tested and used on one Mac |
+| **Windows** | Windows 10 version 1803 or later | Built. Not tried on a real Windows computer yet |
+| **Linux** | An X11 desktop, Intel, AMD or ARM | Built, and run in a test container. Not tried on a real Linux computer yet |
+
+If you are the first to try it on Windows or Linux, `bungee doctor` says what is missing and
+`bungee report` writes up what went wrong.
 
 ## What is in this package
 
@@ -182,11 +216,13 @@ Open the **Code** tab to read all of it.
 | Folder | What it holds |
 |---|---|
 | `bungee.cjs` | The `bungee` command, as one readable file |
+| `app` | The Bungee app itself for Mac, Windows and Linux: its own files, small patches that turn Electron's files into Bungee's, and a recipe with the SHA-256 of every file |
 | `source/packages/core` | The engine: how it looks, decides, checks, asks and snaps back |
 | `source/packages/driver` | What it can do on a desktop, and the make-believe desktop the tests use |
 | `source/packages/providers` | OpenAI, Anthropic, Gemini, Ollama and any compatible server |
 | `source/packages/speech` | Speech turned into text on your computer |
-| `source/packages/mcp`, `source/packages/cli` | The server for coding agents, and this command |
+| `source/packages/agents`, `source/packages/mcp` | Working with coding agents, both ways |
+| `source/packages/cli` | This command |
 | `source/apps/desktop` | The app: the pill, the set-up guide, settings, and the helpers written in Swift and Go |
 | `docs` | The guides, the architecture, security, privacy and the changelog |
 

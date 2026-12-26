@@ -16,7 +16,7 @@ import { codeTexts, evaluate, hasWords, type ApprovalLevel, type Verdict, parseC
 import { appMatches, DEFAULT_EXCLUDED_APPS, type AppEntry } from '../gate/apps';
 import { WELL_KNOWN_FOLDERS, type InstantStep, type OsFamily } from '../instant/commands';
 import { basic } from '../gate/normalise';
-import { ProviderError, type ChatMessage, type ContentPart, type ModelProvider, type TurnEvent, type TurnRequest, type Usage } from '../model/types';
+import { ProviderError, type ChatMessage, type ContentPart, type ModelProvider, type TaskMind, type TurnEvent, type TurnRequest, type Usage } from '../model/types';
 import { JournalError, placeOf, samePlace, type Journal, type Reversibility, type Undo } from './journal';
 import { beforeBlock, contextBlock, DEFAULT_SCREEN, describeScreen, fileToolsBlock, inMenuBar, instructionsFor, pastBlock, retryBlock, screenBlock, spokenBlock, type ScreenOptions } from './prompt';
 import { resolveFlags, tryOut, type Flags } from './flags';
@@ -356,6 +356,8 @@ interface Running {
   pointerTurnedDown: number;
   request: string;
   o: TaskOptions;
+  /** What thinks for this task. */
+  model: ModelProvider;
   ac: AbortController;
   turnAc: AbortController | null;
   started: number;
@@ -653,10 +655,10 @@ export class Engine {
   // ---------------------------------------------------------------------------
   // One task.
 
-  /** A task for the model. */
-  run(request: string, options: Partial<TaskOptions> = {}): Promise<TaskResult> {
-    const { label, model } = this.d.model.describe();
-    return this.withTask(request, options, `${label} ${model}`, (r) => this.loop(r));
+  /** A task for the model, or for an agent that takes the model's place in this one task (see led.ts). */
+  run(request: string, options: Partial<TaskOptions> = {}, mind?: TaskMind): Promise<TaskResult> {
+    const { label, model } = (mind ?? this.d.model).describe();
+    return this.withTask(request, options, `${label} ${model}`.trim(), (r) => this.loop(r), mind);
   }
 
   /**
@@ -734,33 +736,6 @@ export class Engine {
   }
 
   /**
-   * One step another agent asked for (through MCP). It goes through the gate, the journal
-   * and the check like a model's own step, and the agent's words never count as the
-   * person's. Refs come from `seen`, the look the agent was shown; without one, Bungee
-   * looks first, which suits steps that name no element.
-   */
-  runAction(request: string, action: ModelAction, options: Partial<TaskOptions> = {}, seen?: Snapshot): Promise<TaskResult> {
-    return this.withTask(request, { ...options, source: 'agent' }, 'connected agent', async (r) => {
-      if (!AGENT_VERBS.has(action.do)) return this.result(r, 'failed', `A connected agent cannot ask for "${action.do}" this way.`);
-      let snap: Snapshot;
-      if (seen) {
-        snap = seen;
-        r.look = look(seen);
-      } else snap = await this.observe(r);
-      const out = await this.step(r, action, snap, this.generation);
-      if (out.kind === 'stop') return out.result;
-      if (out.kind === 'stale') {
-        this.checkStopped(r);
-        return this.result(r, 'paused', 'Paused before finishing.');
-      }
-      if (out.kind === 'not-acted') return this.result(r, 'failed', out.note);
-      if (r.o.mode === 'preview') return this.result(r, 'previewed', `Would ${describeAction(action)}. Nothing was done.`);
-      if (out.unconfirmed) return this.result(r, 'done-unconfirmed', `Done, but I could not see it change anything. ${(out.note ?? '').replace(/ Do not repeat it blindly\.$/, '')}`.trim());
-      return this.result(r, 'done', out.note ? `Done. ${out.note}` : 'Done.');
-    });
-  }
-
-  /**
    * What a connected agent may see of the screen now, under the model's own rules: nothing
    * inside an excluded app or a private window, not even its name. The snapshot is given only
    * when its refs may be acted on.
@@ -789,16 +764,18 @@ export class Engine {
     return { frame: await this.d.driver.screenshot({ window: snap.window.id, maxEdge: o.sight.maxEdge }) };
   }
 
-  private async withTask(request: string, options: Partial<TaskOptions>, provider: string, body: (r: Running) => Promise<TaskResult>): Promise<TaskResult> {
+  private async withTask(request: string, options: Partial<TaskOptions>, provider: string, body: (r: Running) => Promise<TaskResult>, mind?: TaskMind): Promise<TaskResult> {
     if (this.run_) throw new Error('A task is already running.');
     if (this.snapping) throw new Error('Bungee is snapping back. Wait for it, or stop it first.');
     const o: TaskOptions = { ...DEFAULT_TASK, ...options };
     const task = this.newId();
     const before = o.alone ? null : this.recent(o);
+    const own = mind ?? this.d.model.forTask?.() ?? null;
     const r: Running = {
       task,
       request,
       o,
+      model: own ?? this.d.model,
       ac: new AbortController(),
       turnAc: null,
       started: this.now(),
@@ -895,8 +872,8 @@ export class Engine {
     this.run_ = null;
     this.setState(task, 'idle');
     this.emit({ type: 'task-end', task, result });
-    // One step for a connected agent is not something the person would refer back to.
-    if (provider !== 'connected agent' && !o.alone) {
+    own?.over(result);
+    if (!o.alone) {
       this.before = { asked: r.asked, status: result.status, summary: result.question ?? result.summary, answers: result.status === 'needs-person', source: o.source, words: r.personWords, did: r.did, tried: r.tried, at: this.now() };
       this.past = [...this.past, this.before].slice(-PAST_TASKS);
     }
@@ -1110,7 +1087,7 @@ export class Engine {
           }
           if (a.do === 'look') {
             if (frame) notes.push('A screenshot of the window was attached to that screen already. Work from what it shows.');
-            else if (r.wantsPicture || r.o.sight.policy === 'never' || !this.d.model.describe().receives.screenshots || r.canCapture === false || this.hidden(snap, r.o)) notes.push('Bungee can not show a picture of this window here. Work from the list, or tell the person what you could not see.');
+            else if (r.wantsPicture || r.o.sight.policy === 'never' || !r.model.describe().receives.screenshots || r.canCapture === false || this.hidden(snap, r.o)) notes.push('Bungee can not show a picture of this window here. Work from the list, or tell the person what you could not see.');
             else r.wantsPicture = true;
             break;
           }
@@ -2141,7 +2118,7 @@ export class Engine {
    */
   private lastLook(r: Running, snap: Snapshot, sawPicture: boolean): boolean {
     if (!r.o.flags['last-look'] || sawPicture || r.looks >= MAX_LAST_LOOKS) return false;
-    if (!this.d.model.describe().receives.screenshots || r.canCapture === false) return false;
+    if (!r.model.describe().receives.screenshots || r.canCapture === false) return false;
     if (!decideFrame({ snap, options: r.o.sight, modelSees: true, canCapture: true, hidden: this.hidden(snap, r.o) !== null, wanted: true }).send) return false;
     r.looks += 1;
     r.wantsPicture = true;
@@ -2151,7 +2128,7 @@ export class Engine {
 
   /** A screenshot of the window, when the model can see and the element list is too thin (see sight.ts). */
   private async frameFor(r: Running, snap: Snapshot): Promise<{ part: ContentPart; geometry: FrameGeometry } | null> {
-    const model = this.d.model.describe();
+    const model = r.model.describe();
     if (r.o.sight.policy === 'never' || !model.receives.screenshots) return null;
     r.points = model.points ?? 'frame-pixels';
     if (r.canCapture === null) r.canCapture = await this.d.driver.capabilities().then((c) => c.screenshots, () => false);
@@ -2206,7 +2183,7 @@ export class Engine {
     let attempt = 0;
     for (;;) {
       try {
-        const stream = this.d.model.stream(req, signal);
+        const stream = r.model.stream(req, signal);
         return await peek(stream);
       } catch (err) {
         if (r.ac.signal.aborted) throw new Stopped(r.stopReason ?? 'person');
@@ -2265,7 +2242,7 @@ export class Engine {
     if (u.cachedInputTokens) r.usage.cachedInputTokens = (r.usage.cachedInputTokens ?? 0) + u.cachedInputTokens;
     if (u.costUsd) r.usage.costUsd = (r.usage.costUsd ?? 0) + u.costUsd;
     // A cloud model whose price is not known must not make the person's limit mean nothing.
-    else if (u.costUsd === undefined && this.d.model.describe().where === 'cloud') r.guessedUsd += (u.inputTokens * UNKNOWN_PRICE.input + u.outputTokens * UNKNOWN_PRICE.output) / 1_000_000;
+    else if (u.costUsd === undefined && r.model.describe().where === 'cloud') r.guessedUsd += (u.inputTokens * UNKNOWN_PRICE.input + u.outputTokens * UNKNOWN_PRICE.output) / 1_000_000;
     this.emit({ type: 'usage', task: r.task, usage: u, total: { ...r.usage } });
   }
 
@@ -2460,9 +2437,6 @@ function strictest(all: Verdict[]): Verdict {
 const WENT_MS = 6000;
 const PAGE_FILLS_MS = 2500;
 const PAGE_LOOK_MS = 250;
-
-/** What a connected agent may ask for one step at a time: things on the screen, not talk, waits or files. */
-const AGENT_VERBS = new Set<ModelAction['do']>(['click', 'fill', 'type', 'check', 'select', 'set', 'key', 'scroll', 'open', 'go', 'switch']);
 
 /** What the window shows, without focus, then where it shows it, to the nearest 4 points. */
 function look(snap: Snapshot): string {

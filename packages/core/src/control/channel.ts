@@ -9,10 +9,13 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { connect, createServer, type Server, type Socket } from 'node:net';
 import { dirname } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { ensurePrivateDir } from './paths';
 
 export const CONTROL_VERSION = 1;
 const MAX_LINE = 1 << 20;
+/** What Bungee itself sends may hold a picture of a window. */
+const MAX_ANSWER = 64 << 20;
 const HELLO_TIMEOUT_MS = 3000;
 
 /** Methods that would let a caller say yes on the person's behalf. Refused whatever the handler table says. */
@@ -40,6 +43,8 @@ export interface ControlContext {
   send(ev: Record<string, unknown>): void;
   /** Starts sending broadcast events to this connection. */
   subscribe(): void;
+  /** Runs `cb` when the caller has gone. */
+  onClose(cb: () => void): void;
 }
 
 export type ControlHandler = (p: Record<string, unknown>, ctx: ControlContext) => unknown;
@@ -70,17 +75,19 @@ function sameToken(a: string, b: string): boolean {
 }
 
 /** Splits a byte stream into lines, refusing absurdly long ones. */
-function lineReader(onLine: (line: string) => void, onTooLong: () => void): (chunk: Buffer | string) => void {
+function lineReader(onLine: (line: string) => void, onTooLong: () => void, most = MAX_LINE): (chunk: Buffer) => void {
   let buf = '';
+  // A letter of several bytes can be split between two chunks.
+  const text = new StringDecoder('utf8');
   return (chunk) => {
-    buf += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+    buf += text.write(chunk);
     let nl: number;
     while ((nl = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, nl);
       buf = buf.slice(nl + 1);
       if (line.trim()) onLine(line);
     }
-    if (buf.length > MAX_LINE) {
+    if (buf.length > most) {
       buf = '';
       onTooLong();
     }
@@ -211,6 +218,10 @@ export class ControlServer {
       subscribe: () => {
         c.subscribed = true;
       },
+      onClose: (cb) => {
+        if (c.socket.destroyed) cb();
+        else c.socket.once('close', cb);
+      },
     };
     try {
       const r = await h(p, ctx);
@@ -258,6 +269,7 @@ export class ControlClient {
       lineReader(
         (line) => this.onLine(line),
         () => socket.destroy(),
+        MAX_ANSWER,
       ),
     );
     socket.on('close', () => {

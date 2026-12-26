@@ -10,7 +10,7 @@
 - **AT-SPI**, the accessibility bus, for reading and pressing. Apps describe themselves only while somebody asks, so the helper turns on the same switch a screen reader does, and turns it back off when it leaves. All questions about a control's children go out at once, so a window takes a few round trips and not thousands.
 - **X11** for windows, keys, the pointer, pictures and the clipboard: XTEST to type and click, XInput 2 raw events to hear the person, XComposite for pictures.
 - **Two libraries**, both plain Go: `godbus/dbus` for D-Bus and `jezek/xgb` for X11. So Linux builds from any system, as one program that needs nothing installed.
-- **An AppImage** for each processor, with the runtime that does not need FUSE 2.
+- **An AppImage** for each processor, with the runtime that does not need FUSE 2. Since 26 December the npm package installs the same app as a plain folder (ADR 0011); the AppImage is for a build of your own.
 
 ## Wayland is told, not tried
 
@@ -52,4 +52,4 @@ The first run in the container found what the made-for-the-test parts had not: a
 ## Consequences
 
 - A container is not a desktop. The first run on a real one will find more. Look first at: Qt apps and browsers, screens with scaling, GNOME's own dialogs on Xorg, apps from Flatpak, and whether apps that were open already start describing themselves.
-- On systems that do not allow user namespaces, the AppImage's start script runs Chromium without its sandbox. `docs/setup/linux.md` says so.
+- On systems that do not allow user namespaces, the AppImage's start script, and the installer for the folder, start Chromium without its sandbox. `docs/setup/linux.md` says so.

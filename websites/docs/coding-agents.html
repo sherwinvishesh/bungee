@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Coding agents: Bungee</title>
-<meta name="description" content="Let Claude Code, Codex or Antigravity use your apps through Bungee.">
+<meta name="description" content="Use Bungee from Claude Code, Codex or Antigravity, or let them do the thinking for Bungee.">
 <link rel="canonical" href="https://sherwinvishesh.github.io/bungee/docs/coding-agents.html">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Bungee">
 <meta property="og:title" content="Coding agents: Bungee">
-<meta property="og:description" content="Let Claude Code, Codex or Antigravity use your apps through Bungee.">
+<meta property="og:description" content="Use Bungee from Claude Code, Codex or Antigravity, or let them do the thinking for Bungee.">
 <meta property="og:url" content="https://sherwinvishesh.github.io/bungee/docs/coding-agents.html">
 <meta property="og:image" content="https://sherwinvishesh.github.io/bungee/og.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -37,37 +37,45 @@
 <details class="d-menu"><summary>All docs</summary><nav aria-label="All docs, folded"><p class="d-side-h">Get started</p><ul><li><a href="index.html">Overview</a></li><li><a href="install.html">Install</a></li><li><a href="first-task.html">Your first task</a></li><li><a href="without-a-mouse.html">Without a mouse</a></li></ul><p class="d-side-h">Use it</p><ul><li><a href="approvals.html">When Bungee asks you</a></li><li><a href="snap-back.html">Snap back</a></li><li><a href="models.html">Models</a></li><li><a href="coding-agents.html" aria-current="page">Coding agents</a></li></ul><p class="d-side-h">Reference</p><ul><li><a href="instant-commands.html">Instant commands</a></li><li><a href="commands.html">The bungee command</a></li><li><a href="settings.html">Settings</a></li></ul><p class="d-side-h">Help</p><ul><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="changelog.html">What changed</a></li><li><a href="../privacy.html">Privacy</a></li><li><a href="../security.html">Security</a></li></ul></nav></details>
 <nav aria-label="Breadcrumb"><ol class="d-crumbs"><li><a href="index.html">Docs</a></li><li>Use it</li><li aria-current="page">Coding agents</li></ol></nav>
 <article class="doc">
-<h1>Use it from Claude Code, Codex or Antigravity</h1>
-<p>Your coding agent can use your apps through Bungee. It thinks with its own model, so Bungee needs no API key.</p>
-<h2 id="connect">Connect</h2>
-<p>Run the line for your agent once.</p>
+<h1>With Claude Code, Codex or Antigravity</h1>
+<p>Bungee and your coding agent work together in both directions.</p>
+<ul><li><strong>Type in your agent, and Bungee does it</strong> in the apps on your screen. The agent thinks with its own model, so Bungee needs no API key.</li><li><strong>Ask Bungee, and your agent does the thinking.</strong> You talk to Bungee as always.</li></ul>
+<h2 id="type-in-your-agent">Type in your agent</h2>
+<p>Run the line for your agent once, or press <strong>Connect</strong> in Settings › Coding agents.</p>
 <p><strong>Claude Code</strong></p>
 <div class="d-code"><div class="d-code-h">Terminal</div><pre tabindex="0"><code>npx bungee-irci connect claude-code</code></pre></div>
 <p><strong>Codex</strong></p>
 <div class="d-code"><div class="d-code-h">Terminal</div><pre tabindex="0"><code>npx bungee-irci connect codex</code></pre></div>
 <p><strong>Antigravity</strong></p>
 <div class="d-code"><div class="d-code-h">Terminal</div><pre tabindex="0"><code>npx bungee-irci connect antigravity</code></pre></div>
-<p>Then open Bungee, start a <strong>new</strong> session in the agent, and ask for something in an app:</p>
+<p>Then start a <strong>new</strong> session in the agent and ask for something in an app:</p>
 <blockquote><p>Use Bungee to open Calculator and work out 12 × 7.</p></blockquote>
-<p><code>npx bungee-irci connect</code> with no name lists the agents and says which are connected. Add <code>--preview</code> to see what a command would change without changing it.</p>
+<p>Bungee opens by itself when the agent needs it. <code>npx bungee-irci connect</code> with no name lists the agents and says which are connected. Add <code>--preview</code> to see what a command would change without changing it.</p>
+<h2 id="ask-bungee">Ask Bungee</h2>
+<p>Choose the agent where Bungee asks for a brain: <strong>A coding agent I have</strong> in the set-up guide, or Settings › Model. Or:</p>
+<div class="d-code"><div class="d-code-h">Terminal</div><pre tabindex="0"><code>bungee model codex</code></pre></div>
+<p>For each job Bungee starts the agent you have, with its own sign-in, and gives it Bungee’s tools and nothing else. It can’t read your files or run commands. It takes a few seconds to start, so a plain <a href="models.html">model</a> is quicker for small things.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table><thead><tr><th scope="col">Agent</th><th scope="col">What it runs on here</th></tr></thead><tbody><tr><td>Codex</td><td>The sign-in Codex has: your ChatGPT account or an API key</td></tr><tr><td>Claude Code</td><td>An Anthropic API key saved in Bungee, or a company cloud account. <strong>Not a Claude plan:</strong> Anthropic doesn’t let other apps run on one. Bungee checks first and tells you</td></tr><tr><td>Antigravity</td><td>The sign-in of its command line, <code>agy</code></td></tr></tbody></table></div>
 <h2 id="what-was-checked">What was checked</h2>
-<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table><thead><tr><th scope="col">Agent</th><th scope="col">What <code>connect</code> does</th><th scope="col">Status</th></tr></thead><tbody><tr><td><strong>Claude Code</strong></td><td>Runs its own <code>claude mcp add</code>, for all your projects</td><td>Verified here with Claude Code 2.1.358: added, connected, removed</td></tr><tr><td><strong>Codex</strong> (app, editor extension and command line share it)</td><td>Runs its own <code>codex mcp add</code></td><td>Verified here with Codex 0.180.0: added, tools listed, steps run against a stand-in app, removed</td></tr><tr><td><strong>Antigravity</strong> (app, editor and command line share it)</td><td>Adds one entry to <code>~/.gemini/config/mcp_config.json</code> and keeps the rest</td><td>Builds only: follows Google’s documentation; Antigravity itself was not installed here</td></tr></tbody></table></div>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table><thead><tr><th scope="col">Agent</th><th scope="col">What <code>connect</code> does</th><th scope="col">Status</th></tr></thead><tbody><tr><td><strong>Claude Code</strong></td><td>Runs its own <code>claude mcp add</code>, for all your projects</td><td>Verified here with Claude Code 2.1.358: connected, and it led a whole job on a stand-in desktop with its real model. As Bungee’s brain it has only been started, not given a job with a real key</td></tr><tr><td><strong>Codex</strong> (app, editor extension and command line share it)</td><td>Runs its own <code>codex mcp add</code></td><td>Verified here with Codex 0.180.0: whole jobs on a stand-in desktop with its real model, both ways: 14 s led from Codex, 12 s as Bungee’s brain</td></tr><tr><td><strong>Antigravity</strong> (app, editor and command line share it)</td><td>Adds one entry to <code>~/.gemini/config/mcp_config.json</code> and keeps the rest</td><td>Builds only: follows Google’s documentation, both ways, and tested with a stand-in; Antigravity itself was not installed here</td></tr></tbody></table></div>
 <h2 id="what-the-agent-can-and-can-t-do">What the agent can and can’t do</h2>
-<ul><li><strong>It can</strong> look at a window, press and fill controls, scroll, open apps, run instant commands, stop, and snap back.</li><li><strong>It can’t answer for you.</strong> Sending, paying, publishing and deleting for good open <a href="approvals.html">Bungee’s own prompt</a>. The agent waits, and you press Y or N.</li><li><strong>It can’t see</strong> apps you excluded, password fields or private browser windows. Safari’s private windows are not recognised yet.</li></ul>
+<ul><li><strong>It can</strong> look at a window, press, fill, choose, drag and scroll, press a place in a map or a drawing, open apps and web pages, stop, and snap back.</li><li><strong>It is held to the same checks</strong> as Bungee’s own model. It can’t say it is done before the screen shows it.</li><li><strong>It can’t answer for you.</strong> Sending, paying, publishing and deleting for good open <a href="approvals.html">Bungee’s own prompt</a>. The agent waits, and you press Y or N.</li><li><strong>It can’t see</strong> apps you excluded, password fields or private browser windows. Safari’s private windows are not recognised yet.</li></ul>
 <p>What the agent looks at goes to that agent’s model.</p>
-<h2 id="if-a-step-takes-a-while">If a step takes a while</h2>
-<p>Some agents give up on a step after a minute. Bungee answers within 45 seconds: if you haven’t decided yet, it tells the agent to wait, and the agent asks for the result later. The step is never sent twice.</p>
+<h2 id="stop-it-or-change-your-mind">Stop it, or change your mind</h2>
+<ul><li>Press Escape in the agent, or Escape twice anywhere, and Bungee stops too.</li><li>Say or type something new to Bungee while it works, and the agent gets your words before its next step.</li><li>A job is one job: <a href="snap-back.html">snap back</a> undoes all of it.</li></ul>
+<h2 id="the-tools">The tools</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table><thead><tr><th scope="col">Tool</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>begin</code></td><td>Begins a job the agent leads, and shows it the screen</td></tr><tr><td><code>act</code></td><td>Takes the next steps, and shows the screen after them</td></tr><tr><td><code>do_task</code></td><td>Hands Bungee a whole job to do with its own model. Short commands need no model</td></tr><tr><td><code>look</code>, <code>list_apps</code></td><td>See a window, with a picture if asked, and which apps are open</td></tr><tr><td><code>result</code></td><td>How something ended that was still going</td></tr><tr><td><code>stop</code>, <code>snap_back</code>, <code>status</code></td><td>Stop, put back, and what Bungee is doing or still needs</td></tr></tbody></table></div>
+<p>Some agents give up on a call after a minute or a few. Bungee answers within 45 seconds: if it is still working, or you haven’t decided yet, the agent is told to wait and asks for the result later. Nothing is ever sent twice.</p>
 <h2 id="disconnect">Disconnect</h2>
 <div class="d-code"><div class="d-code-h">Terminal</div><pre tabindex="0"><code>npx bungee-irci disconnect codex</code></pre></div>
 <h2 id="another-agent">Another agent</h2>
 <p>Any agent that speaks MCP over stdio can use Bungee. Give it this command:</p>
 <div class="d-code"><div class="d-code-h">Terminal</div><pre tabindex="0"><code>npx -y bungee-irci mcp</code></pre></div>
-<p>With Bungee closed, an agent gets previews only.</p>
 </article>
 <nav class="d-near" aria-label="Next and previous"><a class="d-prev" href="models.html"><span>Before this</span><b>Models</b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8.5 4l4 4-4 4"/></svg></a><a class="d-next" href="instant-commands.html"><span>Next</span><b>Instant commands</b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8.5 4l4 4-4 4"/></svg></a></nav>
 <p class="fine d-edit"><a href="https://github.com/sherwinvishesh/bungee/blob/main/docs/guide/coding-agents.md">See or edit this page on GitHub</a></p>
 </main>
-<aside class="d-toc"><nav aria-label="On this page"><p class="d-side-h">On this page</p><ul><li><a href="#connect">Connect</a></li><li><a href="#what-was-checked">What was checked</a></li><li><a href="#what-the-agent-can-and-can-t-do">What the agent can and can’t do</a></li><li><a href="#if-a-step-takes-a-while">If a step takes a while</a></li><li><a href="#disconnect">Disconnect</a></li><li><a href="#another-agent">Another agent</a></li></ul></nav></aside>
+<aside class="d-toc"><nav aria-label="On this page"><p class="d-side-h">On this page</p><ul><li><a href="#type-in-your-agent">Type in your agent</a></li><li><a href="#ask-bungee">Ask Bungee</a></li><li><a href="#what-was-checked">What was checked</a></li><li><a href="#what-the-agent-can-and-can-t-do">What the agent can and can’t do</a></li><li><a href="#stop-it-or-change-your-mind">Stop it, or change your mind</a></li><li><a href="#the-tools">The tools</a></li><li><a href="#disconnect">Disconnect</a></li><li><a href="#another-agent">Another agent</a></li></ul></nav></aside>
 </div>
 
 <footer class="foot">

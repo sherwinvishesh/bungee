@@ -38,6 +38,10 @@ export const ENV_NAMES: Record<ModelKind, string[]> = {
   anthropic: ['ANTHROPIC_API_KEY'],
   gemini: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'],
   'openai-compatible': ['BUNGEE_COMPATIBLE_API_KEY'],
+  // These sign in by themselves. Claude Code works with the Anthropic key.
+  codex: [],
+  'claude-code': [],
+  antigravity: [],
 };
 
 const KINDS = Object.keys(ENV_NAMES) as ModelKind[];

@@ -1,10 +1,11 @@
 // Parsing the bungee command line. Pure, so it is easy to test.
 
-import { AGENT_IDS, type AgentId } from './agents';
+import { AGENT_IDS, type AgentId } from '@bungee/agents';
 
 export type Command =
   | { cmd: 'run'; task: string; preview: boolean; app: string | null }
-  | { cmd: 'stop' | 'status' | 'permissions' | 'show' | 'hide' | 'quit' | 'help' | 'version' | 'playground-close' | 'doctor' | 'mcp' | 'selftest' }
+  | { cmd: 'stop' | 'status' | 'permissions' | 'show' | 'hide' | 'quit' | 'help' | 'version' | 'playground-close' | 'doctor' | 'selftest' }
+  | { cmd: 'mcp'; job: string | null }
   | { cmd: 'permissions-open'; pane: 'accessibility' | 'screenRecording' }
   | { cmd: 'look'; app: string | null; elements: boolean }
   | { cmd: 'playground'; scene: string | null }
@@ -48,9 +49,10 @@ export const HELP = `bungee: talk to Bungee from a terminal
 
 Usage:
   bungee                       Open Bungee. If it is not installed, offer to install it
-  bungee install [--release <address or folder>] [--yes]
-                               Download this system's build, check its checksum and
-                               install it for you only, without admin rights
+  bungee install [--yes]       Install Bungee from this package for you only, without admin
+                               rights. Downloads Electron and the speech library from where
+                               they are published, and checks them
+      --release <where>         Install a build from a folder or an address instead
       --from-source              Show how to build it yourself instead
   bungee uninstall [--data] [--yes]
                                Remove the app. --data also removes settings, the journal
@@ -91,6 +93,8 @@ Usage:
   bungee model <provider> <model> [<address>]
                                Switch model: ollama, openai, anthropic, gemini or
                                openai-compatible
+  bungee model codex | claude-code | antigravity [<model>]
+                               Let that agent do the thinking for Bungee
   bungee model test            Check the model can see, follow the format, and how fast it is
   bungee key <provider> [--session]
                                Save an API key, read from the keyboard or a pipe, never
@@ -99,12 +103,12 @@ Usage:
   bungee show | hide           Show or hide the bar
   bungee connect               Show which coding agents are here and can use Bungee
   bungee connect claude-code | codex | antigravity [--preview]
-                               Let that agent use your apps through Bungee. It brings its
-                               own model, so Bungee needs no key for it
+                               Let that agent use your apps through Bungee: type there, and
+                               Bungee does it. The agent brings its own model
   bungee disconnect <agent>    Take Bungee out of that agent again
   bungee mcp                   Serve Bungee's tools to any other agent over MCP (stdio).
-                               Every step goes through Bungee's rules; with Bungee closed,
-                               steps are previews only
+                               Every step goes through Bungee's rules. If Bungee is closed,
+                               the first call that needs it opens it
   bungee quit                  Quit Bungee
   bungee help                  Show this help
 
@@ -113,7 +117,7 @@ Options:
   --quiet       Print only the result
   --dev         Talk to the development build (Bungee Dev)
   --timeout <seconds>
-  --release <where>   Where releases are. Also BUNGEE_RELEASE_URL. https, a folder,
+  --release <where>   Where a build is. Also BUNGEE_RELEASE_URL. https, a folder,
                       or http on this computer only
   -y, --yes     Say yes to the download or removal question
   -h, --help    Show this help
@@ -144,6 +148,7 @@ export function parseArgs(argv: string[]): Parsed {
   let release: string | null = null;
   let scene: string | null = null;
   let to: string | null = null;
+  let job: string | null = null;
   let note = '';
   let timeoutMs: number | null = null;
   const words: string[] = [];
@@ -176,6 +181,7 @@ export function parseArgs(argv: string[]): Parsed {
     else if (a === '--app') app = value();
     else if (a === '--scene') scene = value();
     else if (a === '--to') to = value();
+    else if (a === '--job') job = value();
     else if (a === '--note') note = value();
     else if (a === '--timeout') {
       const n = Number(value());
@@ -195,7 +201,7 @@ export function parseArgs(argv: string[]): Parsed {
   }
 
   const PANES: Record<string, 'accessibility' | 'screenRecording'> = { accessibility: 'accessibility', 'screen-recording': 'screenRecording' };
-  const noArgs = (cmd: 'stop' | 'status' | 'permissions' | 'show' | 'hide' | 'quit' | 'doctor' | 'mcp' | 'selftest'): Parsed => {
+  const noArgs = (cmd: 'stop' | 'status' | 'permissions' | 'show' | 'hide' | 'quit' | 'doctor' | 'selftest'): Parsed => {
     if (rest.length) throw new UsageError(`bungee ${verb} takes no words after it.`);
     return { ...base, command: { cmd } };
   };
@@ -220,9 +226,11 @@ export function parseArgs(argv: string[]): Parsed {
     case 'show':
     case 'hide':
     case 'quit':
-    case 'mcp':
     case 'selftest':
       return noArgs(verb);
+    case 'mcp':
+      if (rest.length) throw new UsageError('bungee mcp takes no words after it.');
+      return { ...base, command: { cmd: 'mcp', job } };
     case 'connect':
       return { ...base, command: { cmd: 'connect', agent: rest.length ? agentNamed(rest) : null, preview: flags.preview } };
     case 'disconnect':
@@ -257,6 +265,9 @@ export function parseArgs(argv: string[]): Parsed {
     case 'model': {
       if (rest.length === 0) return { ...base, command: { cmd: 'model', set: null } };
       if (rest.length === 1 && rest[0] === 'test') return { ...base, command: { cmd: 'model-test' } };
+      // An agent has a model of its own, so its name is enough.
+      const agent = AGENT_IDS.find((a) => a === rest[0]);
+      if (agent && rest.length <= 2) return { ...base, command: { cmd: 'model', set: { kind: agent, model: rest[1] ?? '' } } };
       if (rest.length < 2 || rest.length > 3) throw new UsageError('Use bungee model, bungee model test, or bungee model <provider> <model> [<address>].');
       const [kind, model, baseUrl] = rest as [string, string, string | undefined];
       return { ...base, command: { cmd: 'model', set: { kind, model, ...(baseUrl ? { baseUrl } : {}) } } };

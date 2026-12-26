@@ -13,6 +13,9 @@
 // own, and the Linux app an AppImage in ./release/linux/. They stay out of ./release/
 // because scripts/release.mjs publishes the list it finds there and uploads only the Mac zip.
 //
+// Each app is also taken apart into release/parts/<system>-<processor>/, which is what the npm
+// package holds of it (scripts/make-parts.mjs, scripts/pack-npm.mjs).
+//
 // The app is staged first in build/release-app/ with only what it runs: the
 // minified bundles and a package.json with no dependencies. esbuild has already
 // inlined every library, so electron-builder has nothing to collect or rebuild.
@@ -22,6 +25,7 @@ import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFi
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { makeParts } from './make-parts.mjs';
 import { checkSignature, signingFrom } from './signing.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -118,6 +122,8 @@ const config = {
     { from: licences, to: 'THIRD_PARTY_LICENSES.txt' },
     { from: join(root, 'LICENSE'), to: 'LICENSE' },
     { from: join(root, 'NOTICE'), to: 'NOTICE' },
+    // For the entry in the app menu, which the launcher writes.
+    ...(linux ? [{ from: icon, to: 'icon.png' }] : []),
     ...(existsSync(helper) ? [{ from: helper, to: join('helper', helperName) }] : []),
     // Push-to-talk's speech library, for this platform only. The model itself is downloaded in Settings.
     ...(existsSync(speech) ? [{ from: speech, to: 'speech', filter: ['**/*', '!staged.json'] }] : []),
@@ -181,6 +187,11 @@ async function fusesOf(exe) {
   return Object.entries(fuseState).map(([k, v]) => `${k}=${v}`).join(' ');
 }
 
+/** What the npm package holds of this app. */
+function parts(app) {
+  return makeParts({ app, os: windows ? 'win32' : linux ? 'linux' : 'darwin', arch: cpu, version, electron: electronVersion, dest: join(root, 'release', 'parts') });
+}
+
 if (elsewhere) {
   await (windows ? finishWindows() : finishLinux());
   process.exit(0);
@@ -202,6 +213,7 @@ async function finishLinux() {
   const image = join(out, `Bungee-${version}-linux-${cpu}.AppImage`);
   if (elfOf(image) !== cpu) throw new Error(`${image} is not an AppImage for ${cpu}.`);
   run(node, [join(root, 'scripts', 'release-manifest.mjs'), out]);
+  await parts(app);
   rmSync(app, { recursive: true, force: true });
   console.log(`
 Packaged in ${((Date.now() - t) / 1000).toFixed(1)} s
@@ -249,6 +261,7 @@ async function finishWindows() {
   run(node, [join(root, 'scripts', 'release-manifest.mjs'), out]);
   const mb = (n) => (n / 1048576).toFixed(0);
   const size = all.reduce((n, p) => n + statSync(p).size, 0);
+  await parts(app);
   rmSync(app, { recursive: true, force: true });
   console.log(`
 Packaged in ${((Date.now() - t) / 1000).toFixed(1)} s
@@ -296,6 +309,7 @@ run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', appPath, zip]);
 run(node, [join(root, 'scripts', 'release-manifest.mjs'), out]);
 const mb = (p) => (Number(run('du', ['-sk', p]).split('\t')[0]) / 1024).toFixed(0);
 const appMb = mb(appPath);
+await parts(dirname(appPath));
 // The zip is what gets installed. A Bungee.app left in this folder shows up in Spotlight beside the
 // installed one, and opening it runs a second copy from inside the project.
 rmSync(dirname(appPath), { recursive: true, force: true });

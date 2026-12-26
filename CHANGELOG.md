@@ -31,6 +31,7 @@ The first version. What works, and how well it was checked, is in the README's s
 - A picture for what has no list: maps, games and drawings are looked at, and the model can ask to look. After the same few steps go round without getting anywhere, Bungee says so to the model and shows it the screen.
 - After a click on a link, Bungee waits for the page and says which one opened, so it doesn't search for something it has just clicked.
 - A button whose name fills in while it is being pressed (a price that loads) is recognised as the same button.
+- A task that takes longer than eleven minutes reports how it ended. Before, the app stopped listening after eleven, while a task may take thirty.
 - Settings with "what leaves this computer", Diagnostics, and Bungee's own Playground for safe practice.
 - After a key is saved, setup and Settings send one tiny request to the provider, so a wrong key or an account with no credit shows at once. If the provider can't be reached, they say the key couldn't be checked, not that it works.
 
@@ -39,14 +40,15 @@ The first version. What works, and how well it was checked, is in the README's s
 - `bungee`: open, run, stop, status, steps, snap back, doctor, models (list, pull, probe), key, install and uninstall. `bungee models pull` asks the Ollama on this computer to download a model, after asking you.
 - `bungee selftest`: ten practice tasks on Bungee's own pages with your model, and what to expect from it.
 - `bungee report`: the same report of a bad run from the command line.
-- `npx bungee-irci`: finds the installed app, or downloads, checks and installs it for you only, without admin rights.
+- `npx bungee-irci`: finds the installed app, or installs it for you only, without admin rights. One package has the app for Mac, Windows and Linux: Bungee's own files are in it, and Electron and the speech library are downloaded from where they are published. The app is put together on your computer and every file is checked, so it is byte for byte the one that was built. On Windows and Linux it gets an entry in the Start menu or the app menu.
 - A Mac build can be signed with an Apple Developer ID and notarised by setting environment variables (`RELEASING.md`, section 5). Updates signed by the same maker keep the person's permission switches. Not yet tried with a real certificate.
-- `bungee connect claude-code`, `codex` or `antigravity`: one command lets that agent use your apps through Bungee, with its own model and no key in Bungee. `bungee connect` lists them, `bungee disconnect` undoes it, and Settings › Coding agents has the commands.
-- `bungee mcp`: the same tools for any other agent, over MCP. Nothing it sends can approve an action. A step that waits for you longer than the agent does is answered in time and finished with the `result` tool, so an agent with a one-minute limit no longer gives up while you decide.
+- `bungee connect claude-code`, `codex` or `antigravity`, or **Connect** in Settings: type in that agent, and Bungee does it. The agent leads the job in the place of Bungee's model: it is shown the same screen, with a picture when the controls are too thin, sends several steps at once, and is held to the same checks. The whole job is one task with one snap back. Bungee opens by itself when the agent needs it, Escape in the agent stops it, and new words you say to Bungee reach the agent before its next step. The agent runs a copy of the command in Bungee's own folder, so it needs neither npx nor a Node it can find by itself.
+- `bungee model codex`, `claude-code` or `antigravity`, or the same choice in Settings and the set-up guide: ask Bungee, and the agent you have does the thinking, with its own sign-in, Bungee's tools and nothing else. Claude Code runs this way on an API key or a company cloud account only, because Anthropic doesn't let other apps run on a Claude plan.
+- `bungee mcp`: nine tools for any other agent, over MCP: `begin`, `act`, `do_task`, `look`, `list_apps`, `result`, `stop`, `snap_back` and `status`. They replace nineteen single-step ones, each of which was a task of its own; in Codex those showed the model a status and not the screen. Nothing an agent sends can approve an action. What takes longer than an agent waits is answered in time and finished with `result`.
 
 ### Install and release
 
-- `node scripts/release.mjs` publishes in one go: the GitHub release that holds the Mac app, a check that the app downloads from it, then `bungee-irci` on npm, packed so that `npx bungee-irci` downloads from that release with no options. `--homebrew` also writes a tap. It is a dry run unless you pass `--go`, and it packages again when the zip is older than the code that goes into it.
+- `node scripts/release.mjs` publishes in one go: the apps for all three systems, a check that what an install downloads is there, the GitHub release, then `bungee-irci` on npm. `--homebrew` also writes a tap. It is a dry run unless you pass `--go`, and it packages again when the zip is older than the code that goes into it.
 - A Homebrew cask written from the release zip (`packaging/homebrew/`).
 - A chosen Ollama model that is not downloaded is now shown as a problem (in the bar, Settings and `bungee doctor`) instead of as ready.
 - Settings › Permissions has a **Reset** button. An unsigned build is a new app to macOS after every rebuild or upgrade, so an old Accessibility switch can be on while the new copy is denied; Reset clears Bungee's old entries so macOS asks again.

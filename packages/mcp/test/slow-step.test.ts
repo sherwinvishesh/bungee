@@ -1,6 +1,6 @@
-// Some agents give up on a tool call after a minute (Codex) or three (Antigravity). A step
-// that waits for the person's yes can take longer, so the server answers in time and lets the
-// agent ask how the step ended. The step itself is only ever sent once.
+// Some agents give up on a tool call after a minute or a few. A job, or a step that waits for the
+// person's yes, can take longer, so the server answers in time and lets the agent ask how it ended.
+// The job itself is only ever sent once.
 
 import { PassThrough } from 'node:stream';
 import { createInterface } from 'node:readline';
@@ -10,7 +10,6 @@ import { serveMcp, type Control } from '../src/index';
 interface Answer {
   error: boolean;
   text: string;
-  status: string | undefined;
 }
 
 function session(control: Control, answerWithinMs: number) {
@@ -18,10 +17,10 @@ function session(control: Control, answerWithinMs: number) {
   const output = new PassThrough();
   const waiting = new Map<number, (a: Answer) => void>();
   createInterface({ input: output }).on('line', (l) => {
-    const m = JSON.parse(l) as { id: number; result: { isError?: boolean; content: { text: string }[]; structuredContent?: { status?: string } } };
-    waiting.get(m.id)?.({ error: m.result.isError === true, text: m.result.content[0]!.text, status: m.result.structuredContent?.status });
+    const m = JSON.parse(l) as { id: number; result: { isError?: boolean; content: { text: string }[] } };
+    waiting.get(m.id)?.({ error: m.result.isError === true, text: m.result.content[0]!.text });
   });
-  const served = serveMcp({ input, output, os: 'mac', version: 'test', connect: async () => control, answerWithinMs });
+  const served = serveMcp({ input, output, version: 'test', connect: async () => control, answerWithinMs });
   let id = 0;
   return {
     call: (name: string, args: object = {}) =>
@@ -43,7 +42,7 @@ function slowApp() {
   const control: Control = {
     call: <T,>(m: string) => {
       calls.push(m);
-      if (m !== 'act') return Promise.resolve({ snapshotId: 's1', text: 'a window' } as T);
+      if (m !== 'run') return Promise.resolve({ text: 'a window' } as T);
       return new Promise<T>((r) => {
         finish = r as (v: unknown) => void;
       });
@@ -53,60 +52,62 @@ function slowApp() {
   return { calls, control, finish: (v: unknown) => finish(v) };
 }
 
-describe('a step that takes longer than an agent waits', () => {
-  it('answers in time, then says how the step ended, and sends it once', async () => {
+const DONE = { kind: 'model', result: { status: 'done', summary: 'Saved.' } };
+const runs = (calls: string[]) => calls.filter((c) => c === 'run').length;
+
+describe('a job that takes longer than an agent waits', () => {
+  it('answers in time, then says how it ended, and sends it once', async () => {
     const app = slowApp();
     const s = session(app.control, 30);
-    const first = await s.call('press', { keys: 'cmd+s' });
-    expect(first).toMatchObject({ error: false, status: 'waiting' });
-    expect(first.text).toMatch(/do not send it again/i);
-    expect(await s.call('result')).toMatchObject({ error: false, status: 'waiting' });
-    app.finish({ status: 'done', summary: 'Pressed ⌘S.' });
-    expect(await s.call('result')).toEqual({ error: false, text: 'Pressed ⌘S.', status: 'done' });
-    expect(app.calls.filter((c) => c === 'act')).toHaveLength(1);
+    const first = await s.call('do_task', { task: 'Save it' });
+    expect(first.error).toBe(false);
+    expect(first.text).toMatch(/not finished yet.*Do not send it again/s);
+    expect((await s.call('result')).text).toMatch(/not finished yet/);
+    app.finish(DONE);
+    expect(await s.call('result')).toEqual({ error: false, text: 'Saved. (done)' });
+    expect(runs(app.calls)).toBe(1);
     await s.end();
   });
 
   it('reports a no that came late as a refusal', async () => {
     const app = slowApp();
     const s = session(app.control, 30);
-    await s.call('press', { keys: 'enter' });
-    app.finish({ status: 'declined', summary: 'You said no.' });
-    expect(await s.call('result')).toMatchObject({ error: true, status: 'declined' });
+    await s.call('do_task', { task: 'Send it' });
+    app.finish({ kind: 'model', result: { status: 'failed', summary: 'You said no.' } });
+    expect(await s.call('result')).toMatchObject({ error: true, text: 'You said no. (failed)' });
     await s.end();
   });
 
-  it('takes no new step while one is unfinished, but can still look and stop', async () => {
+  it('begins nothing new while one is unfinished, but can still look, stop, and change its course', async () => {
     const app = slowApp();
     const s = session(app.control, 30);
-    await s.call('press', { keys: 'enter' });
-    const second = await s.call('press', { keys: 'enter' });
-    expect(second).toMatchObject({ error: true, status: 'waiting' });
-    expect(app.calls.filter((c) => c === 'act')).toHaveLength(1);
+    await s.call('do_task', { task: 'Save it' });
+    const other = await s.call('begin', { job: 'Another' });
+    expect(other).toMatchObject({ error: true });
+    expect(other.text).toMatch(/was not sent/);
     expect((await s.call('look')).text).toMatch(/a window/);
-    expect((await s.call('stop')).text).toBe('Stopped.');
-    app.finish({ status: 'stopped', summary: 'Stopped.' });
-    await s.call('result');
-    const third = s.call('press', { keys: 'tab' });
+    const steer = s.call('do_task', { task: 'As a PDF' });
     await new Promise((r) => setTimeout(r, 5));
-    app.finish({ status: 'done', summary: 'Pressed Tab.' });
-    expect(await third).toMatchObject({ error: false, status: 'done' });
+    expect(runs(app.calls)).toBe(2);
+    app.finish({ kind: 'steered' });
+    expect((await steer).text).toMatch(/change of course/);
+    expect((await s.call('stop')).text).toBe('Stopped.');
     await s.end();
   });
 
-  it('answers a quick step at once, and has nothing to report when nothing is waiting', async () => {
-    const quick: Control = { call: async <T,>() => ({ status: 'done', summary: 'Pressed.' }) as T, close: () => undefined };
+  it('answers a quick one at once, and has nothing to report when nothing is going', async () => {
+    const quick: Control = { call: async <T,>() => DONE as T, close: () => undefined };
     const s = session(quick, 10_000);
-    expect(await s.call('press', { keys: 'tab' })).toMatchObject({ error: false, status: 'done' });
-    expect((await s.call('result')).text).toMatch(/no step is waiting/i);
+    expect(await s.call('do_task', { task: 'Save it' })).toMatchObject({ error: false, text: 'Saved. (done)' });
+    expect((await s.call('result')).text).toMatch(/nothing is still going/i);
     await s.end();
   });
 
-  it('ends cleanly when the agent leaves in the middle of a step', async () => {
+  it('ends cleanly when the agent leaves in the middle', async () => {
     const app = slowApp();
     const s = session(app.control, 20);
-    await s.call('press', { keys: 'enter' });
+    await s.call('do_task', { task: 'Save it' });
     await s.end();
-    app.finish({ status: 'done', summary: 'Pressed.' });
+    app.finish(DONE);
   });
 });

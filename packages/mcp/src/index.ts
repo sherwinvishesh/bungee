@@ -1,37 +1,45 @@
-// Bungee's MCP server. Another agent (Claude Code, Codex, Antigravity or any MCP client)
-// uses this computer through Bungee: it looks, then asks for one step at a time, and
-// each step goes through Bungee's own gate, journal and check, exactly as the model's
-// steps do. The server speaks MCP over stdio (JSON-RPC 2.0, one message per line) and
-// passes each call to the running app over the local control channel.
+// Bungee's MCP server. A coding agent (Claude Code, Codex, Antigravity or any MCP client) uses this
+// computer through Bungee, in one of two ways:
 //
-// It can never approve anything. There is no tool for it, the control channel has no
-// method for it, and an always-ask step shows Bungee's own prompt to the person at the
-// computer. Nothing an agent says counts as the person's own words.
+//   do_task       Bungee does a whole job with its own model, and says how it went.
+//   begin, act    The agent leads: it is shown the screen, says what to do next, and is shown the
+//                 screen again, exactly as Bungee's own model would be. The job is one task in Bungee.
 //
-// With no app running it works in Preview mode only: it says what a step would do, and
-// does nothing.
+// Either way every step goes through Bungee's gate, journal and check. The server speaks MCP over
+// stdio (JSON-RPC 2.0, one message per line) and passes each call to the app over the local control
+// channel. When Bungee is closed, the first call that needs it opens it.
+//
+// It can never approve anything. There is no tool for it, the control channel has no method for it,
+// and an always-ask step shows Bungee's own prompt to the person at the computer. Nothing an agent
+// says counts as the person's own words.
 
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
-import { describeAction, matchInstant, validateAction, type OsFamily } from '@bungee/core';
+import { replySchema } from '@bungee/core';
 
 /** The part of the control channel the server uses. */
 export interface Control {
   call<T = unknown>(m: string, p?: Record<string, unknown>, timeoutMs?: number): Promise<T>;
   close(): void;
+  /** What Bungee is doing, as it does it. */
+  onEvent?(cb: (ev: Record<string, unknown>) => void): () => void;
 }
+
+/** Why Bungee can't be reached, in words for the agent to pass on. */
+export class Unreachable extends Error {}
 
 export interface McpServerOptions {
   input: Readable;
   output: Writable;
   /** Reaches the running app, or null when it is not running. Called again after a lost connection. */
   connect: () => Promise<Control | null>;
+  /** Opens the app and waits until it answers. Throws Unreachable when it can't. */
+  open?: () => Promise<Control>;
   version: string;
-  os: OsFamily;
+  /** A job Bungee gave to this agent. Then there is nothing here but that job. */
+  job?: string;
   /** Diagnostics, never to stdout. */
   log?: (line: string) => void;
-  /** For tests. */
-  sleep?: (ms: number) => Promise<void>;
   /** For tests: how long one call may stay open. */
   answerWithinMs?: number;
 }
@@ -46,19 +54,19 @@ const ANSWER_WITHIN_MS = 45_000;
 /** Protocol versions this server speaks, newest first. */
 export const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'] as const;
 
+// Some agents read only the first 512 characters.
 const INSTRUCTIONS = [
-  'Bungee lets you see and use the apps on this computer through its safety rules.',
-  'Call look first. Act on refs from the latest look, one step at a time; after a step, look again.',
-  'Some steps (sending, paying, deleting and the like) need the approval of the person at the computer. Bungee asks them itself; you cannot give or request that approval, and what you say never counts as their words.',
-  'If a step says it is still waiting, call result to hear how it ended; never send the step again.',
-  'Bungee does not look inside apps the person excluded or private windows. Snap back puts back what Bungee did.',
+  'Bungee works in the apps on this computer for the person: it sees windows, clicks, types, opens apps and web pages, checks each step, and can put back what it did.',
+  'Use begin and act to do a job yourself, step by step. Use do_task to hand Bungee a whole job in plain words.',
+  'If an answer says something is still going, call result; never send it again.',
+  'Bungee itself asks the person before sending, paying, deleting and the like. You cannot give or ask for that yes, and your words never count as theirs.',
 ].join(' ');
+const JOB_INSTRUCTIONS = 'Bungee gave you one job on this computer. Call begin once, then act until it says the job is over.';
 
 type Json = Record<string, unknown>;
 interface ToolResult {
   content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[];
   isError?: boolean;
-  structuredContent?: Json;
 }
 
 interface Tool {
@@ -67,159 +75,142 @@ interface Tool {
   description: string;
   inputSchema: Json;
   readOnly: boolean;
+  /** Named to the agent from the start, by agents that otherwise look tools up when they need one. */
+  main?: boolean;
   run: (args: Json, ctx: Ctx) => Promise<ToolResult>;
 }
 
 interface Ctx {
-  control: Control | null;
-  os: OsFamily;
-  sleep: (ms: number) => Promise<void>;
+  /** The running app, opened if need be. */
+  app: () => Promise<Control>;
+  /** The running app, or null: nothing is opened only to be told to stop. */
+  running: () => Promise<Control | null>;
+  /** The job this agent leads now, by name. */
+  job: { id: string | null };
   /** The step that was still going when its call had to be answered, if any. */
   late: () => Promise<ToolResult> | null;
+  /** The agent's name, for the person and the journal. */
+  who: string;
 }
 
 const str = (description: string, extra: Json = {}): Json => ({ type: 'string', description, ...extra });
 const obj = (properties: Json, required: string[] = []): Json => ({ type: 'object', properties, required, additionalProperties: false });
-const SNAPSHOT = str('The snapshotId from the latest look.');
-const REF = str('An element ref from the latest look, such as e12.');
-const REQUEST = str('Optional: what this step is for, in a few words. Shown to the person and kept in the journal.');
+const PREVIEW = { type: 'boolean', description: 'Only show what would be done.' };
+const APP = str('Optional: work in this app instead of the one in front. A name or a bundle id.');
 
-const text = (t: string, isError = false, structured?: Json): ToolResult => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError: true } : {}), ...(structured ? { structuredContent: structured } : {}) });
-const WAITING =
-  'This step has not finished yet: Bungee may be waiting for the person at the computer to answer it. Do not send it again. Call result to hear how it ends.';
-const NOT_RUNNING = 'Bungee is not open, so it cannot see the screen. Ask the person to open Bungee.';
+/** No structuredContent beside it: some agents then show their model that and leave out the text. */
+const text = (t: string, isError = false): ToolResult => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError: true } : {}) });
+const WAITING = 'This has not finished yet: Bungee may still be working, or waiting for the person at the computer to answer it. Do not send it again. Call result to hear how it ends.';
+/** Longer than the half hour a task may take. */
+const TASK_MS = 31 * 60_000;
 
-/** A step for the app, or a preview of it when the app is not running. */
-async function step(ctx: Ctx, action: Json, args: Json): Promise<ToolResult> {
-  const v = validateAction(action);
-  if (!v.ok) return text(`That step is not one Bungee understands: ${v.error}.`, true);
-  const described = describeAction(v.action);
-  if (!ctx.control) return text(`Preview only, because Bungee is not open: it would ${described}. Nothing was done.`, false, { status: 'previewed' });
-  const out = await ctx.control.call<{ status: string; summary: string; question?: string }>(
-    'act',
-    {
-      action: v.action,
-      ...(typeof args.snapshotId === 'string' ? { snapshotId: args.snapshotId } : {}),
-      ...(typeof args.request === 'string' ? { request: args.request } : {}),
-      ...(args.preview === true ? { preview: true } : {}),
-    },
-    11 * 60_000,
-  );
-  const ok = out.status === 'done' || out.status === 'previewed';
-  const unsure = out.status === 'done-unconfirmed';
-  return text(out.question ?? out.summary, !ok && !unsure, { status: out.status });
+const HOW_TO_LEAD = `You lead this job, and Bungee is your eyes and hands. Below are the instructions Bungee's own model works by, then the job and the screen. Where they say to reply with JSON, call the tool act with that JSON as its arguments. Each answer of act is the next screen; you do not need look for this job. The job goes on until act says that it is over, so end it yourself with a done, ask or fail action, also when you change your mind.`;
+
+interface ShownView {
+  job?: string;
+  say: string;
+  png?: string;
+  over?: { status: string; summary: string; question?: string };
 }
 
-const PREVIEW = { type: 'boolean', description: 'Only show what Bungee would do.' };
+/** What the agent is shown: the next screen, or how the job ended. */
+function shown(r: ShownView, ctx: Ctx, hired: boolean): ToolResult {
+  if (!r.over) return { content: [{ type: 'text', text: r.say }, ...(r.png ? [{ type: 'image' as const, data: r.png, mimeType: 'image/png' }] : [])] };
+  ctx.job.id = null;
+  const { status, summary, question } = r.over;
+  const ok = status === 'done' || status === 'done-unconfirmed' || status === 'previewed' || status === 'needs-person';
+  const next = hired ? 'Stop here.' : question ? 'Ask the person, then call begin with the job and their answer.' : 'Tell the person.';
+  return text(`The job is over (${status}). ${question ?? summary} ${next}`, !ok);
+}
+
+const OUTCOME_OK = new Set(['done', 'done-unconfirmed', 'previewed', 'needs-person']);
+
+interface Outcome {
+  kind: string;
+  result?: { status?: string; summary?: string; question?: string; ok?: boolean };
+  message?: string;
+}
+
+function outcome(o: Outcome): ToolResult {
+  if (o.kind === 'refused') return text(o.message ?? 'Bungee did not do it.', true);
+  if (o.kind === 'steered') return text('Bungee was already working, so it took this as a change of course for that task.');
+  if (o.kind === 'stopped') return text('Stopped.');
+  const r = o.result;
+  if (!r) return text('Done.');
+  const status = r.status ?? (r.ok === false ? 'failed' : 'done');
+  return text(`${r.question ?? r.summary ?? ''} (${status})${r.question ? ' Ask the person, then call do_task with their answer.' : ''}`.trim(), !OUTCOME_OK.has(status));
+}
+
+const BEGIN: Tool = {
+  name: 'begin',
+  title: 'Begin a job',
+  description: 'Begin a job on this computer that you lead, step by step: anything in an app, a window or a website the person has open. Answers with how to work and the first screen. Then call act.',
+  inputSchema: obj({ job: str('The whole job, in the words of the person where you have them.'), app: APP, preview: PREVIEW }, ['job']),
+  readOnly: false,
+  main: true,
+  run: async (a, ctx) => {
+    if (typeof a.job !== 'string' || !a.job.trim()) return text('Say what the job is.', true);
+    if (ctx.job.id) return text('You already lead a job. End it first: call act with a done or fail action.', true);
+    const c = await ctx.app();
+    const r = await c.call<ShownView>('begin', { text: a.job, who: ctx.who, ...(typeof a.app === 'string' && a.app ? { app: a.app } : {}), ...(a.preview === true ? { preview: true } : {}) }, TASK_MS);
+    if (!r.over) ctx.job.id = r.job ?? null;
+    return shown(r.over ? r : { ...r, say: `${HOW_TO_LEAD}\n\n${r.say}` }, ctx, false);
+  },
+};
+
+const ACT: Tool = {
+  name: 'act',
+  title: 'Take the next steps',
+  description: 'In the job you began: say what you think, then one to eight actions. Bungee does them, checks them, and answers with the next screen, or with the end of the job.',
+  inputSchema: replySchema({ drag: true }),
+  readOnly: false,
+  main: true,
+  run: async (a, ctx) => {
+    if (!ctx.job.id) return text('You lead no job now. Call begin first.', true);
+    if (!Array.isArray(a.actions) || !a.actions.length) return text('Give at least one action, for example {"do":"done","summary":"..."}.', true);
+    return shown(await (await ctx.app()).call<ShownView>('led-reply', { job: ctx.job.id, reply: JSON.stringify(a) }, TASK_MS), ctx, false);
+  },
+};
+
+const RESULT: Tool = {
+  name: 'result',
+  title: 'Hear how it ended',
+  description: 'The outcome of what was still going when it was answered: a task of Bungee’s own, or a step that waits for the person. Call it again if it is still going.',
+  inputSchema: obj({}),
+  readOnly: true,
+  run: async (_a, ctx) => (await ctx.late()) ?? text('Nothing is still going.'),
+};
 
 const TOOLS: Tool[] = [
+  BEGIN,
+  ACT,
+  {
+    name: 'do_task',
+    title: 'Hand Bungee a whole job',
+    description: 'Give Bungee a whole job in plain words, for example "In Calculator, work out 12 × 7 and tell me the result". Bungee does it by itself with the model the person chose, and answers with what came of it. Short commands such as "scroll down" or "open TextEdit" need no model. While it works, a second call changes its course.',
+    inputSchema: obj({ task: str('What to do.'), app: APP, preview: PREVIEW }, ['task']),
+    readOnly: false,
+    main: true,
+    run: async (a, ctx) => {
+      if (typeof a.task !== 'string' || !a.task.trim()) return text('Say what to do.', true);
+      const o = await (await ctx.app()).call<Outcome>('run', { text: a.task, ...(typeof a.app === 'string' && a.app ? { app: a.app } : {}), ...(a.preview === true ? { preview: true } : {}) }, TASK_MS);
+      const said = outcome(o);
+      return o.kind === 'refused' ? text(`${o.message ?? ''} You can do this job yourself: call begin.`.trim(), true) : said;
+    },
+  },
   {
     name: 'look',
     title: 'Look at the screen',
-    description: 'Describe the front app’s window (or the named app’s) as a list of elements with refs. Refs are good for the next step only.',
-    inputSchema: obj({ app: str('Optional: an app name or bundle id to look at instead of the front app.') }),
+    description: 'See the window in front, or an app’s, without beginning a job: what is in it as a list, and a picture if you ask for one. Apps the person excluded are never shown.',
+    inputSchema: obj({ app: APP, picture: { type: 'boolean', description: 'Also send a picture of the window, when the person allows pictures.' } }),
     readOnly: true,
     run: async (a, ctx) => {
-      if (!ctx.control) return text(NOT_RUNNING, true);
-      const r = await ctx.control.call<{ snapshotId: string | null; text: string }>('look', typeof a.app === 'string' ? { app: a.app } : {}, 15_000);
-      return text(r.snapshotId ? `snapshotId: ${r.snapshotId}\n${r.text}` : r.text, false, { snapshotId: r.snapshotId });
-    },
-  },
-  {
-    name: 'screenshot',
-    title: 'Take a screenshot',
-    description: 'A picture of the front window, when the person allows screenshots. Apps Bungee does not look inside are never shown.',
-    inputSchema: obj({ app: str('Optional: an app name or bundle id.') }),
-    readOnly: true,
-    run: async (a, ctx) => {
-      if (!ctx.control) return text(NOT_RUNNING, true);
-      const r = await ctx.control.call<{ png?: string; width?: number; height?: number; refused?: string }>('screenshot', typeof a.app === 'string' ? { app: a.app } : {}, 20_000);
-      if (r.refused || !r.png) return text(r.refused ?? 'No picture could be taken.', true);
-      return { content: [{ type: 'image', data: r.png, mimeType: 'image/png' }, { type: 'text', text: `${r.width}×${r.height} pixels.` }] };
-    },
-  },
-  {
-    name: 'click',
-    title: 'Click',
-    description: 'Click an element by its ref from the latest look.',
-    inputSchema: obj({ snapshotId: SNAPSHOT, ref: REF, double: { type: 'boolean' }, right: { type: 'boolean' }, request: REQUEST, preview: PREVIEW }, ['snapshotId', 'ref']),
-    readOnly: false,
-    run: (a, ctx) => step(ctx, { do: 'click', ref: a.ref, ...(a.double === true ? { double: true } : {}), ...(a.right === true ? { right: true } : {}) }, a),
-  },
-  {
-    name: 'type',
-    title: 'Type text',
-    description: 'Type text at the caret, or into the field with this ref. Never presses Return; use press for that.',
-    inputSchema: obj({ text: str('The text to type.'), snapshotId: SNAPSHOT, ref: REF, request: REQUEST, preview: PREVIEW }, ['text']),
-    readOnly: false,
-    run: (a, ctx) => step(ctx, { do: 'type', text: a.text, ...(typeof a.ref === 'string' ? { ref: a.ref } : {}) }, a),
-  },
-  {
-    name: 'fill',
-    title: 'Fill a field',
-    description: 'Replace the whole text of a field.',
-    inputSchema: obj({ snapshotId: SNAPSHOT, ref: REF, text: str('The new text.'), request: REQUEST, preview: PREVIEW }, ['snapshotId', 'ref', 'text']),
-    readOnly: false,
-    run: (a, ctx) => step(ctx, { do: 'fill', ref: a.ref, text: a.text }, a),
-  },
-  {
-    name: 'set_checked',
-    title: 'Turn a switch or checkbox on or off',
-    description: 'Leaves it alone if it is already as asked.',
-    inputSchema: obj({ snapshotId: SNAPSHOT, ref: REF, on: { type: 'boolean' }, request: REQUEST, preview: PREVIEW }, ['snapshotId', 'ref', 'on']),
-    readOnly: false,
-    run: (a, ctx) => step(ctx, { do: 'check', ref: a.ref, on: a.on }, a),
-  },
-  {
-    name: 'choose',
-    title: 'Choose an option',
-    description: 'Choose an option in a pop-up menu or list.',
-    inputSchema: obj({ snapshotId: SNAPSHOT, ref: REF, option: str('The option’s text.'), request: REQUEST, preview: PREVIEW }, ['snapshotId', 'ref', 'option']),
-    readOnly: false,
-    run: (a, ctx) => step(ctx, { do: 'select', ref: a.ref, option: a.option }, a),
-  },
-  {
-    name: 'press',
-    title: 'Press keys',
-    description: 'Press a key or chord in the front app, such as "enter", "tab" or "cmd+s".',
-    inputSchema: obj({ keys: str('The key or chord.'), request: REQUEST, preview: PREVIEW }, ['keys']),
-    readOnly: false,
-    run: (a, ctx) => step(ctx, { do: 'key', keys: a.keys }, a),
-  },
-  {
-    name: 'scroll',
-    title: 'Scroll',
-    description: 'Scroll the front window, or the element with this ref.',
-    inputSchema: obj({ direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] }, amount: { type: 'integer', minimum: 1, maximum: 20 }, snapshotId: SNAPSHOT, ref: REF, request: REQUEST, preview: PREVIEW }, ['direction']),
-    readOnly: false,
-    run: (a, ctx) => step(ctx, { do: 'scroll', direction: a.direction, ...(typeof a.amount === 'number' ? { amount: a.amount } : {}), ...(typeof a.ref === 'string' ? { ref: a.ref } : {}) }, a),
-  },
-  {
-    name: 'open',
-    title: 'Open an app',
-    description: 'Open an app by name, or bring it to the front if it is open.',
-    inputSchema: obj({ app: str('The app’s name.'), request: REQUEST, preview: PREVIEW }, ['app']),
-    readOnly: false,
-    run: (a, ctx) => step(ctx, { do: 'open', app: a.app }, a),
-  },
-  {
-    name: 'go',
-    title: 'Open a web address',
-    description: 'Open an http or https address in the browser the person uses.',
-    inputSchema: obj({ url: str('The full address.'), app: str('A browser’s name, only when it matters which one.'), request: REQUEST, preview: PREVIEW }, ['url']),
-    readOnly: false,
-    run: (a, ctx) => step(ctx, { do: 'go', url: a.url, ...(typeof a.app === 'string' && a.app ? { app: a.app } : {}) }, a),
-  },
-  {
-    name: 'read',
-    title: 'Read an element',
-    description: 'Read the current value and state of an element from the latest look.',
-    inputSchema: obj({ snapshotId: SNAPSHOT, ref: REF }, ['snapshotId', 'ref']),
-    readOnly: true,
-    run: async (a, ctx) => {
-      if (!ctx.control) return text(NOT_RUNNING, true);
-      const r = await ctx.control.call<Json>('read-ref', { snapshotId: a.snapshotId, ref: a.ref }, 10_000);
-      return text(JSON.stringify(r), false, r);
+      const c = await ctx.app();
+      const at = typeof a.app === 'string' && a.app ? { app: a.app } : {};
+      const r = await c.call<{ text: string }>('look', at, 15_000);
+      if (a.picture !== true) return text(r.text);
+      const p = await c.call<{ png?: string; refused?: string }>('screenshot', at, 20_000);
+      return p.png ? { content: [{ type: 'text', text: r.text }, { type: 'image', data: p.png, mimeType: 'image/png' }] } : text(`${r.text}\n\nNo picture: ${p.refused ?? 'it could not be taken.'}`);
     },
   },
   {
@@ -229,119 +220,142 @@ const TOOLS: Tool[] = [
     inputSchema: obj({}),
     readOnly: true,
     run: async (_a, ctx) => {
-      if (!ctx.control) return text(NOT_RUNNING, true);
-      const apps = await ctx.control.call<{ name: string; appId: string; frontmost: boolean }[]>('apps', {}, 8000);
-      return text(apps.map((x) => `${x.name} (${x.appId})${x.frontmost ? ', in front' : ''}`).join('\n') || 'No apps.', false, { apps });
+      const apps = await (await ctx.app()).call<{ name: string; appId: string; frontmost: boolean }[]>('apps', {}, 8000);
+      return text(apps.map((x) => `${x.name} (${x.appId})${x.frontmost ? ', in front' : ''}`).join('\n') || 'No apps.');
     },
   },
-  {
-    name: 'wait',
-    title: 'Wait',
-    description: 'Wait a moment for the screen to settle, up to 10 seconds.',
-    inputSchema: obj({ ms: { type: 'integer', minimum: 0, maximum: 10_000 } }, ['ms']),
-    readOnly: true,
-    run: async (a, ctx) => {
-      const ms = Math.max(0, Math.min(10_000, typeof a.ms === 'number' && Number.isFinite(a.ms) ? Math.round(a.ms) : 0));
-      await ctx.sleep(ms);
-      return text(`Waited ${ms} ms.`);
-    },
-  },
-  {
-    name: 'command',
-    title: 'Run a short command',
-    description: 'Run one of Bungee’s instant commands with no model, such as "scroll down", "zoom in", "new tab", "open TextEdit".',
-    inputSchema: obj({ text: str('The command.'), preview: PREVIEW }, ['text']),
-    readOnly: false,
-    run: async (a, ctx) => {
-      const said = typeof a.text === 'string' ? a.text.trim() : '';
-      const m = matchInstant(said, { os: ctx.os });
-      if (!m) return text(`"${said}" is not one of Bungee’s short commands.`, true);
-      if (m.steps.some((s) => s.kind === 'control')) return text('Use the stop and snap_back tools for that.', true);
-      if (!ctx.control) return text(`Preview only, because Bungee is not open: it would ${m.command.summary.toLowerCase()}. Nothing was done.`, false, { status: 'previewed' });
-      const out = await ctx.control.call<{ kind: string; result?: { status: string; summary: string }; message?: string }>('run', { text: said, instantOnly: true, ...(a.preview === true ? { preview: true } : {}) }, 11 * 60_000);
-      if (out.kind !== 'instant' || !out.result) return text(out.message ?? 'Bungee did not run it.', true);
-      const ok = out.result.status === 'done' || out.result.status === 'previewed' || out.result.status === 'done-unconfirmed';
-      return text(out.result.summary, !ok, { status: out.result.status });
-    },
-  },
-  {
-    name: 'result',
-    title: 'Hear how a step ended',
-    description: 'The outcome of a step that was still waiting when it was answered, for example for the person’s approval. Call it again if the step is still waiting.',
-    inputSchema: obj({}),
-    readOnly: true,
-    run: async (_a, ctx) => (await ctx.late()) ?? text('No step is waiting.'),
-  },
+  RESULT,
   {
     name: 'stop',
     title: 'Stop Bungee',
-    description: 'Stop whatever Bungee is doing.',
+    description: 'Stop whatever Bungee is doing, at once.',
     inputSchema: obj({}),
     readOnly: false,
     run: async (_a, ctx) => {
-      if (!ctx.control) return text('Bungee is not running.');
-      await ctx.control.call('stop', {}, 10_000);
+      const c = await ctx.running();
+      if (!c) return text('Bungee is not running.');
+      await c.call('stop', {}, 10_000);
+      ctx.job.id = null;
       return text('Stopped.');
     },
   },
   {
     name: 'snap_back',
     title: 'Snap back',
-    description: 'Put back what the last task changed: all of it, only its last step, or back to just after a step number.',
+    description: 'Put back what the last job changed: all of it, only its last step, or back to just after a step number.',
     inputSchema: obj({ how: { type: 'string', enum: ['task', 'step', 'to'] }, step: { type: 'integer', minimum: 0 } }),
     readOnly: false,
     run: async (a, ctx) => {
       const how = a.how === 'step' || a.how === 'to' ? a.how : 'task';
       if (how === 'to' && (typeof a.step !== 'number' || !Number.isInteger(a.step))) return text('Say which step to go back to.', true);
-      if (!ctx.control) return text('Preview only, because Bungee is not open: nothing to snap back.', false, { status: 'previewed' });
-      const out = await ctx.control.call<{ kind: string; result?: { status?: string; summary?: string }; message?: string }>('snap-back', { how, ...(how === 'to' ? { step: a.step } : {}) }, 5 * 60_000);
-      if (out.kind === 'refused') return text(out.message ?? 'Bungee could not snap back.', true);
-      return text(out.result?.summary ?? 'Snapped back.', false, out.result ? { status: out.result.status ?? 'done' } : undefined);
+      const out = await (await ctx.app()).call<Outcome>('snap-back', { how, ...(how === 'to' ? { step: a.step } : {}) }, 5 * 60_000);
+      return out.kind === 'refused' ? text(out.message ?? 'Bungee could not snap back.', true) : text(out.result?.summary ?? 'Snapped back.', out.result?.ok === false);
     },
   },
   {
     name: 'status',
     title: 'Status',
-    description: 'Whether Bungee is open and what it is doing.',
+    description: 'Whether Bungee is open and ready, what it is doing, and what the person still has to turn on.',
     inputSchema: obj({}),
     readOnly: true,
     run: async (_a, ctx) => {
-      if (!ctx.control) return text('Bungee is not open. Steps run in Preview mode only.', false, { running: false });
-      const s = await ctx.control.call<Json>('status', {}, 5000);
-      return text(JSON.stringify(s), false, { running: true, ...s });
+      const c = await ctx.running();
+      if (!c) return text('Bungee is not open. The first call that needs it opens it.');
+      const s = await c.call<{ busy?: boolean; state?: string; mode?: string; version?: string; model?: { label?: string; problem?: string | null } | null; asking?: { action: string }[] }>('status', {}, 5000);
+      const p = await c.call<Record<string, string>>('permissions', {}, 5000).catch((): Record<string, string> => ({}));
+      const off = Object.entries({ accessibility: 'Accessibility', screenRecording: 'Screen Recording' }).filter(([k]) => p[k] === 'denied' || p[k] === 'not-determined').map(([, v]) => v);
+      return text(
+        [
+          `Bungee ${s.version ?? ''} is open and ${s.busy ? `working: ${s.state ?? ''}` : 'ready'}.`,
+          s.asking?.length ? `It is waiting for the person to answer: ${s.asking.map((x) => x.action).join(', ')}.` : '',
+          off.length ? `Not allowed yet: ${off.join(' and ')}. The person turns it on for Bungee in System Settings, under Privacy & Security.` : '',
+          s.model?.problem ? `do_task can only run short commands, because: ${s.model.problem} begin and act work without a model.` : s.model?.label ? `do_task uses ${s.model.label}.` : '',
+          s.mode === 'preview' ? 'It is in Preview mode, so it only shows what it would do.' : '',
+        ].filter(Boolean).join('\n'),
+      );
     },
   },
 ];
 
-export function toolList(): Json[] {
-  return TOOLS.map((t) => ({
+/** The two tools of an agent that Bungee gave a job to. The job is known, so begin asks for nothing. */
+const JOB_TOOLS = (job: string): Tool[] => [
+  {
+    ...BEGIN,
+    description: 'Begin the job Bungee gave you. Answers with how to work, the job and the first screen. Then call act.',
+    inputSchema: obj({}),
+    run: async (_a, ctx) => {
+      const r = await (await ctx.app()).call<ShownView>('led-look', { job }, TASK_MS);
+      return shown(r.over ? r : { ...r, say: `${HOW_TO_LEAD}\n\n${r.say}` }, ctx, true);
+    },
+  },
+  {
+    ...ACT,
+    run: async (a, ctx) => {
+      if (!Array.isArray(a.actions) || !a.actions.length) return text('Give at least one action, for example {"do":"done","summary":"..."}.', true);
+      return shown(await (await ctx.app()).call<ShownView>('led-reply', { job, reply: JSON.stringify(a) }, TASK_MS), ctx, true);
+    },
+  },
+  RESULT,
+];
+
+export function toolList(tools: readonly Tool[] = TOOLS): Json[] {
+  return tools.map((t) => ({
     name: t.name,
     title: t.title,
     description: t.description,
     inputSchema: t.inputSchema,
     annotations: { title: t.title, readOnlyHint: t.readOnly, openWorldHint: false, ...(t.readOnly ? {} : { destructiveHint: false }) },
+    ...(t.main ? { _meta: { 'anthropic/alwaysLoad': true } } : {}),
   }));
+}
+
+/** The agent's name as people know it, from the name its client gives. */
+function nameOf(client: unknown): string {
+  const n = client && typeof client === 'object' ? (client as { name?: unknown; title?: unknown }) : {};
+  const said = typeof n.title === 'string' && n.title ? n.title : typeof n.name === 'string' ? n.name : '';
+  const known = [/claude/i, /codex/i, /antigravity|agy/i].findIndex((x) => x.test(said));
+  return ['Claude Code', 'Codex', 'Antigravity'][known] ?? (said.replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 40) || 'A connected agent');
 }
 
 /** Serves MCP on the given streams until the input ends. */
 export async function serveMcp(o: McpServerOptions): Promise<void> {
   const log = o.log ?? (() => undefined);
-  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const tools = o.job ? JOB_TOOLS(o.job) : TOOLS;
+  const job: Ctx['job'] = { id: null };
+  let who = 'A connected agent';
   let control: Control | null = null;
   let connecting: Promise<Control | null> | null = null;
+  let opening: Promise<Control> | null = null;
 
-  const reach = async (): Promise<Control | null> => {
+  /** What Bungee's own task has done so far, for an agent that has to wait for it. */
+  let soFar: string[] = [];
+  let onStep: ((line: string) => void) | null = null;
+  const use = (c: Control): Control => {
+    control = c;
+    c.onEvent?.((ev) => {
+      const e = ev.ev === 'engine' ? (ev.e as Json | undefined) : undefined;
+      if (e?.type !== 'step' || typeof e.described !== 'string' || (e.status !== 'done' && e.status !== 'failed')) return;
+      const line = `${typeof e.label === 'string' ? e.label : e.described}${e.status === 'failed' ? ' (did not work)' : ''}`;
+      soFar.push(line);
+      onStep?.(line);
+    });
+    return c;
+  };
+
+  const running = async (): Promise<Control | null> => {
     if (control) return control;
-    connecting ??= o.connect().then(
-      (c) => {
-        control = c;
-        return c;
-      },
-      () => null,
-    );
+    connecting ??= o.connect().then((c) => c && use(c), () => null);
     const c = await connecting;
     connecting = null;
     return c;
+  };
+
+  const app = async (): Promise<Control> => {
+    const c = await running();
+    if (c) return c;
+    if (!o.open) throw new Unreachable('Bungee is not open. Ask the person to open Bungee.');
+    opening ??= o.open().then(use).finally(() => (opening = null));
+    return opening;
   };
 
   const send = (msg: Json) => o.output.write(`${JSON.stringify(msg)}\n`);
@@ -349,10 +363,10 @@ export async function serveMcp(o: McpServerOptions): Promise<void> {
   const fail = (id: unknown, code: number, message: string) => send({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
 
   /** A step whose call was answered before it ended. */
-  let late: { ends: Promise<ToolResult>; over: boolean } | null = null;
+  let late: { ends: Promise<ToolResult>; over: boolean; tool: string } | null = null;
 
   /** The step's own result, or word that it is still waiting, whichever comes in time. */
-  const inTime = async (ends: Promise<ToolResult>): Promise<ToolResult> => {
+  const inTime = async (ends: Promise<ToolResult>, tool: string): Promise<ToolResult> => {
     let timer: NodeJS.Timeout | undefined;
     const tooLong = new Promise<null>((r) => {
       timer = setTimeout(() => r(null), o.answerWithinMs ?? ANSWER_WITHIN_MS);
@@ -364,44 +378,60 @@ export async function serveMcp(o: McpServerOptions): Promise<void> {
       return ended;
     }
     if (late?.ends !== ends) {
-      const mine = { ends, over: false };
+      const mine = { ends, over: false, tool };
       late = mine;
       void ends.then(() => (mine.over = true));
     }
-    return text(WAITING, false, { status: 'waiting' });
+    return text(`${WAITING}${soFar.length ? ` So far: ${soFar.slice(-6).join('; ')}.` : ''}`);
   };
 
   const callTool = async (params: Json): Promise<ToolResult> => {
-    const tool = TOOLS.find((t) => t.name === params.name);
+    const tool = tools.find((t) => t.name === params.name);
     if (!tool) throw Object.assign(new Error(`Unknown tool ${String(params.name)}.`), { rpc: -32602 });
     const args = params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments) ? (params.arguments as Json) : {};
     // Looking takes no time worth speaking of, and stop has to get through whatever else is going on.
     if (tool.readOnly || tool.name === 'stop') return runTool(tool, args);
-    if (late && !late.over) return text(`The step before this one has not finished, so this one was not sent. ${WAITING}`, true, { status: 'waiting' });
-    return inTime(runTool(tool, args));
+    // New words for a task of Bungee's own go to that task.
+    const steers = tool.name === 'do_task' && late?.tool === 'do_task';
+    if (late && !late.over && !steers) return text(`What you asked before has not finished, so this was not sent. ${WAITING}`, true);
+    if (steers && late && !late.over) return runTool(tool, args);
+    if (tool.name === 'do_task') {
+      soFar = [];
+      const token = (params._meta as Json | undefined)?.progressToken;
+      let n = 0;
+      onStep = token === undefined ? null : (line) => send({ jsonrpc: '2.0', method: 'notifications/progress', params: { progressToken: token, progress: ++n, message: line } });
+      await running().then((c) => c?.call('subscribe')).catch(() => undefined);
+    }
+    const ended = await inTime(runTool(tool, args), tool.name);
+    // Progress may only be told of a call that is still open.
+    onStep = null;
+    return ended;
   };
 
   const runTool = async (tool: Tool, args: Json): Promise<ToolResult> => {
     for (let attempt = 0; ; attempt++) {
-      const c = await reach();
       try {
-        return await tool.run(args, { control: c, os: o.os, sleep, late: () => (late ? inTime(late.ends) : null) });
+        return await tool.run(args, { app, running, who, job, late: () => (late ? inTime(late.ends, late.tool) : null) });
       } catch (e) {
         const code = (e as { code?: string }).code;
-        // The app went away (or restarted): reach it again once.
-        if (c && code === 'closed') {
+        // The app went away (or restarted): reach it again once. A job it was doing is gone.
+        if (control && code === 'closed') {
+          control.close();
           control = null;
-          c.close();
+          job.id = null;
           // Looking twice is harmless. A step that was already sent may have happened, so it is not sent
           // again, and it is not reported as if nothing had been done.
           const again = tool.readOnly || (e as { unsent?: boolean }).unsent === true;
-          if (again && attempt === 0) continue;
-          if (!again) return text('Bungee closed during this step, so it may or may not have happened. Look again before doing anything else.', true);
+          if (again && attempt === 0 && tool.name !== 'act') continue;
+          if (!again || tool.name === 'act') return text('Bungee closed during this, so it may or may not have happened, and the job is over. Look before doing anything else.', true);
         }
         return text(e instanceof Error ? e.message : String(e), true);
       }
     }
   };
+
+  /** Calls that are not answered yet, by their id: the person pressing Escape in the agent stops Bungee too. */
+  const open = new Map<unknown, string>();
 
   const handle = async (msg: Json): Promise<void> => {
     const { id, method } = msg;
@@ -412,25 +442,34 @@ export async function serveMcp(o: McpServerOptions): Promise<void> {
       if (isRequest && !('result' in msg) && !('error' in msg)) fail(id, -32600, 'Invalid request.');
       return;
     }
-    if (!isRequest) return; // notifications: initialized, cancelled, and the like
+    if (!isRequest) {
+      const cancelled = method === 'notifications/cancelled' ? open.get(params.requestId) : undefined;
+      const works = cancelled !== undefined && (cancelled === 'result' ? late !== null && !late.over : !tools.find((t) => t.name === cancelled)?.readOnly);
+      if (works) await running().then((c) => c?.call('stop', {}, 10_000)).catch(() => undefined);
+      return;
+    }
     switch (method) {
       case 'initialize': {
         const asked = typeof params.protocolVersion === 'string' ? params.protocolVersion : '';
         const version = (PROTOCOL_VERSIONS as readonly string[]).includes(asked) ? asked : PROTOCOL_VERSIONS[0];
-        reply(id, { protocolVersion: version, capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'bungee', title: 'Bungee', version: o.version }, instructions: INSTRUCTIONS });
+        who = nameOf(params.clientInfo);
+        reply(id, { protocolVersion: version, capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'bungee', title: 'Bungee', version: o.version }, instructions: o.job ? JOB_INSTRUCTIONS : INSTRUCTIONS });
         return;
       }
       case 'ping':
         reply(id, {});
         return;
       case 'tools/list':
-        reply(id, { tools: toolList() });
+        reply(id, { tools: toolList(tools) });
         return;
       case 'tools/call':
+        open.set(id, String(params.name));
         try {
           reply(id, await callTool(params));
         } catch (e) {
           fail(id, (e as { rpc?: number }).rpc ?? -32603, e instanceof Error ? e.message : String(e));
+        } finally {
+          open.delete(id);
         }
         return;
       default:

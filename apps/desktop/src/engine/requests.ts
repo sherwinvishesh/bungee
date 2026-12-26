@@ -2,7 +2,7 @@
 // command, a model task, a change of course for the task already running, a snap back,
 // or a refusal that says why.
 
-import { matchInstant, type Engine, type InstantStep, type TaskOptions } from '@bungee/core';
+import { matchInstant, type Engine, type InstantStep, type TaskMind, type TaskOptions } from '@bungee/core';
 import type { Snapshot } from '@bungee/driver';
 import type { SnapBackHow, SubmitOptions, SubmitOutcome } from '../shared/engine-protocol';
 import { Turnstile } from './turnstile';
@@ -14,6 +14,8 @@ export interface RequestDeps {
   front(): Promise<Pick<Snapshot, 'screenLocked'> | null>;
   os: Parameters<typeof matchInstant>[1]['os'];
   taskOptions(o: SubmitOptions): Partial<TaskOptions> & { homeDir: string };
+  /** Ends a task whose agent seems to have gone home, so that the person never waits for it. Whether it did. */
+  letGo?(): boolean;
 }
 
 /** What to do with a request: an answer now, or work that has started and answers when it ends. */
@@ -35,6 +37,17 @@ export class Requests {
   private readonly deciding = new Turnstile();
 
   constructor(private readonly d: RequestDeps) {}
+
+  /** A whole job that a coding agent leads. Never a short command: the agent is the one who decides. */
+  lead(text: string, o: SubmitOptions, mind: TaskMind): Promise<SubmitOutcome> {
+    return this.deciding
+      .pass(async (): Promise<Decision> => {
+        const e = this.d.engine;
+        if (e.busy) return { now: { kind: 'refused', message: 'Bungee is working on a task. Wait for it to finish, or stop it.' } };
+        return { started: e.run(text, this.d.taskOptions(o), mind).then((result): SubmitOutcome => ({ kind: 'model', result })) };
+      })
+      .then(outcome);
+  }
 
   async submit(text: string, o: SubmitOptions): Promise<SubmitOutcome> {
     const m = matchInstant(text, { os: this.d.os });
@@ -71,6 +84,7 @@ export class Requests {
     if (m?.command.id === 'snap-back-to') return { now: { kind: 'refused', message: 'Say which step, for example "snap back to step 3".' } };
     // Words for a task in progress go to that task. A short command, a snap back or a task on
     // its last breath can't take them, so they wait the moment it needs and then start afresh.
+    if (o.source === 'person' && e.busy && this.d.letGo?.()) await e.whenIdle();
     while (e.busy) {
       if (e.steer(text, o.source)) return { now: { kind: 'steered' } };
       await e.whenIdle();

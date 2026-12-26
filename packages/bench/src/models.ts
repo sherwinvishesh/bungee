@@ -3,15 +3,18 @@
 // and are never printed.
 
 import { ProviderError, type ModelCapabilities, type ModelProvider, type ProviderInfo, type TurnEvent, type TurnRequest } from '@bungee/core';
+import type { AgentKind } from '@bungee/agents';
 import { createProvider, DEFAULT_MODEL, KEY_NEEDED, OLLAMA_URL, OllamaProvider, type ProviderConfig, type ProviderKind } from '@bungee/providers';
 import { priceFor } from './prices';
 import type { ModelFacts, Skipped } from './report';
 import type { ModelUnderTest } from './run';
 
-export const KINDS: readonly ProviderKind[] = ['ollama', 'openai', 'anthropic', 'gemini', 'openai-compatible'];
+/** The bench asks a model turn after turn. A coding agent takes a whole job, so it is measured with bungee selftest instead. */
+export type BenchKind = Exclude<ProviderKind, AgentKind>;
+export const KINDS: readonly BenchKind[] = ['ollama', 'openai', 'anthropic', 'gemini', 'openai-compatible'];
 
 /** The same names the app reads, in apps/desktop/src/main/keys.ts. */
-export const KEY_ENV: Record<ProviderKind, readonly string[]> = {
+export const KEY_ENV: Record<BenchKind, readonly string[]> = {
   ollama: [],
   openai: ['OPENAI_API_KEY'],
   anthropic: ['ANTHROPIC_API_KEY'],
@@ -21,7 +24,7 @@ export const KEY_ENV: Record<ProviderKind, readonly string[]> = {
 
 export interface ModelSpec {
   spec: string;
-  kind: ProviderKind;
+  kind: BenchKind;
   model: string;
 }
 
@@ -29,7 +32,7 @@ export interface ModelSpec {
 export function parseModel(s: string): ModelSpec {
   const at = s.indexOf(':');
   const given = (at < 0 ? s : s.slice(0, at)).trim().toLowerCase();
-  const kind = (given === 'compatible' ? 'openai-compatible' : given) as ProviderKind;
+  const kind = (given === 'compatible' ? 'openai-compatible' : given) as BenchKind;
   if (!KINDS.includes(kind)) throw new Error(`"${s}" does not start with a provider the bench knows: ${KINDS.join(', ')}.`);
   const model = (at < 0 ? '' : s.slice(at + 1)).trim() || DEFAULT_MODEL[kind];
   if (!model) throw new Error('Say which model the compatible server should use, e.g. openai-compatible:qwen3-vl-4b.');
@@ -41,7 +44,7 @@ export function defaultModels(): string[] {
   return (['ollama', 'openai', 'anthropic', 'gemini'] as const).map((k) => `${k}:${DEFAULT_MODEL[k]}`);
 }
 
-export function keyFor(kind: ProviderKind, env: NodeJS.ProcessEnv): string | null {
+export function keyFor(kind: BenchKind, env: NodeJS.ProcessEnv): string | null {
   for (const name of KEY_ENV[kind]) {
     const v = env[name]?.trim();
     if (v) return v;

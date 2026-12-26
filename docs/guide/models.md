@@ -6,7 +6,7 @@ Bungee uses the model you choose and never switches to another by itself. Change
 
 - **Private, free and simple:** a model on your computer, through Ollama or LM Studio.
 - **Longer tasks:** a cloud model with your own API key.
-- **You already pay for a coding agent:** [connect it](coding-agents.md). It brings its own model.
+- **You already have a coding agent:** let [Codex, Claude Code or Antigravity](coding-agents.md#ask-bungee) do the thinking, or type in the agent and let it use Bungee.
 
 ## What works, and how well it was checked
 

@@ -63,37 +63,46 @@ It takes the repository's owner from `gh api user` (`--owner <login>` for an org
 
 1. checks `gh auth status` and `npm whoami`, and that the npm name is free or already yours;
 2. packages the app again if the zip is missing or older than the last change to the app;
-3. writes the release list again (`scripts/release-manifest.mjs`);
-4. packs the launcher with the release's address and the list's hash built in (`scripts/pack-npm.mjs --release https://github.com/<owner>/bungee/releases/download/v<version>/ --repo <owner>/bungee --list release/bungee-release.json`), so `npx bungee-irci` needs no options;
+3. does the same for the Windows and Linux apps, and writes the release list again (`scripts/release-manifest.mjs`);
+4. packs the npm package with links to the repository (`scripts/pack-npm.mjs --repo <owner>/bungee`), and checks that Electron and the speech library are still where the package says;
 5. creates `<owner>/bungee` as a public repository if it does not exist, stops if it is not public, and pushes this commit to its `main`;
 6. tags `v<version>`, pushes the tag, and creates the release with the zip, `bungee-release.json`, `SHA256SUMS` and the npm tarball;
-7. downloads the release list and the zip from GitHub and checks both, as the launcher will; nothing goes to npm unless this passes;
-8. with `--homebrew`, the tap as in section 7;
-9. runs `npm publish` on the tarball, by its full path (npm asks for your one-time code);
-10. prints `npx bungee-irci`.
+7. with `--homebrew`, the tap as in section 7;
+8. runs `npm publish` on the tarball, by its full path (npm asks for your one-time code);
+9. prints `npx bungee-irci`.
 
 It stops before doing anything public if the working tree has changes, the app and the launcher have different versions, `origin` is another repository, the repository's `main` is not part of this commit's history, the tag is on another commit, or the npm name belongs to someone else. Steps whose result is already there are skipped, so it can be run again after a failure. **Not tested** as of 25 December 2026: `--go` against GitHub and npm. Only the dry run had been run.
 
-The tarball is about 750 KB with 248 files: the command as one readable file (`bungee.cjs`), Bungee's source as it is in git (`source`), the guides (`docs`) and two pictures. The tests and the exams stay out. `scripts/pack-npm.mjs` refuses to pack if the launcher bundles anything from `node_modules`, is larger than 1 MB, or if a file is missing from the package. `node scripts/check-release.mjs` installs it offline and checks, among other things, that a launcher packed with `--release` installs from that release with no options.
+### One package for every system
 
-### On npm alone, before the repository is public
+`bungee-irci` is the only package. It holds the command as one readable file (`bungee.cjs`), the app for Mac, Windows and Linux (`app`), Bungee's source as it is in git (`source`), the guides (`docs`) and two pictures: about 10 MB. The tests and the exams stay out.
 
-The app can be on npm too, so `npx bungee-irci` works for everyone while the repository is private. OpenAI's Codex and GitHub's Copilot are shipped this way, in larger packages than this one.
+An app is 300 to 400 MB, but nearly all of that is Electron and the speech library, which are published already. So `scripts/package.mjs` also takes each finished app apart (`scripts/make-parts.mjs`) into `release/parts/<system>/`: Bungee's own files, patches of a few hundred bytes to 400 KB for the files of Electron that were signed or renamed, and `recipe.json`, with the SHA-256 of both downloads and of every file. It puts the app together again with the launcher's own code and compares every file before it is content. On the person's computer `bungee install` does the same, so what they run is byte for byte the app that was built and signed here.
+
+`scripts/pack-npm.mjs` refuses to pack if a system is missing, if the apps were not built from the same code, if the command bundles anything from `node_modules` or is larger than 1 MB, or if a file did not make it into the package.
+
+`node scripts/check-release.mjs` installs the package offline and checks, among other things, that the Mac app comes out file for file as it was built, that a changed download and a changed package are refused, that nothing private is inside, and that a coding agent gets its tools. `--package <file>` checks another package than the one for the release.
+
+### Before the repository is public
+
+Build all four apps, pack with a number below the real one, check it, and publish it:
 
 ```sh
 node scripts/package.mjs
-node scripts/pack-npm.mjs --npm 0.0.2
-npm publish ./release/npm/bungee-irci-darwin-arm64-0.0.2.tgz --access public
-npm publish ./release/npm/bungee-irci-0.0.2.tgz --access public
+node scripts/package.mjs --windows
+node scripts/package.mjs --linux
+node scripts/package.mjs --linux --arch arm64
+node scripts/pack-npm.mjs --version 0.0.3
+node scripts/check-release.mjs --package release/bungee-irci-0.0.3.tgz
+npm publish ./release/bungee-irci-0.0.3.tgz --access public
 ```
 
-- `bungee-irci-darwin-arm64` is the Mac app, about 125 MB. **It goes first:** the other one is no use without it.
-- `bungee-irci` is the launcher. It carries the size and SHA-256 of that one package and accepts nothing else.
 - Publishing makes the source in the package readable by everyone, whatever GitHub shows.
-- npm never lets a version number be used twice, not even after `npm unpublish`. Each new build needs the next number (`0.0.3`), and `0.1.0` stays free for `scripts/release.mjs --go`.
+- npm never lets a version number be used twice, not even after `npm unpublish`. Each new build needs the next number, and `0.1.0` stays free for `scripts/release.mjs --go`.
 - npm may hold a new package until you approve it: look under **Staged Packages** on npmjs.com.
+- **0.0.2 can't install Bungee any more.** Its app was a package of its own, `bungee-irci-darwin-arm64`, which is gone from npm. `npm deprecate bungee-irci@0.0.2 "Use bungee-irci@latest"` tells whoever still has it.
 
-The parts of `npm/bungee-irci/README.md` that only one kind of launcher should carry stand between `<!-- npm -->` or `<!-- live -->` marks. Links to GitHub are refused in the first kind, because they lead nowhere until the repository is public.
+The parts of `npm/bungee-irci/README.md` that only one kind of package should carry stand between `<!-- npm -->` or `<!-- live -->` marks: `--repo` keeps the live ones. Links to GitHub are refused in the other kind, because they lead nowhere until the repository is public.
 
 ### Afterwards
 
@@ -127,7 +136,7 @@ In CI, also set `CSC_LINK` (the certificate as a base64 `.p12`) and `CSC_KEY_PAS
 
 **Not tested:** signing with a real certificate and notarising, because the project has no Developer ID certificate yet. Tested: the settings and the checks on the result, and that Electron runs under the hardened runtime with these permissions (with the library check off, which ad hoc signing needs). The first signed build is also the first time macOS checks that the speech library carries the same signature as the app, so step 4 matters.
 
-The Windows app is built into `release/windows/` and the Linux app into `release/linux/`. Both stay out of a release until they have been tested on such a machine: `scripts/release.mjs` uploads the Mac zip only, and publishes a list of whatever is in `release/`. Windows builds should be signed with an Authenticode certificate before they are offered; until then, Windows SmartScreen will warn.
+The Windows and Linux apps are in the npm package, and the installer says before it asks that they have not been tried on a real computer. The GitHub release has the Mac zip only. Windows builds should be signed with an Authenticode certificate once there is one; until then SmartScreen may warn, though not for files that Node downloaded.
 
 ## 6. Going public
 

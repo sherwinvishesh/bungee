@@ -3,13 +3,14 @@
 // back to a different provider.
 
 import type { ModelProvider, StructuredOutput } from '@bungee/core';
+import { AgentProvider, type AgentHost, type AgentKind } from '@bungee/agents';
 import { AnthropicProvider } from './anthropic';
 import { GeminiProvider } from './gemini';
 import { OllamaProvider } from './ollama';
 import { CompatibleProvider, OpenAIProvider } from './openai';
 import type { Timeouts } from './shared/http';
 
-export type ProviderKind = 'ollama' | 'openai' | 'openai-compatible' | 'anthropic' | 'gemini';
+export type ProviderKind = 'ollama' | 'openai' | 'openai-compatible' | 'anthropic' | 'gemini' | AgentKind;
 
 export interface ProviderConfig {
   kind: ProviderKind;
@@ -21,6 +22,8 @@ export interface ProviderConfig {
   contextTokens?: number;
   structuredOutput?: StructuredOutput;
   timeouts?: Partial<Timeouts>;
+  /** What a coding agent needs from the app that starts it. */
+  host?: AgentHost;
 }
 
 export const KEY_NEEDED: Record<ProviderKind, boolean> = {
@@ -29,6 +32,10 @@ export const KEY_NEEDED: Record<ProviderKind, boolean> = {
   'openai-compatible': false,
   anthropic: true,
   gemini: true,
+  // Each has a sign-in of its own.
+  'claude-code': false,
+  codex: false,
+  antigravity: false,
 };
 
 /** Defaults chosen for speed on screen tasks; see docs/adr/0006-model-providers.md. */
@@ -38,6 +45,10 @@ export const DEFAULT_MODEL: Record<ProviderKind, string> = {
   'openai-compatible': '',
   anthropic: 'claude-haiku-5-5',
   gemini: 'gemini-3.5-flash-lite',
+  // Empty: the one the agent uses by itself.
+  'claude-code': '',
+  codex: '',
+  antigravity: '',
 };
 
 export class MissingKey extends Error {
@@ -62,5 +73,10 @@ export function createProvider(c: ProviderConfig, apiKey: string | null): ModelP
       return new AnthropicProvider({ ...common, apiKey: apiKey!, baseUrl: c.baseUrl });
     case 'gemini':
       return new GeminiProvider({ ...common, apiKey: apiKey!, baseUrl: c.baseUrl });
+    case 'claude-code':
+    case 'codex':
+    case 'antigravity':
+      if (!c.host) throw new Error('A coding agent can only be used from the Bungee app.');
+      return new AgentProvider(c.kind, { model: c.model, key: apiKey, host: c.host });
   }
 }

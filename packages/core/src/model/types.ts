@@ -3,6 +3,7 @@
 
 import type { ModelCoordinateSpace } from '@bungee/driver';
 import type { ModelAction } from '../actions/types';
+import type { TaskResult } from '../engine/engine';
 
 /** Who receives what, for the "what leaves this computer" table. */
 export interface ProviderInfo {
@@ -121,4 +122,11 @@ export interface ModelProvider {
    * must never call any provider other than its own.
    */
   stream(req: TurnRequest, signal: AbortSignal): AsyncIterable<TurnEvent>;
+  /** For one that keeps a whole task in its own head, as a coding agent does: a new one for each task. */
+  forTask?(): TaskMind | undefined;
+}
+
+/** What thinks for one task, and is told when that task has ended. */
+export interface TaskMind extends ModelProvider {
+  over(result: TaskResult): void;
 }

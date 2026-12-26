@@ -10,7 +10,7 @@ Open Settings from the menu-bar icon, or from the bar.
 | **Voice** | Push-to-talk, the speech model, what happens after you speak, and spoken replies |
 | **Files** | Folders the file tools may use, and how long replaced files are kept |
 | **Permissions** | Accessibility, Screen Recording and Microphone, with a Reset if macOS is stuck |
-| **Coding agents** | The commands that connect Claude Code, Codex and Antigravity |
+| **Coding agents** | Connect or disconnect Claude Code, Codex and Antigravity |
 | **Diagnostics** | Checks, and a report of a run that went wrong |
 | **About** | The version, the data folder and the Playground |
 

@@ -6,13 +6,13 @@ import { existsSync, rmSync } from 'node:fs';
 import { release as osRelease } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
-import { appDataDir, ControlClient, ControlError, controlEndpoint, doctor, doctorText, leaveSetupMark, osKind, probeLmStudio, probeOllama, readToken, saveReport, tokenPath, type AppName, type DoctorProbes } from '@bungee/core';
-import { serveMcp } from '@bungee/mcp';
-import { AGENT_IDS, AGENT_NAMES, AgentError, agentPlace, agentState, connectAgent, connectPlan, disconnectAgent, serveCommand, type AgentPlace } from './agents';
+import { AGENT_IDS, AGENT_NAMES, AgentError, agentPlace, agentState, connectAgent, connectPlan, disconnectAgent, keepDoor, serveCommand, type AgentPlace, type Self } from '@bungee/agents';
+import { appDataDir, ControlClient, ControlError, controlEndpoint, doctor, doctorText, leaveSetupMark, probeLmStudio, probeOllama, readToken, saveReport, tokenPath, type AppName, type DoctorProbes } from '@bungee/core';
+import { serveMcp, Unreachable } from '@bungee/mcp';
 import { EXIT, exitForStatus, HELP, parseArgs, UsageError, type Command, type Parsed } from './args';
 import { nodeProbes } from './doctor';
 import { modelNameOk, pullOllama, PullError } from './models';
-import { ASK_RECORD, clearPrivacy, DEFAULT_RELEASE, DEFAULT_RELEASE_LIST, DEFAULT_RELEASE_SHA256, describeLocation, exec, findApp, FROM_SOURCE, install, LauncherError, openApp, osWords, isMainCopy, ownsPrivacy, progressBar, realArch, releaseLocation, removeApp, sizeWords, type Exec, type Place } from './launcher';
+import { addToMenu, ASK_RECORD, clearPrivacy, exec, findApp, FROM_SOURCE, install, LauncherError, openApp, osWords, isMainCopy, ownsPrivacy, partsBeside, partsFor, progressBar, realArch, reasonOf, releaseLocation, removeApp, removeFromMenu, sizeWords, type Exec, type Place } from './launcher';
 
 export * from './args';
 
@@ -36,7 +36,7 @@ export interface Io {
   /** Whether standard error is a terminal, for the progress bar. */
   tty?: boolean;
   /** Stand-ins for tests: where this is, how commands run, how the app opens. */
-  launcher?: { place?: Place; fetch?: typeof fetch; run?: Exec; open?(app: string): void; clearPrivacy?(app: string): Promise<boolean> };
+  launcher?: { place?: Place; fetch?: typeof fetch; run?: Exec; parts?: string | null; open?(app: string): void; clearPrivacy?(app: string): Promise<boolean> };
 }
 
 type Outcome =
@@ -123,7 +123,7 @@ async function runCommand(c: Command, p: Parsed, io: Io, client: ControlClient):
           if (line) io.err(`${line}\n`);
         });
       }
-      const o = await client.call<Outcome>('run', { text: c.task, preview: c.preview, ...(c.app ? { app: c.app } : {}) }, p.timeoutMs ?? 11 * 60_000);
+      const o = await client.call<Outcome>('run', { text: c.task, preview: c.preview, ...(c.app ? { app: c.app } : {}) }, p.timeoutMs ?? 31 * 60_000);
       if (o.kind === 'refused') {
         print(p, io, o, o.message);
         return EXIT.stopped;
@@ -226,13 +226,14 @@ async function runCommand(c: Command, p: Parsed, io: Io, client: ControlClient):
       const m = await client.call<{ choice: { kind: string; model: string; baseUrl?: string }; status: { label: string; where: string; endpoint: string; problem: string | null } | null }>(
         'model',
         c.set ?? {},
+        p.timeoutMs ?? 40_000,
       );
       const where = m.status?.where === 'this-computer' ? 'stays on this computer' : m.status?.where === 'cloud' ? `sends to ${m.status.endpoint}` : (m.status?.endpoint ?? '');
-      print(p, io, m, m.status?.problem ? `Model: ${m.choice.kind} ${m.choice.model}. ${m.status.problem}` : `Model: ${m.status?.label ?? m.choice.model} (${where})`);
+      print(p, io, m, m.status?.problem ? `Model: ${[m.choice.kind, m.choice.model].filter(Boolean).join(' ')}. ${m.status.problem}` : `Model: ${m.status?.label ?? m.choice.model} (${where})`);
       return m.status?.problem ? EXIT.needsPerson : EXIT.ok;
     }
     case 'model-test': {
-      const r = await client.call<{ ok: boolean; message: string }>('model-test', {}, 75_000);
+      const r = await client.call<{ ok: boolean; message: string }>('model-test', {}, 100_000);
       print(p, io, r, r.message);
       return r.ok ? EXIT.ok : EXIT.failed;
     }
@@ -336,8 +337,9 @@ export async function main(argv: string[], io: Io): Promise<number> {
       input: io.stdio.input,
       output: io.stdio.output,
       connect: () => connect(p, io, 'mcp').catch(() => null),
+      open: () => openForAgent(p, io),
+      ...(p.command.job ? { job: p.command.job } : {}),
       version: io.version,
-      os: osKind(),
       log: (line) => io.err(`${line}\n`),
     });
     return EXIT.ok;
@@ -364,6 +366,28 @@ export async function main(argv: string[], io: Io): Promise<number> {
   }
 }
 
+const OPEN_TRIES = 100;
+
+/** An agent needs Bungee and it is closed: it is opened behind whatever the person is doing. */
+async function openForAgent(p: Parsed, io: Io): Promise<ControlClient> {
+  if (p.dev || io.env.BUNGEE_DEV === '1') throw new Unreachable('Bungee Dev is not open. Ask the person to open it.');
+  const here = place(io);
+  const app = await findApp(here, io.launcher?.run ?? exec);
+  if (!app) throw new Unreachable('Bungee is not installed on this computer. Ask the person to run this in a terminal: npx bungee-irci');
+  await start(app, here, io, true);
+  for (let i = 0; i < OPEN_TRIES; i++) {
+    await new Promise((r) => setTimeout(r, 300));
+    const c = await connect(p, io, 'mcp').catch(() => null);
+    if (c) return c;
+  }
+  throw new Unreachable('Bungee was opened but does not answer. Ask the person to look at Bungee, then try again.');
+}
+
+/** What this command is and where agents will find it. */
+function self(p: Parsed, io: Io): Self {
+  return { self: io.self, execPath: process.execPath, path: io.env.PATH ?? '', dev: p.dev, dataDir: appDataDir(p.dev ? 'Bungee Dev' : 'Bungee', io.env) };
+}
+
 function place(io: Io): Place {
   if (io.launcher?.place) return io.launcher.place;
   const os = process.platform === 'darwin' || process.platform === 'win32' ? process.platform : 'linux';
@@ -375,6 +399,12 @@ function place(io: Io): Place {
     }
   };
   return { os, arch: realArch(os, process.arch, hasAppleSilicon), env: io.env, osRelease: osRelease() };
+}
+
+/** Opens the installed app. */
+async function start(app: string, here: Place, io: Io, quietly = false): Promise<void> {
+  if (io.launcher?.open) io.launcher.open(app);
+  else await openApp(app, here.os, { quietly, ...(io.launcher?.run ? { run: io.launcher.run } : {}) });
 }
 
 async function yes(p: Parsed, io: Io, question: string): Promise<boolean | null> {
@@ -412,8 +442,9 @@ async function report(c: Extract<Command, { cmd: 'report' }>, p: Parsed, io: Io,
 /** bungee connect and disconnect: Bungee's tools in a coding agent the person already uses. */
 async function connection(c: Extract<Command, { cmd: 'connect' | 'disconnect' }>, p: Parsed, io: Io): Promise<number> {
   const here = io.agents ?? agentPlace(io.env);
-  const serve = serveCommand({ self: io.self, execPath: process.execPath, path: io.env.PATH ?? '', dev: p.dev });
-  const me = serve.command === 'npx' ? 'npx bungee-irci' : 'bungee';
+  const mine = self(p, io);
+  const serve = serveCommand(mine);
+  const me = !io.self || /[\\/]_npx[\\/]/.test(io.self) ? 'npx bungee-irci' : 'bungee';
   if (c.agent === null) {
     const all = await Promise.all(AGENT_IDS.map((a) => agentState(a, here)));
     const line = (s: (typeof all)[number]) => `${s.name.padEnd(13)}${s.connected ? 'connected' : s.found ? `not connected. To connect it: ${me} connect ${s.agent}` : 'not found here'}`;
@@ -436,14 +467,15 @@ async function connection(c: Extract<Command, { cmd: 'connect' | 'disconnect' }>
       print(p, io, { agent: c.agent, serve }, connectPlan(c.agent, here, serve));
       return EXIT.ok;
     }
+    keepDoor(mine);
     await connectAgent(c.agent, here, serve);
     print(
       p,
       io,
       { agent: c.agent, connected: true, serve },
       `${name} can now use Bungee.\n\n` +
-        `1. Open Bungee, and keep it open.\n2. Start a new ${name} session.\n3. Ask for something in an app, for example: Use Bungee to open Calculator and work out 12 × 7.\n\n` +
-        `${name} does the thinking, so Bungee needs no key for this. Sending, paying, deleting for good and the like still ask you, in Bungee’s own window.\nTo undo this: ${me} disconnect ${c.agent}`,
+        `1. Start a new ${name} session.\n2. Ask for something in an app, for example: Use Bungee to open Calculator and work out 12 × 7.\n\n` +
+        `Bungee opens by itself when it is needed. ${name} does the thinking, so Bungee needs no key for this. Sending, paying, deleting for good and the like still ask you, in Bungee’s own window.\nTo undo this: ${me} disconnect ${c.agent}`,
     );
     return EXIT.ok;
   } catch (e) {
@@ -532,7 +564,10 @@ async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall
       if (!c.data) rmSync(join(data, ASK_RECORD), { force: true });
     }
     try {
-      if (app) removeApp(app, here.os);
+      if (app) {
+        removeApp(app, here.os);
+        removeFromMenu(here);
+      }
     } catch (e) {
       return fail(e);
     }
@@ -548,6 +583,15 @@ async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall
     return EXIT.ok;
   }
 
+  // Agents find Bungee through this copy, so each newer command puts itself there.
+  const keep = () => {
+    try {
+      if (!here.env.BUNGEE_INSTALL_DIR) keepDoor(self(p, io));
+    } catch (e) {
+      io.err(`Coding agents can't reach Bungee yet: ${reasonOf(e)}.\n`);
+    }
+  };
+
   if (c.cmd === 'open') {
     // Already running: bring the bar up.
     const client = await connect({ ...p, timeoutMs: 3000 }, io).catch(() => null);
@@ -562,19 +606,21 @@ async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall
     }
     const app = await findApp(here, run);
     if (app) {
-      (io.launcher?.open ?? ((a: string) => openApp(a, here.os)))(app);
+      keep();
+      await start(app, here, io);
       say({ opened: app }, `Opening ${app}`);
       return EXIT.ok;
     }
   }
 
-  const where = c.release ?? io.env.BUNGEE_RELEASE_URL ?? DEFAULT_RELEASE;
-  if (!where) {
+  const where = c.release ?? io.env.BUNGEE_RELEASE_URL ?? null;
+  const parts = io.launcher?.parts !== undefined ? io.launcher.parts : partsBeside();
+  if (!where && !parts) {
     return fail(
       new LauncherError(
         'no-release',
-        `Bungee is not installed${c.cmd === 'open' ? '' : ' by this command yet'}, and there is no public release to download yet.\n` +
-          'If you have a release (a web address or a folder with bungee-release.json), run:\n  bungee install --release <address or folder>\n' +
+        `Bungee is not installed${c.cmd === 'open' ? '' : ' by this command yet'}, and this copy of the command comes from the source, which has no app in it.\n` +
+          'The npm package has one:\n  npx bungee-irci\n' +
           'Or build it yourself: bungee install --from-source',
       ),
     );
@@ -583,12 +629,9 @@ async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall
   let barOpen = false;
   let quitFirst = false;
   try {
-    const l = releaseLocation(where);
     let last = 0;
-    const result = await install(l, here, {
-      // Only the address this launcher was published for is tied to one list. An address the person names is theirs to trust.
-      pinned: c.release === null && !io.env.BUNGEE_RELEASE_URL ? DEFAULT_RELEASE_SHA256 : null,
-      list: c.release === null && !io.env.BUNGEE_RELEASE_URL ? DEFAULT_RELEASE_LIST : null,
+    const result = await install(where ? releaseLocation(where) : partsFor(parts!, here), here, {
+      instead: io.env.BUNGEE_DOWNLOADS ? releaseLocation(io.env.BUNGEE_DOWNLOADS) : null,
       // A running Bungee is asked to quit first, so it is not replaced while it runs. A chosen install
       // folder is a test or a second copy, and the Bungee that is running is not it.
       beforeReplace: async () => {
@@ -600,9 +643,14 @@ async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall
         quitFirst = true;
         await new Promise((r) => setTimeout(r, 1500));
       },
-      confirm: async (r, f) => {
-        const untested = here.os === 'darwin' ? '' : `The ${osWords(here.os)} app is built, and has not been tested on ${osWords(here.os)}.\n`;
-        const ok = await yes(p, io, `${untested}Download Bungee ${r.version} for ${osWords(here.os)} (${here.arch}), ${sizeWords(f.size)}, from ${describeLocation(l)}, and install it for you only?`);
+      confirm: async (offer) => {
+        const system = osWords(here.os);
+        const untested = here.os === 'darwin' ? '' : `The ${system} app is built, and has not been tried on a real ${system} computer yet.\n`;
+        const list = offer.downloads.map((d) => `  ${d.what}, ${sizeWords(d.size)}, from ${d.from}\n`).join('');
+        const question = offer.own
+          ? `Bungee ${offer.version} for ${system} is in this package. It runs on two things that other projects publish, which are downloaded now and checked:\n${list}${untested}Install Bungee, for you only?`
+          : `${untested}Download Bungee ${offer.version} for ${system} (${here.arch}), ${sizeWords(offer.size)}, from ${offer.downloads[0]!.from}, and install it for you only?`;
+        const ok = await yes(p, io, question);
         if (ok === null) throw new LauncherError('needs-yes', 'Nobody is here to say yes. Add --yes to download and install without a question.');
         return ok;
       },
@@ -618,6 +666,8 @@ async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall
       run,
     });
     if (!result) return EXIT.stopped;
+    await addToMenu(result.app, here, run);
+    keep();
     // No Bungee was here before, so the person is new to it or starts over: the app opens its set-up guide.
     if (!result.replaced && isMainCopy(here)) leaveSetupMark(appDataDir('Bungee', io.env));
     // The old build's switches would show "on" and mean nothing for this one.
@@ -632,10 +682,10 @@ async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall
           : '';
     const quit = quitFirst && c.cmd !== 'open' ? ' Bungee was running and was asked to quit first: open it again with bungee.' : '';
     say(
-      { installed: result.app, version: result.release.version, sha256: result.file.sha256, ...(privacy !== null ? { privacyCleared: privacy } : {}) },
-      `Installed Bungee ${result.release.version} at ${result.app}. Its checksum matched.${lists}${quit}`,
+      { installed: result.app, version: result.version, ...(privacy !== null ? { privacyCleared: privacy } : {}) },
+      `Installed Bungee ${result.version} at ${result.app}. Every checksum matched.${lists}${quit}`,
     );
-    if (c.cmd === 'open') (io.launcher?.open ?? ((a: string) => openApp(a, here.os)))(result.app);
+    if (c.cmd === 'open') await start(result.app, here, io);
     return EXIT.ok;
   } catch (e) {
     if (barOpen) io.err('\n');

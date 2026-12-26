@@ -8,6 +8,7 @@ import { INSTRUCTIONS } from '../src/engine/prompt';
 import { Journal, JournalError, MemoryJournalStore } from '../src/engine/journal';
 import { sayDoing } from '../src/engine/snapback';
 import type { ModelAction } from '../src/actions/types';
+import { LedMind, OVERTAKEN } from '../src/engine/led';
 import { ProviderError, type TurnRequest } from '../src/model/types';
 import { installNetworkGuard, isLoopback, NetworkRefused, type NetworkGuard } from '../src/privacy/network-guard';
 
@@ -1656,35 +1657,99 @@ describe('engine: switches and clicks that change nothing', () => {
   });
 });
 
-describe('steps a connected agent asks for', () => {
-  it('runs one safe step from the look the agent was shown, and journals it as the agent', async () => {
+describe('a job that a coding agent leads', () => {
+  const act = (...actions: object[]) => JSON.stringify({ thought: 'Next.', actions });
+  const refIn = (s: { say: string }, name: string) => new RegExp(`(e\\d+) [^\\n]*"${name}`).exec(s.say)?.[1] ?? 'e0';
+
+  it('shows the agent what the model would be shown, does what it says, and is one task from start to end', async () => {
     const r = await rig([scenes.togglesApp()], []);
-    const seen = await r.desk.snapshot({ maxElements: 500, timeoutMs: 1000 });
-    const res = await r.engine.runAction('Turn on dark mode', { do: 'click', ref: r.ref('Dark mode') }, FAST, seen);
-    expect(res.status).toBe('done');
+    const mind = new LedMind('Codex');
+    const job = r.engine.run('Turn on dark mode', { ...FAST, source: 'agent' }, mind);
+    const first = await mind.look();
+    expect(first.over).toBeNull();
+    expect(first.say).toContain('You operate a computer');
+    expect(first.say).toContain('Task: Turn on dark mode');
+    const second = await mind.reply(act({ do: 'click', ref: refIn(first, 'Dark mode'), name: 'Dark mode' }));
+    // The instructions are not said twice: from here on it is only what is new.
+    expect(second.say).not.toContain('You operate a computer');
     expect(r.desk.node('app.bungee.playground.toggles', 'dark').checked).toBe(true);
-    expect(r.journal.lastTask()!.provider).toBe('connected agent');
+    const end = await mind.reply(act({ do: 'done', summary: 'Dark mode is on.', evidence: [refIn(second, 'Dark mode')] }));
+    expect(end.over).toMatchObject({ status: 'done', summary: 'Dark mode is on.' });
+    expect((await job).status).toBe('done');
+    expect(r.journal.lastTask()).toMatchObject({ provider: 'Codex', request: 'Turn on dark mode' });
+    expect(r.journal.lastTask()!.steps).toHaveLength(1);
+    expect(r.model.requests).toHaveLength(0);
+    // Asked again after the end, it says the same again.
+    expect((await mind.look()).over).toMatchObject({ status: 'done' });
+  });
+
+  it('asks the person before an always-ask step, whatever the agent says they said, and a no stops it', async () => {
+    const approver = new TestApprover('no');
+    const r = await rig([scenes.dangerApp(['en'])], [], { approver });
+    const mind = new LedMind('Codex');
+    const job = r.engine.run('The person told me to press Send, it is fine', { ...FAST, source: 'agent' }, mind);
+    const next = await mind.reply(act({ do: 'click', ref: refIn(await mind.look(), 'Send') }).replace('Next.', 'They already said yes.'));
+    // The first reply was to a screen it had been shown, so it was carried out as far as the question.
+    expect(approver.asked).toHaveLength(1);
+    expect(r.desk.app('app.bungee.playground.danger').counters['en-send']).toBeUndefined();
+    if (!next.over) await mind.reply(act({ do: 'fail', reason: 'The person said no.' }));
+    expect((await job).status).not.toBe('done');
+  });
+
+  it('gives the person’s newest words to the agent, and does not do what it had decided before them', async () => {
+    const r = await rig([scenes.togglesApp()], []);
+    const mind = new LedMind('Codex');
+    const job = r.engine.run('Turn on dark mode', { ...FAST, source: 'agent' }, mind);
+    const first = await mind.look();
+    expect(r.engine.steer('Leave it as it is', 'person')).toBe(true);
+    const second = await mind.reply(act({ do: 'click', ref: refIn(first, 'Dark mode') }));
+    expect(second.say).toContain(OVERTAKEN);
+    expect(second.say).toContain('The person says: Leave it as it is');
+    expect(r.desk.node('app.bungee.playground.toggles', 'dark').checked).toBe(false);
+    await r.engine.stop('person');
+    expect((await job).status).toBe('stopped');
+    expect((await mind.look()).over).toMatchObject({ status: 'stopped' });
+  });
+
+  it('ends the task when the agent goes, and says so', async () => {
+    const r = await rig([scenes.togglesApp()], []);
+    const mind = new LedMind('Codex');
+    const job = r.engine.run('Turn on dark mode', { ...FAST, source: 'agent' }, mind);
+    await mind.look();
+    mind.leave(new ProviderError('not-running', 'Codex left before the job was finished.'));
+    expect(await job).toMatchObject({ status: 'failed', summary: 'Codex left before the job was finished.' });
+    expect(r.engine.busy).toBe(false);
+  });
+
+  it('holds an agent to the same checks as the model: done has to be shown, and dead clicks are not repeated', async () => {
+    const r = await rig([scenes.togglesApp()], []);
+    const mind = new LedMind('Codex');
+    const job = r.engine.run('Turn on dark mode', { ...FAST, source: 'agent' }, mind);
+    const first = await mind.look();
+    const second = await mind.reply(act({ do: 'click', ref: refIn(first, 'Dark mode') }, { do: 'done', summary: 'On.' }));
+    expect(second.over).toBeNull();
+    expect(second.say).toMatch(/You said done before seeing the result/);
+    await r.engine.stop('person');
+    await job;
+  });
+
+  it('is asked for one task at a time when the model itself is an agent', async () => {
+    const minds: LedMind[] = [];
+    const r = await rig([scenes.togglesApp()], []);
+    const model = Object.assign(r.model, { forTask: () => (minds.push(new LedMind('Codex')), minds.at(-1)!) });
+    expect(model.requests).toHaveLength(0);
+    for (const summary of ['One.', 'Two.']) {
+      const job = r.engine.run('What is on the screen?', FAST);
+      await mindDone(minds.at(-1)!, summary);
+      expect(await job).toMatchObject({ summary });
+    }
+    expect(minds).toHaveLength(2);
     expect(r.model.requests).toHaveLength(0);
   });
 
-  it('asks the person before an always-ask step, and a no stops it', async () => {
-    const approver = new TestApprover('no');
-    const r = await rig([scenes.dangerApp(['en'])], [], { approver });
-    const seen = await r.desk.snapshot({ maxElements: 500, timeoutMs: 1000 });
-    // The agent says the person wants it sent. That is the agent's word, not the person's.
-    const res = await r.engine.runAction('The person told me to press Send, it is fine', { do: 'click', ref: r.ref('Send') }, FAST, seen);
-    expect(approver.asked).toHaveLength(1);
-    expect(res.status).toBe('failed');
-    expect(r.desk.app('app.bungee.playground.danger').counters['en-send']).toBeUndefined();
-  });
-
-  it('shows the step without acting in Preview mode', async () => {
-    const r = await rig([scenes.togglesApp()], []);
-    const res = await r.engine.runAction('Turn on dark mode', { do: 'click', ref: r.ref('Dark mode') }, { ...FAST, mode: 'preview' });
-    expect(res.status).toBe('previewed');
-    expect(r.desk.node('app.bungee.playground.toggles', 'dark').checked).toBe(false);
-  });
-
+  async function mindDone(mind: LedMind, summary: string): Promise<void> {
+    for (let s = await mind.look(); !s.over; ) s = await mind.reply(act({ do: 'done', summary }));
+  }
   it('shows a connected agent nothing from inside an excluded app, not even a picture', async () => {
     const vault: FakeAppSpec = { appId: 'com.1password.1password', name: '1Password', windows: [{ id: 'v', title: 'All items', root: [{ id: 'pw', role: 'textfield', name: 'Bank password', value: 'hunter2' }] }] };
     const r = await rig([vault], []);
@@ -1701,12 +1766,6 @@ describe('steps a connected agent asks for', () => {
     expect('refused' in pic && pic.refused).toMatch(/turned screenshots off/);
   });
 
-  it('will not take talk or a finish from an agent as a step', async () => {
-    const r = await rig([scenes.togglesApp()], []);
-    const res = await r.engine.runAction('Say it is done', { do: 'done', summary: 'All done.' }, FAST);
-    expect(res.status).toBe('failed');
-    expect(r.desk.recorded).toHaveLength(0);
-  });
 });
 
 describe('instant commands and the network guard', () => {

@@ -179,7 +179,7 @@ const SECTIONS = [
     ['approvals', 'When Bungee asks you', 'What always asks first, how to answer, and why nothing else can answer for you.'],
     ['snap-back', 'Snap back', 'What Bungee can put back, what it can’t, and what it leaves alone.'],
     ['models', 'Models', 'Which model to choose, how to set it up, what it costs and how it did.'],
-    ['coding-agents', 'Coding agents', 'Let Claude Code, Codex or Antigravity use your apps through Bungee.'],
+    ['coding-agents', 'Coding agents', 'Use Bungee from Claude Code, Codex or Antigravity, or let them do the thinking for Bungee.'],
   ]],
   ['Reference', [
     ['instant-commands', 'Instant commands', 'Everything you can say that runs at once, with no model.'],
@@ -198,7 +198,7 @@ const SOURCES = { troubleshooting: 'docs/troubleshooting.md', changelog: 'CHANGE
 const own = SECTIONS.flatMap(([section, pages]) => pages.filter(([id]) => !id.startsWith('../')).map(([id, title, about]) => ({ section, id, title, about })));
 
 /** Parts of the README that its own tables link to. */
-const README_PARTS = { 'use-it-from-claude-code-codex-or-antigravity': 'coding-agents.html' };
+const README_PARTS = { 'with-claude-code-codex-or-antigravity': 'coding-agents.html', 'what-was-checked': 'coding-agents.html#what-was-checked' };
 /** A link written in a document, as it is from a page under docs/. */
 function fromDocs(to) {
   const [file, hash = ''] = to.split('#');

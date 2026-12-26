@@ -3,7 +3,7 @@
 
 import { contextBridge, ipcRenderer } from 'electron';
 import { SETTINGS } from '../shared/ipc';
-import type { DiagnosticsView, ExcludedAnswer, FolderAnswer, KeyCheck, ModelChoice, ProbeView, SettingsView } from '../shared/models';
+import type { AgentsAnswer, DiagnosticsView, ExcludedAnswer, FolderAnswer, KeyCheck, ModelChoice, ProbeView, SettingsView } from '../shared/models';
 
 contextBridge.exposeInMainWorld('bungee', {
   get: (): Promise<SettingsView> => ipcRenderer.invoke(SETTINGS.get),
@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('bungee', {
   excludeApp: (name: string): Promise<ExcludedAnswer> => ipcRenderer.invoke(SETTINGS.setExcluded, { add: String(name ?? '') }),
   includeApp: (name: string): Promise<ExcludedAnswer> => ipcRenderer.invoke(SETTINGS.setExcluded, { remove: String(name ?? '') }),
   setCostCap: (usd: number): Promise<SettingsView> => ipcRenderer.invoke(SETTINGS.setCostCap, { usd: Number(usd) }),
+  agents: (): Promise<AgentsAnswer> => ipcRenderer.invoke(SETTINGS.agents),
+  connectAgent: (agent: string, on: boolean): Promise<AgentsAnswer> => ipcRenderer.invoke(SETTINGS.connectAgent, { agent: String(agent), on: on === true }),
   diagnostics: (): Promise<DiagnosticsView> => ipcRenderer.invoke(SETTINGS.diagnostics),
   setVoice: (v: { talk?: boolean; afterSpeaking?: string; spokenReplies?: boolean }): Promise<SettingsView> =>
     ipcRenderer.invoke(SETTINGS.setVoice, {

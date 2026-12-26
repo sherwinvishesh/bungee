@@ -282,6 +282,9 @@ export const SETTINGS = {
   /** Adds an app to, or removes one from, the person's excluded list. */
   setExcluded: 'settings:set-excluded',
   setCostCap: 'settings:set-cost-cap',
+  /** The coding agents on this computer and whether each can use Bungee; and turning that on or off for one. */
+  agents: 'settings:agents',
+  connectAgent: 'settings:connect-agent',
   /** Runs the same checks as `bungee doctor`. */
   diagnostics: 'settings:diagnostics',
   /** Main to window: the settings changed somewhere else. */

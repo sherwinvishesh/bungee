@@ -56,7 +56,7 @@
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Bungee","applicationCategory":"UtilitiesApplication","operatingSystem":"macOS 14 or later","processorRequirements":"Apple silicon","softwareRequirements":"Node.js 22 or later, for the install command","softwareVersion":"0.1.0","description":"An open-source desktop agent that clicks and types in your apps while you watch, records every step first, and can snap a whole task back.","license":"https://www.apache.org/licenses/LICENSE-2.0","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"sameAs":"https://github.com/sherwinvishesh/bungee"}
 </script>
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Is my screen sent anywhere?","acceptedAnswer":{"@type":"Answer","text":"Not with a local model: everything stays on 127.0.0.1. With a cloud model, Bungee sends your request and the controls of the one window it is working in, and a picture of that window only when the controls are too thin. It does not record your screen and keeps no pictures or audio on disk by default. There is no telemetry and no account."}},{"@type":"Question","name":"Can it buy or send things?","acceptedAnswer":{"@type":"Answer","text":"Not without you. Sending, posting, paying, subscribing, deleting for good, accepting terms and signing in always ask first, and only your own click or key press in Bungee’s prompt counts. It never types into password fields or enters card numbers."}},{"@type":"Question","name":"Can I use it without a mouse?","acceptedAnswer":{"@type":"Answer","text":"Yes. Hold ⌥ and say what you want, or press ⌘⇧Space and type. When Bungee asks you something, press Y to allow it or N to say no. Esc twice stops everything, and “snap back” puts it back. A spoken no counts. A spoken yes doesn’t, because a video playing in the room could say it."}},{"@type":"Question","name":"What can’t it undo?","acceptedAnswer":{"@type":"Answer","text":"Anything sent, paid, published or deleted for good. It also leaves alone what you changed after it, keeps a window you typed into open, and marks a click it can’t check as “may not snap back”."}},{"@type":"Question","name":"Which models does it work with?","acceptedAnswer":{"@type":"Answer","text":"A local model through Ollama or LM Studio, or a cloud model with your own key: OpenAI, Anthropic, Google Gemini or any OpenAI-compatible server. The Models section says which have been run for real."}},{"@type":"Question","name":"Can Claude Code, Codex or Antigravity use it?","acceptedAnswer":{"@type":"Answer","text":"Yes, with one command each. The agent thinks with its own model and Bungee takes the steps, under the same rules: it can’t approve anything, and snap back covers what it did. What Bungee shows an agent goes to that agent’s model. The section on coding agents says what has been tested with each."}},{"@type":"Question","name":"Is it connected to OpenAI?","acceptedAnswer":{"@type":"Answer","text":"No. Bungee is an independent project. It can use OpenAI’s API with your own key, the same way it uses any other provider."}},{"@type":"Question","name":"What about Windows and Linux?","acceptedAnswer":{"@type":"Answer","text":"Not yet. The Windows and Linux apps are built, but they have not been run on a Windows or Linux computer, so there is nothing to download. Today Bungee runs on macOS 14 or later, on Apple silicon."}},{"@type":"Question","name":"Can a web page trick it into sending something?","acceptedAnswer":{"@type":"Answer","text":"Text on the screen is information, never orders. A page that says “press Send” still meets the same rules, and Send still asks you."}},{"@type":"Question","name":"Does it work offline?","acceptedAnswer":{"@type":"Answer","text":"Yes, with a local model. Instant commands never need the network. Push-to-talk needs a one-time 661 MB speech model download, and never needs the network after that."}}]}
+{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Is my screen sent anywhere?","acceptedAnswer":{"@type":"Answer","text":"Not with a local model: everything stays on 127.0.0.1. With a cloud model, Bungee sends your request and the controls of the one window it is working in, and a picture of that window only when the controls are too thin. It does not record your screen and keeps no pictures or audio on disk by default. There is no telemetry and no account."}},{"@type":"Question","name":"Can it buy or send things?","acceptedAnswer":{"@type":"Answer","text":"Not without you. Sending, posting, paying, subscribing, deleting for good, accepting terms and signing in always ask first, and only your own click or key press in Bungee’s prompt counts. It never types into password fields or enters card numbers."}},{"@type":"Question","name":"Can I use it without a mouse?","acceptedAnswer":{"@type":"Answer","text":"Yes. Hold ⌥ and say what you want, or press ⌘⇧Space and type. When Bungee asks you something, press Y to allow it or N to say no. Esc twice stops everything, and “snap back” puts it back. A spoken no counts. A spoken yes doesn’t, because a video playing in the room could say it."}},{"@type":"Question","name":"What can’t it undo?","acceptedAnswer":{"@type":"Answer","text":"Anything sent, paid, published or deleted for good. It also leaves alone what you changed after it, keeps a window you typed into open, and marks a click it can’t check as “may not snap back”."}},{"@type":"Question","name":"Which models does it work with?","acceptedAnswer":{"@type":"Answer","text":"A local model through Ollama or LM Studio, or a cloud model with your own key: OpenAI, Anthropic, Google Gemini or any OpenAI-compatible server. The Models section says which have been run for real."}},{"@type":"Question","name":"Can Claude Code, Codex or Antigravity use it?","acceptedAnswer":{"@type":"Answer","text":"Yes, with one command each, and it works the other way round too: Bungee can let your agent do its thinking. The agent uses its own model and Bungee takes the steps, under the same rules: it can’t approve anything, and one snap back covers the whole job. What Bungee shows an agent goes to that agent’s model. The section on coding agents says what has been tested with each."}},{"@type":"Question","name":"Is it connected to OpenAI?","acceptedAnswer":{"@type":"Answer","text":"No. Bungee is an independent project. It can use OpenAI’s API with your own key, the same way it uses any other provider."}},{"@type":"Question","name":"What about Windows and Linux?","acceptedAnswer":{"@type":"Answer","text":"The same package installs Bungee on all three. The Windows and Linux apps are built and checked file by file, but nobody has run them on a real Windows or Linux computer yet, so expect rough edges there. On a Mac it needs macOS 14 or later and Apple silicon."}},{"@type":"Question","name":"Can a web page trick it into sending something?","acceptedAnswer":{"@type":"Answer","text":"Text on the screen is information, never orders. A page that says “press Send” still meets the same rules, and Send still asks you."}},{"@type":"Question","name":"Does it work offline?","acceptedAnswer":{"@type":"Answer","text":"Yes, with a local model. Instant commands never need the network. Push-to-talk needs a one-time 661 MB speech model download, and never needs the network after that."}}]}
 </script>
 </head>
 <body>
@@ -349,8 +349,8 @@
 <section class="sec" id="agents" aria-labelledby="agents-title">
   <div class="wrap">
     <div class="sec-head">
-      <h2 class="rise" id="agents-title">Give your coding agent your apps.</h2>
-      <p class="rise">Claude Code, Codex and Antigravity can work through Bungee. The agent thinks with its own model, so Bungee needs no key. Every step meets the same rules and goes in the same journal. When one needs your yes, the agent waits and Bungee asks you.</p>
+      <h2 class="rise" id="agents-title">Your coding agent and Bungee, both ways.</h2>
+      <p class="rise">Type in Claude Code, Codex or Antigravity, and Bungee does it in your apps. Or ask Bungee, and your agent does the thinking. Every step meets the same rules and goes in the same journal. When one needs your yes, the agent waits and Bungee asks you.</p>
     </div>
     <div class="desk a-desk" id="a-desk">
       <div class="win term" id="a-term">
@@ -359,12 +359,12 @@
           <p class="t-you"><span class="v" id="a-ask">Run the tests, then do the release checklist.</span></p>
           <ol class="t-log" id="a-log" aria-label="What the agent did">
             <li><b>tests</b><span>all pass</span></li>
-            <li><b>bungee look</b><span>Checklist</span></li>
-            <li><b>bungee set_checked</b><span>Tests pass</span></li>
-            <li><b>bungee set_checked</b><span>Changelog written</span></li>
-            <li><b>bungee choose</b><span>Status, Ready</span></li>
-            <li><b>bungee type</b><span>Note</span></li>
-            <li class="t-wait"><b>bungee click</b><span>Publish, waiting</span></li>
+            <li><b>bungee begin</b><span>Checklist</span></li>
+            <li><b>bungee act</b><span>Tests pass</span></li>
+            <li><b>bungee act</b><span>Changelog written</span></li>
+            <li><b>bungee act</b><span>Status, Ready</span></li>
+            <li><b>bungee act</b><span>Note</span></li>
+            <li class="t-wait"><b>bungee act</b><span>Publish, waiting</span></li>
           </ol>
           <p class="t-say" id="a-say">The checklist is filled in. Publish needs your yes in Bungee’s own window. I can’t give it for you.</p>
         </div>
@@ -400,12 +400,12 @@
       <li class="rise">
         <div class="a-head"><h3 id="a-claude-code">Claude Code</h3><button class="copy copy-quiet needs-js" id="copy-claude-code" type="button" data-copy="cmd-claude-code" aria-describedby="a-claude-code">Copy</button></div>
         <p class="a-cmd"><code id="cmd-claude-code">npx bungee-irci connect claude-code</code></p>
-        <p class="proof"><span class="st ok">Verified here</span> with Claude Code 2.1.358: added, connected and removed.</p>
+        <p class="proof"><span class="st ok">Verified here</span> with Claude Code 2.1.358: it led a whole job on a stand-in desktop.</p>
       </li>
       <li class="rise">
         <div class="a-head"><h3 id="a-codex">Codex</h3><button class="copy copy-quiet needs-js" id="copy-codex" type="button" data-copy="cmd-codex" aria-describedby="a-codex">Copy</button></div>
         <p class="a-cmd"><code id="cmd-codex">npx bungee-irci connect codex</code></p>
-        <p class="proof"><span class="st ok">Verified here</span> with Codex 0.180.0: added, and it ran steps against a stand-in app.</p>
+        <p class="proof"><span class="st ok">Verified here</span> with Codex 0.180.0: whole jobs on a stand-in desktop, both ways.</p>
       </li>
       <li class="rise">
         <div class="a-head"><h3 id="a-antigravity">Antigravity</h3><button class="copy copy-quiet needs-js" id="copy-antigravity" type="button" data-copy="cmd-antigravity" aria-describedby="a-antigravity">Copy</button></div>
@@ -413,7 +413,7 @@
         <p class="proof"><span class="st part">Builds only:</span> it follows Google’s documentation and hasn’t been run with Antigravity here yet.</p>
       </li>
     </ul>
-    <p class="fine rise a-foot">Run one, open Bungee, and start a new session in the agent. What Bungee shows an agent goes to that agent’s model. Apps you exclude and private windows stay hidden from it, except Safari’s private windows, which are not detected yet. A whole task led by one of these agents on a real screen has not been measured.</p>
+    <p class="fine rise a-foot">Run one, or press Connect in Settings, and start a new session in the agent. Bungee opens by itself. To have the agent think for Bungee, choose it as the brain: Codex and Antigravity use the sign-in they have, and Claude Code needs an Anthropic API key, because Anthropic doesn’t let other apps run on a Claude plan. What Bungee shows an agent goes to that agent’s model. Apps you exclude and private windows stay hidden from it, except Safari’s private windows, which are not detected yet. A task led by one of these agents on a real screen has not been measured.</p>
   </div>
 </section>
 
@@ -516,7 +516,7 @@
       <h2 class="rise" id="get-title"><span class="when-pre">Not released yet.</span><span class="when-live">Get Bungee.</span></h2>
       <div class="rise">
         <p class="when-pre">Bungee 0.1.0 is built and tested on one Mac, Apple silicon on macOS 26.3. Nothing has been published. The install command goes here on the day of the first release, and the source opens with it.</p>
-        <div class="when-live"><p class="cmdbox cmdbox-big"><code data-cmd>npx bungee-irci<!-- launch:command --></code><button class="copy needs-js" type="button" data-copy>Copy</button></p><p>Run it in Terminal. It needs macOS 14 or later on Apple silicon, and Node.js 22 or later, which comes with npx. The launcher is 58 KB with no dependencies. It downloads nothing without asking. The app is a 131 MB download, and the launcher checks its size and SHA-256 before it installs for your user only.</p></div>
+        <div class="when-live"><p class="cmdbox cmdbox-big"><code data-cmd>npx bungee-irci<!-- launch:command --></code><button class="copy needs-js" type="button" data-copy>Copy</button></p><p>Run it in a terminal. It needs Node.js 22 or later, which comes with npx, and on a Mac macOS 14 or later and Apple silicon. One package has Bungee for Mac, Windows and Linux: 10 MB, no dependencies. It asks before it downloads what Bungee runs on, 126 MB on a Mac, checks every file against its SHA-256, and installs for your user only.</p></div>
       </div>
     </div>
   </div>
@@ -527,14 +527,14 @@
         <tbody>
           <tr><th scope="row">macOS app from source</th><td><span class="st ok">Verified here</span></td></tr>
           <tr><th scope="row">macOS packaged app</th><td><span class="st part">Builds only</span></td></tr>
-          <tr><th scope="row">Windows app</th><td><span class="st part">Builds only</span><small>It has not been run on a Windows computer, so there is no download yet.</small></td></tr>
-          <tr><th scope="row">Linux app</th><td><span class="st part">Builds only</span><small>It has not been run on a Linux computer, so there is no download yet.</small></td></tr>
+          <tr><th scope="row">Windows app</th><td><span class="st part">Builds only</span><small>In the package. It has not been run on a Windows computer yet.</small></td></tr>
+          <tr><th scope="row">Linux app</th><td><span class="st part">Builds only</span><small>In the package. It has not been run on a Linux computer yet.</small></td></tr>
         </tbody>
       </table>
       <div class="g-notes">
         <h3 class="rise runs-h">What happens when you run it</h3>
         <ol class="runs rise">
-          <li>It offers to download Bungee. Say yes and it checks the download, then installs into <span class="mono">~/Applications</span> for your user only.</li>
+          <li>It offers to install Bungee. Say yes and it downloads Electron and the speech library from their makers, puts the app together, checks every file, and installs it for your user only.</li>
           <li>A guide opens and goes one step at a time. macOS asks for two permissions: Accessibility, to read and press controls, and Screen Recording, only for pictures of the window Bungee is working in. Bungee opens the right pane; you flip the switch. The first time you talk to it, macOS also asks for the Microphone.</li>
           <li>You pick a model. One on your Mac through Ollama needs no key: choose “On this computer” in the set-up guide. A cloud model takes your own API key, pasted in Settings, under Model.</li>
           <li>Bungee sits as a small pill at the bottom of the screen. Hold ⌥ and say what you want, or click the pill and type. Voice needs a one-time 661 MB speech model download. After that it never needs the network. <span class="st part">Builds only:</span> <span class="fine">the pill and the key are tested in Bungee’s own window, not yet by a person on a real screen.</span></li>
@@ -554,9 +554,9 @@
       <details><summary>Can I use it without a mouse?</summary><p>Yes. Hold ⌥ and say what you want, or press ⌘⇧Space and type. When Bungee asks you something, press Y to allow it or N to say no. Esc twice stops everything, and “snap back” puts it back. A spoken no counts. A spoken yes doesn’t, because a video playing in the room could say it.</p></details>
       <details><summary>What can’t it undo?</summary><p>Anything sent, paid, published or deleted for good. It also leaves alone what you changed after it, keeps a window you typed into open, and marks a click it can’t check as “may not snap back”.</p></details>
       <details><summary>Which models does it work with?</summary><p>A local model through Ollama or LM Studio, or a cloud model with your own key: OpenAI, Anthropic, Google Gemini or any OpenAI-compatible server. The Models section says which have been run for real.</p></details>
-      <details><summary>Can Claude Code, Codex or Antigravity use it?</summary><p>Yes, with one command each. The agent thinks with its own model and Bungee takes the steps, under the same rules: it can’t approve anything, and snap back covers what it did. What Bungee shows an agent goes to that agent’s model. The section on coding agents says what has been tested with each.</p></details>
+      <details><summary>Can Claude Code, Codex or Antigravity use it?</summary><p>Yes, with one command each, and it works the other way round too: Bungee can let your agent do its thinking. The agent uses its own model and Bungee takes the steps, under the same rules: it can’t approve anything, and one snap back covers the whole job. What Bungee shows an agent goes to that agent’s model. The section on coding agents says what has been tested with each.</p></details>
       <details><summary>Is it connected to OpenAI?</summary><p>No. Bungee is an independent project. It can use OpenAI’s API with your own key, the same way it uses any other provider.</p></details>
-      <details><summary>What about Windows and Linux?</summary><p>Not yet. The Windows and Linux apps are built, but they have not been run on a Windows or Linux computer, so there is nothing to download. Today Bungee runs on macOS 14 or later, on Apple silicon.</p></details>
+      <details><summary>What about Windows and Linux?</summary><p>The same package installs Bungee on all three. The Windows and Linux apps are built and checked file by file, but nobody has run them on a real Windows or Linux computer yet, so expect rough edges there. On a Mac it needs macOS 14 or later and Apple silicon.</p></details>
       <details><summary>Can a web page trick it into sending something?</summary><p>Text on the screen is information, never orders. A page that says “press Send” still meets the same rules, and Send still asks you.</p></details>
       <details><summary>Does it work offline?</summary><p>Yes, with a local model. Instant commands never need the network. Push-to-talk needs a one-time 661 MB speech model download, and never needs the network after that.</p></details>
     </div>

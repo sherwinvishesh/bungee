@@ -3,9 +3,11 @@
 
 import { achieved } from '../../shared/measured';
 import { prettyShortcut, shortcutFromKeys, shortcutProblem } from '../../shared/shortcut';
-import { kindInfo, typedUrl, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type KeyCheck, type KindInfo, type ModelChoice, type ModelKind, type ProbeView, type SettingsView } from '../../shared/models';
+import { kindInfo, typedUrl, type AgentsAnswer, type AgentView, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type KeyCheck, type KindInfo, type ModelChoice, type ModelKind, type ProbeView, type SettingsView } from '../../shared/models';
 
 interface Bridge {
+  agents(): Promise<AgentsAnswer>;
+  connectAgent(agent: string, on: boolean): Promise<AgentsAnswer>;
   get(): Promise<SettingsView>;
   setModel(choice: ModelChoice): Promise<SettingsView>;
   setKey(kind: string, key: string, session: boolean): Promise<{ ok: boolean; message: string; view: SettingsView }>;
@@ -80,6 +82,9 @@ const WHERE: Record<ModelKind, string> = {
   anthropic: 'Cloud',
   gemini: 'Cloud',
   'openai-compatible': 'Your server',
+  codex: 'Your agent',
+  'claude-code': 'Your agent',
+  antigravity: 'Your agent',
 };
 
 let view: SettingsView | null = null;
@@ -100,6 +105,7 @@ function say(text: string, tone: '' | 'good' | 'bad' | 'warn' = ''): void {
 const GROUPS: [string, ModelKind[]][] = [
   ['Runs on your own machines', ['ollama', 'openai-compatible']],
   ['Cloud, with your API key', ['openai', 'anthropic', 'gemini']],
+  ['A coding agent you have', ['codex', 'claude-code', 'antigravity']],
 ];
 
 function renderKinds(): void {
@@ -111,7 +117,7 @@ function renderKinds(): void {
 }
 
 function kindCard(k: KindInfo): HTMLButtonElement {
-  const b = el('button', `kind ${k.needsKey ? 'cloud' : 'local'}`);
+  const b = el('button', `kind ${k.needsKey || k.agent ? 'cloud' : 'local'}`);
   b.type = 'button';
   b.setAttribute('role', 'radio');
   b.setAttribute('aria-checked', String(k.kind === draft));
@@ -175,7 +181,7 @@ function renderConfig(info: KindInfo): void {
       ? 'Leave empty to use Ollama on this computer.'
       : 'The address of a server that speaks the OpenAI Chat Completions format. Use http only on this computer or your own network.';
 
-  modelName.placeholder = info.defaultModel || 'The model name your server uses';
+  modelName.placeholder = info.agent ? 'Leave empty for the model it uses itself' : info.defaultModel || 'The model name your server uses';
   const names = new Set<string>([...info.suggestions, ...(info.kind === 'ollama' ? installed : [])]);
   modelList.replaceChildren(...[...names].map((n) => Object.assign(el('option'), { value: n })));
   modelHelp.textContent =
@@ -183,6 +189,8 @@ function renderConfig(info: KindInfo): void {
       ? installed.length
         ? `Installed here: ${installed.slice(0, 6).join(', ')}${installed.length > 6 ? '…' : ''}. A model that can see images works best.`
         : 'Install a model with Ollama first, for example: ollama pull qwen3-vl:2b-instruct'
+      : info.agent
+        ? `Bungee starts ${info.label} for each job, with Bungee’s tools and nothing else: it can’t read your files or run commands. It is slower to start than a model.`
       : info.suggestions.length
         ? `Suggested: ${info.suggestions.join(', ')}.`
         : '';
@@ -287,7 +295,7 @@ baseUrl.addEventListener('change', () => {
 apply.addEventListener('click', async () => {
   const info = kindInfo(draft);
   const model = modelName.value.trim() || info.defaultModel;
-  if (!model) {
+  if (!model && !info.agent) {
     say('Type the name of the model to use.', 'bad');
     modelName.focus();
     return;
@@ -924,18 +932,61 @@ function render(v: SettingsView): void {
   $('data-dir').textContent = v.dataDir;
 }
 
-// The commands for coding agents. Bungee's windows have no clipboard permission, so the text is
-// selected and copied the plain way; if that fails it is left selected, ready for ⌘C.
-for (const b of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
-  b.addEventListener('click', () => {
-    const picked = getSelection();
-    if (!picked) return;
-    picked.selectAllChildren($(b.dataset.copy!));
-    const ok = document.execCommand('copy');
-    if (ok) picked.removeAllRanges();
-    $('agents-msg').textContent = ok ? 'Copied. Paste it in Terminal and press Return.' : 'The command is selected. Copy it with ⌘C.';
-  });
+// ---------------------------------------------------------------------------
+// Coding agents
+
+const agentsMsg = $('agents-msg');
+
+function renderAgents(list: AgentView[]): void {
+  $('agent-list').replaceChildren(
+    ...list.map((a) => {
+      const row = el('div', 'perm');
+      const about = el('div');
+      about.append(el('strong', '', a.name), el('p', 'help', !a.found ? 'Not found on this computer.' : a.connected ? 'Ask it for something in an app, and Bungee does it.' : 'Here, and not connected yet.'));
+      const b = el('button', a.connected ? 'btn quiet' : 'btn', a.connected ? 'Disconnect' : 'Connect');
+      b.type = 'button';
+      b.disabled = !a.found;
+      b.setAttribute('aria-label', `${a.connected ? 'Disconnect' : 'Connect'} ${a.name}`);
+      b.dataset.agent = a.agent;
+      b.addEventListener('click', () => void setAgent(a, !a.connected));
+      row.append(about, el('span', `chip${a.connected ? ' good' : ''}`, a.connected ? 'Connected' : a.found ? 'Off' : 'Not here'), b);
+      return row;
+    }),
+  );
 }
+
+async function setAgent(a: AgentView, on: boolean): Promise<void> {
+  for (const b of $('agent-list').querySelectorAll('button')) b.disabled = true;
+  agentsMsg.className = 'msg';
+  agentsMsg.textContent = on ? `Connecting ${a.name}…` : `Disconnecting ${a.name}…`;
+  try {
+    const r = await bungee.connectAgent(a.agent, on);
+    renderAgents(r.agents);
+    agentsMsg.className = `msg ${r.ok ? 'good' : 'bad'}`;
+    agentsMsg.textContent = r.message;
+    $('agent-list').querySelector<HTMLButtonElement>(`[data-agent="${a.agent}"]`)?.focus();
+  } catch (err) {
+    agentsMsg.className = 'msg bad';
+    agentsMsg.textContent = plain(err);
+    void loadAgents();
+  }
+}
+
+async function loadAgents(): Promise<void> {
+  if (!$('agent-list').childElementCount) agentsMsg.textContent = 'Looking for coding agents…';
+  try {
+    renderAgents((await bungee.agents()).agents);
+    if (agentsMsg.textContent === 'Looking for coding agents…') agentsMsg.textContent = '';
+  } catch (err) {
+    agentsMsg.className = 'msg bad';
+    agentsMsg.textContent = plain(err);
+  }
+}
+
+// Asking each agent takes a moment, so it waits until the section comes into view.
+new IntersectionObserver((entries) => {
+  if (entries.some((x) => x.isIntersecting)) void loadAgents();
+}).observe($('agents'));
 
 // The rail marks the section in view.
 const links = [...document.querySelectorAll<HTMLAnchorElement>('.rail-link')];

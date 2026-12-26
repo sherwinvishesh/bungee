@@ -1,20 +1,27 @@
 // bungee connect: adding Bungee to Claude Code, Codex and Antigravity. The agents themselves are
 // stand-ins here, answering as the real commands were seen to (Claude Code 2.1.358, Codex 0.180.0).
 
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { serveCommand, type AgentRun } from '../src/agents';
+import { serveCommand, type AgentRun } from '@bungee/agents';
+import { keptProgram, readDoor } from '@bungee/core';
 import { EXIT, main, parseArgs, UsageError } from '../src/index';
 
 let home = '';
+/** This command's own file, the folder Bungee keeps its things in, and the copy of the command in it that agents run. */
+let SELF = '';
+let data = '';
+let KEPT = '';
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), 'bungee-agents-'));
+  home = realpathSync(mkdtempSync(join(tmpdir(), 'bungee-agents-')));
+  SELF = join(home, 'bungee.cjs');
+  writeFileSync(SELF, '// the command');
+  data = join(home, 'bungee-data');
+  KEPT = keptProgram(data);
 });
 afterEach(() => rmSync(home, { recursive: true, force: true }));
-
-const SELF = '/opt/tools/bin/bungee';
 
 /** Claude Code and Codex, as far as `mcp add`, `get` and `remove` go. */
 function agents(installed: ('claude' | 'codex')[], opts: { addFails?: boolean } = {}) {
@@ -37,10 +44,10 @@ function agents(installed: ('claude' | 'codex')[], opts: { addFails?: boolean } 
   return { ran, has, run };
 }
 
-async function bungee(argv: string[], run: AgentRun, self = SELF) {
+async function bungee(argv: string[], run: AgentRun, self: string | undefined = SELF) {
   let out = '';
   let err = '';
-  const code = await main(argv, { out: (s) => (out += s), err: (s) => (err += s), env: { PATH: '' }, version: 'test', self, agents: { run, home, apps: [join(home, 'Applications')] } });
+  const code = await main(argv, { out: (s) => (out += s), err: (s) => (err += s), env: { PATH: '', BUNGEE_HOME: data }, version: 'test', self, agents: { run, home, apps: [join(home, 'Applications')] } });
   return { code, out, err };
 }
 
@@ -61,23 +68,39 @@ describe('the words of the command', () => {
 });
 
 describe('the command an agent is given', () => {
-  it('is npx when Bungee was started with npx, because that folder is only a cache', () => {
-    expect(serveCommand({ self: '/Users/x/.npm/_npx/ab12/node_modules/.bin/bungee-irci', execPath: '/usr/local/bin/node', path: '' })).toEqual({ command: 'npx', args: ['-y', 'bungee-irci', 'mcp'] });
-  });
-
-  it('is otherwise this Node and this file, by a path that outlives a Node upgrade', () => {
+  it('is this Node, by a path that outlives a Node upgrade, and the copy in Bungee’s own folder', () => {
     const real = join(home, 'Cellar', 'node', '25.1.0', 'bin');
     const bin = join(home, 'bin');
     mkdirSync(real, { recursive: true });
     mkdirSync(bin);
     writeFileSync(join(real, 'node'), '');
     symlinkSync(join(real, 'node'), join(bin, 'node'));
-    expect(serveCommand({ self: SELF, execPath: join(real, 'node'), path: `/nowhere:${bin}` })).toEqual({ command: join(bin, 'node'), args: [SELF, 'mcp'] });
-    expect(serveCommand({ self: SELF, execPath: join(real, 'node'), path: '/nowhere' })).toEqual({ command: join(real, 'node'), args: [SELF, 'mcp'] });
+    // npx keeps its copies in a cache that may be emptied, so where it was started from does not matter.
+    expect(serveCommand({ self: SELF, execPath: join(real, 'node'), path: `/nowhere:${bin}`, dataDir: data })).toEqual({ command: join(bin, 'node'), args: [KEPT, 'mcp'] });
+    expect(serveCommand({ self: SELF, execPath: join(real, 'node'), path: '/nowhere', dataDir: data })).toEqual({ command: join(real, 'node'), args: [KEPT, 'mcp'] });
   });
 
   it('keeps --dev, so a development Bungee is the one reached', () => {
-    expect(serveCommand({ self: SELF, execPath: '/x/node', path: '', dev: true }).args).toEqual([SELF, 'mcp', '--dev']);
+    expect(serveCommand({ self: SELF, execPath: '/x/node', path: '', dev: true, dataDir: data }).args).toEqual([KEPT, 'mcp', '--dev']);
+  });
+
+  it('is npx when there is no file to keep', () => {
+    expect(serveCommand({ self: undefined, execPath: '/x/node', path: '', dataDir: data })).toEqual({ command: 'npx', args: ['-y', 'bungee-irci', 'mcp'] });
+  });
+
+  it('is put in Bungee’s folder when an agent is connected, for the person only, and brought up to date the next time', async () => {
+    const a = agents(['codex']);
+    expect(readDoor(data)).toBeNull();
+    await bungee(['connect', 'codex', '--preview'], a.run);
+    expect(existsSync(KEPT)).toBe(false);
+    await bungee(['connect', 'codex'], a.run);
+    expect(readFileSync(KEPT, 'utf8')).toBe('// the command');
+    expect(readDoor(data)).toMatchObject({ program: KEPT });
+    expect(statSync(join(data, 'command')).mode & 0o777).toBe(0o700);
+    writeFileSync(SELF, '// a newer command');
+    await bungee(['connect', 'codex'], a.run);
+    expect(readFileSync(KEPT, 'utf8')).toBe('// a newer command');
+    expect(readdirSync(join(data, 'command')).sort()).toEqual(['bungee.cjs', 'door.json']);
   });
 });
 
@@ -88,16 +111,16 @@ describe('Claude Code and Codex', () => {
     expect(one.code).toBe(EXIT.ok);
     expect(one.out).toMatch(/Claude Code can now use Bungee/);
     expect(a.ran.find((r) => r[2] === 'add')!.slice(0, 6)).toEqual(['claude', 'mcp', 'add', '--scope', 'user', 'bungee']);
-    expect(a.has.get('claude')!.slice(1)).toEqual([SELF, 'mcp']);
+    expect(a.has.get('claude')!.slice(1)).toEqual([KEPT, 'mcp']);
     expect((await bungee(['connect', 'codex'], a.run)).code).toBe(EXIT.ok);
-    expect(a.has.get('codex')!.slice(1)).toEqual([SELF, 'mcp']);
+    expect(a.has.get('codex')!.slice(1)).toEqual([KEPT, 'mcp']);
   });
 
   it('can be connected again, which brings the command up to date', async () => {
     const a = agents(['claude']);
-    await bungee(['connect', 'claude-code'], a.run, '/old/bungee');
+    a.has.set('claude', ['npx', '-y', 'bungee-irci', 'mcp']);
     expect((await bungee(['connect', 'claude-code'], a.run)).code).toBe(EXIT.ok);
-    expect(a.has.get('claude')).toContain(SELF);
+    expect(a.has.get('claude')).toContain(KEPT);
   });
 
   it('are never told to skip their own questions', async () => {
@@ -118,8 +141,8 @@ describe('Claude Code and Codex', () => {
     const codex = await bungee(['connect', 'codex'], agents([]).run);
     expect(codex.code).toBe(EXIT.needsPerson);
     expect(codex.err).toMatch(/\[mcp_servers\.bungee\]/);
-    const claude = await bungee(['connect', 'claude-code'], agents([]).run, '/a folder/bungee');
-    expect(claude.err).toMatch(/claude mcp add --scope user bungee -- \S+ '\/a folder\/bungee' mcp/);
+    const claude = await bungee(['connect', 'claude-code'], agents([]).run);
+    expect(claude.err).toMatch(/claude mcp add --scope user bungee -- \S+ \S+bungee\.cjs mcp/);
   });
 
   it('can be disconnected, and doing it twice is not an error', async () => {
@@ -152,7 +175,7 @@ describe('Antigravity', () => {
   it('gets its settings file, readable only by the person, when it has none yet', async () => {
     have();
     expect((await bungee(['connect', 'antigravity'], none)).code).toBe(EXIT.ok);
-    expect(read().mcpServers.bungee!.args).toEqual([SELF, 'mcp']);
+    expect(read().mcpServers.bungee!.args).toEqual([KEPT, 'mcp']);
     expect(statSync(file()).mode & 0o777).toBe(0o600);
   });
 
@@ -161,7 +184,7 @@ describe('Antigravity', () => {
     chmodSync(file(), 0o640);
     const r = await bungee(['connect', 'antigravity'], none);
     expect(r.code).toBe(EXIT.ok);
-    expect(read()).toMatchObject({ note: 1, mcpServers: { github: { command: 'npx', env: { TOKEN: 'secret-value' } }, bungee: { args: [SELF, 'mcp'], disabledTools: ['open'] } } });
+    expect(read()).toMatchObject({ note: 1, mcpServers: { github: { command: 'npx', env: { TOKEN: 'secret-value' } }, bungee: { args: [KEPT, 'mcp'], disabledTools: ['open'] } } });
     expect(read().mcpServers.bungee).not.toHaveProperty('disabled');
     expect(statSync(file()).mode & 0o777).toBe(0o640);
     expect(r.out + r.err).not.toContain('secret-value');

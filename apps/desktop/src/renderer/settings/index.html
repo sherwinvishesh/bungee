@@ -209,14 +209,11 @@
 
     <section id="agents" class="sec" aria-labelledby="h-agents">
       <h2 id="h-agents" class="sec-title"><span class="tag">07</span>Coding agents</h2>
-      <p class="lead">Let a coding agent you already use work in your apps through Bungee. It brings its own model, so Bungee needs no key for it. Sending, paying and the like still ask you, in Bungee’s own window.</p>
-      <div class="perm-list">
-        <div class="perm"><div><strong>Claude Code</strong><p class="help"><code class="cmdline" id="cmd-claude-code">npx bungee-irci connect claude-code</code></p></div><button class="btn" type="button" data-copy="cmd-claude-code" aria-label="Copy the command for Claude Code">Copy</button></div>
-        <div class="perm"><div><strong>Codex</strong><p class="help"><code class="cmdline" id="cmd-codex">npx bungee-irci connect codex</code></p></div><button class="btn" type="button" data-copy="cmd-codex" aria-label="Copy the command for Codex">Copy</button></div>
-        <div class="perm"><div><strong>Antigravity</strong><p class="help"><code class="cmdline" id="cmd-antigravity">npx bungee-irci connect antigravity</code></p></div><button class="btn" type="button" data-copy="cmd-antigravity" aria-label="Copy the command for Antigravity">Copy</button></div>
-      </div>
+      <p class="lead">Type in the coding agent you already use, and Bungee does it in your apps. The agent brings its own model, so Bungee needs no key for it. Sending, paying and the like still ask you, in Bungee’s own window.</p>
+      <div id="agent-list" class="perm-list"></div>
       <p id="agents-msg" class="msg" role="status" aria-live="polite"></p>
-      <p class="help">Run the command in Terminal once, then start a new session in that agent and keep Bungee open. What Bungee shows an agent goes to that agent’s own model, so the apps you exclude under What leaves this computer stay hidden from it too. To undo it, use <code class="cmdline">disconnect</code> in place of <code class="cmdline">connect</code>.</p>
+      <p class="help">After you connect one, start a new session in it. Bungee opens by itself when the agent needs it. What Bungee shows an agent goes to that agent’s own model, so the apps you exclude under What leaves this computer stay hidden from it too.</p>
+      <p class="help">It works the other way round as well: choose the agent under Model, and it does the thinking for what you ask Bungee. Any other agent that speaks MCP can use this command: <code class="cmdline">npx -y bungee-irci mcp</code></p>
     </section>
 
     <section id="diagnostics" class="sec" aria-labelledby="h-diagnostics">

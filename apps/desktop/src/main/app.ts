@@ -3,11 +3,14 @@
 // model itself; the engine's utility process does that.
 
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { app, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerSaveBlocker, safeStorage, shell, systemPreferences, Tray, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import { AGENT_IDS, AGENT_NAMES, agentPlace, agentState, connectAgent, disconnectAgent } from '@bungee/agents';
 import {
+  readDoor,
   appReport,
   controlEndpoint,
   ControlServer,
@@ -35,12 +38,12 @@ import {
   takeSetupMark,
 } from '@bungee/core';
 import type { PermissionState, PermissionStatus } from '@bungee/driver';
-import type { EngineConfig, EngineModel, FilesConfig, SnapBackHow, SpeechStatus, SubmitOptions, SubmitOutcome, TaskReport, Transcript } from '../shared/engine-protocol';
+import type { EngineConfig, EngineModel, FilesConfig, SnapBackHow, ShownToAgent, SpeechStatus, SubmitOptions, SubmitOutcome, TaskReport, Transcript } from '../shared/engine-protocol';
 import { APPROVE, BAR, ONBOARD, PRACTICE, REPORT, SETTINGS, type ApprovalView, type BarView, type GuideFor, type GuideState, type GuideTask, type PermissionView, type Practice, type ReportSaved, type ReportView, type TimelineRow, type TimelineView, type VoiceResult, type VoiceStart, type VoiceView } from '../shared/ipc';
 import { PRACTICE_JOBS } from '../shared/playground';
 import { plainAnswer } from '../shared/answer';
 import { beyond } from '../shared/measured';
-import { KINDS, choiceProblem, cleanUrl, kindInfo, pullable, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type KeyCheck, type LocalServerView, type KeyStatus, type ModelKind, type ModelStatus, type ProbeView, type SettingsView, type VoiceSettingsView } from '../shared/models';
+import { KINDS, choiceProblem, cleanUrl, kindInfo, pullable, type AgentsAnswer, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type KeyCheck, type LocalServerView, type KeyStatus, type ModelKind, type ModelStatus, type ProbeView, type SettingsView, type VoiceSettingsView } from '../shared/models';
 import { KeyStore, NoSecretStore } from './keys';
 import { EngineHost, EngineStopped } from './engine-host';
 import { appName, asset, dataDir, helperPath, isRelease, playgroundDataDir, speechModuleDir } from './paths';
@@ -63,8 +66,8 @@ type From = NonNullable<BarView['from']>;
 
 const APPROVAL_ARM_MS = 700;
 const APPROVAL_TIMEOUT_MS = 60_000;
-/** Longer than the engine's own ten-minute cap, so the engine always answers first. */
-const TASK_CALL_MS = 11 * 60_000;
+/** Longer than the engine's own half-hour cap, so the engine always answers first. */
+const TASK_CALL_MS = 31 * 60_000;
 
 let bar: Bar;
 let overlays: Overlays;
@@ -93,6 +96,7 @@ interface Sending {
   alone?: boolean;
   maxMs?: number;
   retry?: 'another' | 'same';
+  led?: { job: string; who: string };
 }
 /** The task now running or last run, as it was asked, for the offer to try again. */
 let lastRequest: SentRequest<From, Sending> | null = null;
@@ -347,21 +351,55 @@ async function applyFiles(): Promise<void> {
   await engine.call('set-files', { ...filesConfig() }, 5000).catch(() => undefined);
 }
 
+/** How a coding agent starts Bungee's tools: the command npx left in Bungee's folder. */
+function agentDoor(): EngineModel['door'] {
+  const d = readDoor(dataDir());
+  return d && { command: d.node, args: [d.program, 'mcp', ...(isRelease ? [] : ['--dev'])] };
+}
+
+const NO_DOOR = 'Bungee’s own command is missing, and agents need it to reach Bungee. Run this once in a terminal: npx bungee-irci connect';
+
+/** The coding agents here, and which of them can use Bungee. With `change`, connects or disconnects one first. */
+async function codingAgents(change?: { agent: (typeof AGENT_IDS)[number]; on: boolean }): Promise<AgentsAnswer> {
+  const here = agentPlace(process.env);
+  let ok = true;
+  let message = '';
+  if (change) {
+    const name = AGENT_NAMES[change.agent];
+    try {
+      const door = agentDoor();
+      if (change.on && !door) throw new Error(NO_DOOR);
+      if (change.on) await connectAgent(change.agent, here, door!);
+      else await disconnectAgent(change.agent, here);
+      message = change.on ? `${name} can now use Bungee. Start a new session in it and ask for something in an app.` : `${name} can no longer use Bungee.`;
+    } catch (e) {
+      ok = false;
+      message = e instanceof Error ? e.message : String(e);
+    }
+  }
+  return { ok, message, agents: await Promise.all(AGENT_IDS.map((a) => agentState(a, here))) };
+}
+
 function engineModel(): EngineModel {
   const choice = settings.get().model;
-  return { choice, key: kindInfo(choice.kind).needsKey || choice.kind === 'openai-compatible' ? keys.get(choice.kind) : null };
+  // Claude Code works for another app only on a key, so it gets the one for Anthropic.
+  const of = choice.kind === 'claude-code' ? 'anthropic' : choice.kind;
+  return { choice, key: kindInfo(of).needsKey || of === 'openai-compatible' ? keys.get(of) : null, door: agentDoor() };
 }
 
 function showModel(m: ModelStatus): void {
   modelStatus = m;
   const c = settings.get().model;
-  setView({ model: { label: m.problem ? kindInfo(c.kind).label : c.model, local: m.where === 'this-computer', problem: m.problem } });
+  setView({ model: { label: m.problem || kindInfo(c.kind).agent ? kindInfo(c.kind).label : c.model, local: m.where === 'this-computer', problem: m.problem } });
   pushSettings();
 }
 
+/** A coding agent is asked whether it is there and signed in, which takes it a few seconds. */
+const LEARN_MS = 30_000;
+
 async function refreshModelStatus(): Promise<void> {
   try {
-    showModel(await engine.call<ModelStatus>('model-status', {}, 5000));
+    showModel(await engine.call<ModelStatus>('model-status', {}, LEARN_MS));
   } catch {
     // The engine reports its own problems.
   }
@@ -369,7 +407,7 @@ async function refreshModelStatus(): Promise<void> {
 
 /** Tells the engine about a new model or key. Refused while a task runs. */
 async function applyModel(): Promise<void> {
-  showModel(await engine.call<ModelStatus>('set-model', { ...engineModel() }, 5000));
+  showModel(await engine.call<ModelStatus>('set-model', { ...engineModel() }, LEARN_MS));
 }
 
 // ---------------------------------------------------------------------------
@@ -943,6 +981,7 @@ async function submit(text: string, from: From, o: Sending = {}): Promise<Submit
     ...(o.alone ? { alone: true } : {}),
     ...(o.maxMs ? { maxMs: o.maxMs } : {}),
     ...(o.retry ? { retry: o.retry } : {}),
+    ...(o.led ? { led: o.led } : {}),
   };
   try {
     const out = await engine.call<SubmitOutcome>('submit', { text, options }, TASK_CALL_MS);
@@ -1467,11 +1506,11 @@ function registerSettingsIpc(): void {
   });
   ipcMain.handle(SETTINGS.check, async (e) => {
     if (!own(e)) return refuse();
-    return engine.call<KeyCheck>('check-model', {}, 35_000).catch((): KeyCheck => ({ ok: true, checked: false, message: 'The check did not finish.' }));
+    return engine.call<KeyCheck>('check-model', {}, 95_000).catch((): KeyCheck => ({ ok: true, checked: false, message: 'The check did not finish.' }));
   });
   ipcMain.handle(SETTINGS.test, async (e) => {
     if (!own(e)) return refuse();
-    const r = await engine.call<ProbeView>('probe-model', {}, 70_000);
+    const r = await engine.call<ProbeView>('probe-model', {}, 95_000);
     // The test learns whether the model can see, which changes what may leave.
     await refreshModelStatus();
     return r;
@@ -1552,6 +1591,11 @@ function registerSettingsIpc(): void {
     if (!own(e)) return refuse();
     if (typeof usd === 'number' && Number.isFinite(usd)) settings.update({ maxCostUsd: Math.min(COST_CAP_RANGE.max, Math.max(COST_CAP_RANGE.min, usd)) });
     return settingsView();
+  });
+  ipcMain.handle(SETTINGS.agents, (e) => (own(e) ? codingAgents() : refuse()));
+  ipcMain.handle(SETTINGS.connectAgent, (e, raw: unknown) => {
+    const m = own(e) ? check.agent(raw) : null;
+    return m ? codingAgents(m) : refuse();
   });
   ipcMain.handle(SETTINGS.diagnostics, (e) => (own(e) ? diagnostics() : refuse()));
   ipcMain.handle(SETTINGS.setStorage, async (e, raw: unknown) => {
@@ -1912,19 +1956,28 @@ const handlers: Record<string, ControlHandler> = {
     return true;
   },
   look: (p) => engine.call('look', { ...(typeof p.app === 'string' ? { app: p.app } : {}), elements: p.elements === true, options: agentOptions() }, 10_000),
-  /** One step for a connected agent or the command line: refs from the latest look, through the same gate. */
-  act: async (p, ctx) => {
-    if (!p.action || typeof p.action !== 'object') throw new Error('Say which step to take.');
-    if (!view.busy) pendingFrom = ctx.client === 'mcp' ? 'connected agent' : 'command line';
-    return engine.call(
-      'agent-act',
-      { action: p.action, ...(typeof p.snapshotId === 'string' ? { snapshotId: p.snapshotId } : {}), ...(typeof p.request === 'string' ? { request: p.request } : {}), options: agentOptions(p.preview === true) },
-      TASK_CALL_MS,
-    );
+  /**
+   * A job that a connected agent leads: it thinks, and Bungee looks, checks, asks the person and acts.
+   * Answered with the first screen. The job itself goes on until the agent says it is finished.
+   */
+  begin: async (p, ctx) => {
+    const t = check.text(p);
+    if (!t) throw new Error('Say what the job is.');
+    const job = randomUUID();
+    const who = typeof p.who === 'string' && p.who.trim() ? p.who.trim().slice(0, 60) : 'A connected agent';
+    const going = submit(t, 'connected agent', { preview: p.preview === true, ...(typeof p.app === 'string' && p.app ? { app: p.app } : {}), led: { job, who } });
+    const leave = () => void engine.call('led-leave', { job }).catch(() => undefined);
+    ctx.onClose(leave);
+    going.catch(() => undefined);
+    // The engine has the job by now: it takes calls in the order they were sent.
+    return { job, ...(await engine.call<ShownToAgent>('led-look', { job }, TASK_CALL_MS)) };
   },
-  'read-ref': (p) => {
-    if (typeof p.snapshotId !== 'string' || typeof p.ref !== 'string') throw new Error('Reading needs a snapshotId and a ref from the latest look.');
-    return engine.call('agent-read', { target: { snapshotId: p.snapshotId, ref: p.ref } });
+  /** The first screen of a job that Bungee gave to an agent, or the newest one again. */
+  'led-look': (p) => engine.call('led-look', { job: String(p.job ?? '') }, TASK_CALL_MS),
+  /** The agent's next steps, in the words of Bungee's own model. Answered with the screen after them, or the end of the job. */
+  'led-reply': (p) => {
+    if (typeof p.reply !== 'string' || !p.reply) throw new Error('Say which steps to take.');
+    return engine.call('led-reply', { job: String(p.job ?? ''), reply: p.reply }, TASK_CALL_MS);
   },
   screenshot: (p) => engine.call('agent-screenshot', { ...(typeof p.app === 'string' ? { app: p.app } : {}), options: agentOptions() }, 15_000),
   apps: () => engine.call('agent-apps', { options: agentOptions() }, 5000),
@@ -1947,14 +2000,14 @@ const handlers: Record<string, ControlHandler> = {
   model: async (p) => {
     if (typeof p.kind === 'string') {
       const c = check.choice({ choice: p });
-      if (!c) throw new Error('Name a provider (ollama, openai, anthropic, gemini or openai-compatible) and a model.');
+      if (!c) throw new Error('Name a provider (ollama, openai, anthropic, gemini or openai-compatible) and a model, or a coding agent (codex, claude-code or antigravity).');
       if (view.busy) throw new Error('Stop the current task before changing the model.');
       settings.update({ model: c });
       await applyModel();
     }
     return { choice: settings.get().model, status: modelStatus, key: keys.status(settings.get().model.kind) };
   },
-  'model-test': () => engine.call('probe-model', {}, 70_000),
+  'model-test': () => engine.call('probe-model', {}, 95_000),
   // A key from the command line (read from its keyboard or a pipe). The answer never contains it.
   key: async (p) => {
     if (p.remove === true) {

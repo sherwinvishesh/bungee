@@ -1,6 +1,6 @@
 # ADR 0008: The MCP server
 
-- Status: Accepted
+- Status: Replaced in part by [ADR 0011](0011-agents-both-ways.md): the tools and the one-step route below are gone. The hand-written server, the control channel and the rule about approvals stand.
 - Date: 20 December 2026
 - Scope: `packages/mcp`, `bungee mcp`, the control channel's `look`/`act`/`read-ref`/`screenshot`/`apps` methods, and `Engine.runAction`
 

@@ -1,28 +1,27 @@
 #!/usr/bin/env node
 // The check a build has to pass before it is released:
 //
-//   1. the packed npm tarball installs with the network off and no scripts,
-//   2. its bungee --version and bungee doctor work,
-//   3. bungee install fetches the real Mac build from a release server on this
-//      computer, checks it and installs it into a throwaway folder,
-//   4. the same build with one byte changed is refused and nothing is installed,
-//   5. a launcher packed with a release address installs from it with no options,
-//   6. nothing made for tests is inside the build: not the door the test runner uses,
-//      the recorder, the code that answers approvals, nor the practice apps,
-//   7. that launcher refuses its own release once the app and the list are swapped.
+//   1. the npm package installs with the network off and no scripts, and its commands work,
+//   2. it holds the app for every system, and nothing private,
+//   3. from it, bungee install puts the Mac app together, signature and all, exactly as it was built,
+//      asking only for the two files the package names,
+//   4. a changed download, or a changed file in the package, is refused and nothing is installed,
+//   5. nothing made for tests is inside the build: not the door the test runner uses, the recorder,
+//      the code that answers approvals, nor the practice apps,
+//   6. a coding agent reaches Bungee's tools through the command the install leaves for it,
+//   7. a build from a folder installs too, and a changed one is refused.
 //
 //   node scripts/check-release.mjs
 //
-// Needs release/Bungee-<version>-mac-<arch>.zip (node scripts/package.mjs) and
-// release/bungee-irci-<version>.tgz (node scripts/pack-npm.mjs). Writes
+// Needs release/Bungee-<version>-mac-<arch>.zip (node scripts/package.mjs) and the npm package in
+// release/ (node scripts/pack-npm.mjs): the one for the release, or --package <file>. Writes
 // test-results/release-check.json. Leaves nothing behind outside the project.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { closeSync, copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { cpSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,7 +29,9 @@ const release = join(root, 'release');
 const version = JSON.parse(readFileSync(join(root, 'packages', 'cli', 'package.json'), 'utf8')).version;
 const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
 const zipName = `Bungee-${version}-mac-${arch}.zip`;
-const tarball = join(release, `bungee-irci-${version}.tgz`);
+const given = process.argv.indexOf('--package');
+const tarball = given > 0 ? resolve(process.argv[given + 1]) : join(release, `bungee-irci-${version}.tgz`);
+const packed = /^bungee-irci-(.+)\.tgz$/.exec(basename(tarball))?.[1];
 const results = [];
 const ok = (name, pass, detail) => {
   results.push({ name, pass, detail });
@@ -38,7 +39,7 @@ const ok = (name, pass, detail) => {
 };
 
 if (process.platform !== 'darwin') {
-  console.error('This check installs the Mac build, so it runs on macOS. The Windows and Linux builds are not in a release yet.');
+  console.error('This check installs the Mac build, so it runs on macOS. scripts/make-parts.mjs checks that the others go together again.');
   process.exit(2);
 }
 for (const p of [join(release, zipName), tarball]) {
@@ -69,7 +70,7 @@ try {
   delete env.BUNGEE_RELEASE_URL;
   mkdirSync(env.BUNGEE_HOME, { mode: 0o700 });
   const v = spawnSync(bin, ['--version'], { encoding: 'utf8', env });
-  ok('bungee --version', v.status === 0 && v.stdout.trim() === version, v.stdout.trim());
+  ok('bungee --version', v.status === 0 && v.stdout.trim() === packed, v.stdout.trim());
   const d = spawnSync(bin, ['doctor', '--json'], { encoding: 'utf8', env, timeout: 60_000 });
   let checks = null;
   try {
@@ -79,50 +80,79 @@ try {
   }
   ok('bungee doctor runs and reports', Array.isArray(checks) && checks.length > 3 && (d.status === 0 || d.status === 1), checks ? checks.map((c) => `${c.id ?? c.name}:${c.state}`).join(' ') : d.stderr.trim());
 
-  // 3 and 4. A release server on this computer, with a good copy and a tampered one.
-  const manifest = readFileSync(join(release, 'bungee-release.json'));
-  const bad = join(tmp, 'tampered.zip');
-  copyFileSync(join(release, zipName), bad);
-  const size = statSync(bad).size;
-  const fd = openSync(bad, 'r+');
-  const b = Buffer.alloc(1);
-  readSync(fd, b, 0, 1, size >> 1);
-  b[0] ^= 0xff;
-  writeSync(fd, b, 0, 1, size >> 1);
-  closeSync(fd);
-  const routes = { [`/good/bungee-release.json`]: manifest, [`/bad/bungee-release.json`]: manifest, [`/good/${zipName}`]: join(release, zipName), [`/bad/${zipName}`]: bad };
+  const pkg = join(prefix, 'node_modules', 'bungee-irci');
+  const systems = JSON.parse(readFileSync(join(pkg, 'app', 'parts.json'), 'utf8')).systems;
+  ok('it holds the app for every system', ['darwin-arm64', 'win32-x64', 'linux-x64', 'linux-arm64'].every((s) => systems.includes(s) && existsSync(join(pkg, 'app', s, 'recipe.json'))), systems.join(', '));
+  const all = readdirSync(pkg, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name));
+  const home = Buffer.from(process.env.HOME ?? '/no home');
+  const secret = /(?:sk-(?:ant|proj)-[A-Za-z0-9_-]{16}|gh[pousr]_[A-Za-z0-9]{30}|npm_[A-Za-z0-9]{30}|-----BEGIN [A-Z ]*PRIVATE KEY)/;
+  const wrong = all.filter((f) => {
+    const b = readFileSync(f);
+    return b.includes(home) || secret.test(b.toString('latin1')) || /(?:^|\/)(?:\.env|exam-\d+|.*\.test\.ts)$/.test(f);
+  });
+  ok('nothing private is in it', wrong.length === 0, wrong.length ? wrong.map((f) => f.slice(pkg.length + 1)).join(', ') : `${all.length} files read`);
+
+  // The two downloads, served here from the copies that were checked when the parts were made.
+  const recipe = JSON.parse(readFileSync(join(pkg, 'app', `darwin-${arch}`, 'recipe.json'), 'utf8'));
+  const names = recipe.sources.map((s) => basename(new URL(s.url).pathname));
+  const fetched = join(root, 'build', 'fetched');
+  const good = Object.fromEntries(names.map((n) => [`/good/${n}`, join(fetched, n)]));
+  const changedCopy = (from) => {
+    const b = readFileSync(from);
+    b[b.length >> 1] ^= 0xff;
+    const to = join(tmp, `changed-${basename(from)}`);
+    writeFileSync(to, b);
+    return to;
+  };
+  const list = readFileSync(join(release, 'bungee-release.json'));
+  const routes = {
+    ...good,
+    [`/bad/${names[0]}`]: changedCopy(join(fetched, names[0])),
+    [`/bad/${names[1]}`]: join(fetched, names[1]),
+    '/build/bungee-release.json': list,
+    [`/build/${zipName}`]: join(release, zipName),
+    '/swapped/bungee-release.json': list,
+    [`/swapped/${zipName}`]: changedCopy(join(release, zipName)),
+  };
   const requests = [];
   server = createServer((req, res) => {
     requests.push(req.url);
     const r = routes[req.url ?? ''];
     if (!r) return void res.writeHead(404).end();
     if (Buffer.isBuffer(r)) return void res.writeHead(200, { 'content-type': 'application/json' }).end(r);
-    res.writeHead(200, { 'content-length': statSync(r).size, 'content-type': 'application/zip' });
+    res.writeHead(200, { 'content-length': statSync(r).size }).on('error', () => undefined);
     createReadStream(r).pipe(res);
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   // Asynchronous, so this script's own server can answer while the command downloads.
-  const run = (args, exe = bin) =>
+  const run = (args, more = {}) =>
     new Promise((done) => {
       const out = [];
-      const child = spawn(exe, args, { env });
+      const child = spawn(bin, args, { env: { ...env, ...more } });
       child.stdout.on('data', (c) => out.push(c));
       child.stderr.on('data', (c) => out.push(c));
       child.on('close', (code) => done({ code, out: Buffer.concat(out).toString('utf8') }));
     });
+  const last = (r) => r.out.trim().split('\n').slice(-1)[0];
+  const app = join(env.BUNGEE_INSTALL_DIR, 'Bungee.app');
+  const nothing = () => !existsSync(env.BUNGEE_INSTALL_DIR) || readdirSync(env.BUNGEE_INSTALL_DIR).length === 0;
+  const whole = () => existsSync(app) && spawnSync('codesign', ['--verify', '--deep', '--strict', app]).status === 0;
 
   const t0 = Date.now();
-  const good = await run(['install', '--release', `${base}/good`, '--yes', '--json']);
-  const app = join(env.BUNGEE_INSTALL_DIR, 'Bungee.app');
-  let signed = false;
-  let id = '';
-  if (existsSync(app)) {
-    signed = spawnSync('codesign', ['--verify', '--deep', '--strict', app]).status === 0;
-    id = execFileSync('/usr/bin/plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', join(app, 'Contents', 'Info.plist')], { encoding: 'utf8' }).trim();
-  }
-  ok('bungee install fetches, checks and installs the Mac build from the local release server', good.code === 0 && signed && id === 'app.bungee.desktop', `${good.out.trim()} in ${((Date.now() - t0) / 1000).toFixed(1)} s; signature ${signed ? 'intact' : 'BROKEN'}; id ${id}`);
-  // 6. Words that only the test code contains. The development build has the first one, so this can fail.
+  const fromPackage = await run(['install', '--yes', '--json'], { BUNGEE_DOWNLOADS: `${base}/good` });
+  const took = ((Date.now() - t0) / 1000).toFixed(1);
+  const id = existsSync(app) ? execFileSync('/usr/bin/plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', join(app, 'Contents', 'Info.plist')], { encoding: 'utf8' }).trim() : '';
+  ok('bungee install puts the Mac app together from the package', fromPackage.code === 0 && whole() && id === 'app.bungee.desktop', `${last(fromPackage)} in ${took} s; signature ${whole() ? 'intact' : 'BROKEN'}; id ${id}`);
+  ok('it asks only for the two downloads the package names', requests.join() === names.map((n) => `/good/${n}`).join(), requests.join(' '));
+  const built = join(tmp, 'built');
+  mkdirSync(built);
+  execFileSync('/usr/bin/ditto', ['-x', '-k', join(release, zipName), built]);
+  const differ = spawnSync('/usr/bin/diff', ['-r', join(built, 'Bungee.app'), app], { encoding: 'utf8' });
+  ok('it is file for file the app that was built and signed', differ.status === 0, differ.stdout.trim().split('\n').slice(0, 3).join('; '));
+  rmSync(built, { recursive: true, force: true });
+
+  // Words that only the test code contains. The development build has the first one, so this can fail.
   const testOnly = ['bungee-gauntlet-door', 'BUNGEE_GAUNTLET', 'test.fieldwork', 'Stopped by the test watchdog', 'after-act'];
   const holds = (file) => { const b = readFileSync(file); return testOnly.filter((w) => b.includes(w)); };
   const shipped = readdirSync(app, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && /\.(asar|js|cjs|mjs)$|helper$/i.test(f.name)).map((f) => join(f.parentPath, f.name));
@@ -130,62 +160,31 @@ try {
   ok('nothing made for tests is in the build', shipped.some((f) => f.endsWith('app.asar')) && found.length === 0, found.length ? found.join(', ') : `${shipped.length} files read`);
   const left = readdirSync(env.BUNGEE_INSTALL_DIR).filter((n) => n !== 'Bungee.app');
   ok('no download or staging folder is left behind', left.length === 0, left.join(', '));
-
   rmSync(env.BUNGEE_INSTALL_DIR, { recursive: true, force: true });
 
-  // 5. The same launcher packed for a release knows where to download from.
-  const baked = join(tmp, 'baked');
-  execFileSync(process.execPath, [join(root, 'scripts', 'pack-npm.mjs'), '--release', `${base}/good/`, '--list', join(release, 'bungee-release.json'), '--dest', baked], { stdio: 'ignore' });
-  const prefix2 = join(tmp, 'prefix2');
-  mkdirSync(prefix2);
-  const inst2 = spawnSync('npm', ['install', '--prefix', prefix2, '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', join(baked, `bungee-irci-${version}.tgz`)], { encoding: 'utf8', env: { ...process.env, npm_config_cache: join(tmp, 'npm-cache') } });
-  const plain = inst2.status === 0 ? await run(['install', '--yes', '--json'], join(prefix2, 'node_modules', '.bin', 'bungee')) : { code: -1, out: inst2.stderr };
-  ok('a launcher packed with --release installs from that release with no options', plain.code === 0 && existsSync(app), plain.out.trim().split('\n').slice(-1)[0]);
-  rmSync(env.BUNGEE_INSTALL_DIR, { recursive: true, force: true });
-  // 7. Someone who can change the release swaps both the app and the list that vouches for it.
-  const theirs = JSON.parse(manifest.toString('utf8'));
-  for (const f of theirs.files) if (f.name === zipName) f.sha256 = createHash('sha256').update(readFileSync(bad)).digest('hex');
-  routes['/good/bungee-release.json'] = Buffer.from(JSON.stringify(theirs));
-  routes[`/good/${zipName}`] = bad;
-  const asked = requests.length;
-  const other = await run(['install', '--yes', '--json'], join(prefix2, 'node_modules', '.bin', 'bungee'));
-  ok(
-    'that launcher refuses the same address once the list there is another one, and downloads nothing',
-    other.code === 1 && requests.length === asked + 1 && /not the one this launcher was published with/.test(other.out) && (!existsSync(env.BUNGEE_INSTALL_DIR) || readdirSync(env.BUNGEE_INSTALL_DIR).length === 0),
-    other.out.trim().split('\n').slice(-1)[0],
-  );
-  const tampered = await run(['install', '--release', `${base}/bad`, '--yes', '--json']);
-  let msg = '';
-  try {
-    msg = JSON.parse(tampered.out).message;
-  } catch {
-    msg = tampered.out;
-  }
-  const nothing = !existsSync(env.BUNGEE_INSTALL_DIR) || readdirSync(env.BUNGEE_INSTALL_DIR).length === 0;
-  ok('a tampered build is refused and nothing is installed', tampered.code === 1 && /does not match its checksum/.test(msg) && nothing, msg);
-  ok('only the release server on this computer was asked', requests.every((u) => u.startsWith('/good/') || u.startsWith('/bad/')), requests.join(' '));
+  const swapped = await run(['install', '--yes', '--json'], { BUNGEE_DOWNLOADS: `${base}/bad` });
+  ok('a changed download is refused and nothing is installed', swapped.code === 1 && /does not match its checksum/.test(swapped.out) && nothing(), last(swapped));
+  // One file of Bungee's own changed inside the package.
+  const code = recipe.entries.find((e) => e.path.endsWith('/app.asar')).own;
+  const kept = join(tmp, 'kept.asar');
+  const inside = join(pkg, 'app', `darwin-${arch}`, code);
+  cpSync(inside, kept);
+  cpSync(changedCopy(inside), inside);
+  const damaged = await run(['install', '--yes', '--json'], { BUNGEE_DOWNLOADS: `${base}/good` });
+  cpSync(kept, inside);
+  ok('a changed file in the package is refused and nothing is installed', damaged.code === 1 && /did not come out as it should/.test(damaged.out) && nothing(), last(damaged));
 
-  // 8. Everything on npm: the app is a package too, served here by a stand-in for the registry.
+  // What a coding agent does: start the command it was given, and ask for the tools.
+  const agent = spawnSync(bin, ['mcp'], { env, encoding: 'utf8', timeout: 20_000, input: [{ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'check', version: '1' } } }, { jsonrpc: '2.0', id: 2, method: 'tools/list' }, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'begin', arguments: { job: 'Open Calculator' } } }].map((m) => JSON.stringify(m)).join('\n') + '\n' });
+  const answers = agent.stdout.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const tools = answers.find((a) => a.id === 2)?.result?.tools?.map((t) => t.name) ?? [];
+  ok('a coding agent gets Bungee’s tools, and is told how to get Bungee where it is not installed', tools.includes('begin') && tools.includes('do_task') && /npx bungee-irci/.test(answers.find((a) => a.id === 3)?.result?.content?.[0]?.text ?? ''), tools.join(', '));
+
+  const folder = await run(['install', '--release', `${base}/build`, '--yes', '--json']);
+  ok('a build from an address installs too', folder.code === 0 && whole(), last(folder));
   rmSync(env.BUNGEE_INSTALL_DIR, { recursive: true, force: true });
-  const onNpm = join(tmp, 'on-npm');
-  execFileSync(process.execPath, [join(root, 'scripts', 'pack-npm.mjs'), '--npm', '0.0.999', '--registry', `${base}/npm/`, '--dest', onNpm], { stdio: 'ignore' });
-  const appPackage = 'bungee-irci-darwin-arm64-0.0.999.tgz';
-  const prefix3 = join(tmp, 'prefix3');
-  mkdirSync(prefix3);
-  spawnSync('npm', ['install', '--prefix', prefix3, '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', join(onNpm, 'bungee-irci-0.0.999.tgz')], { encoding: 'utf8', env: { ...process.env, npm_config_cache: join(tmp, 'npm-cache') } });
-  const npmBin = join(prefix3, 'node_modules', '.bin', 'bungee');
-  routes[`/npm/bungee-irci-darwin-arm64/-/${appPackage}`] = join(onNpm, appPackage);
-  const from = requests.length;
-  const viaNpm = await run(['install', '--yes', '--json'], npmBin);
-  const whole = existsSync(app) && spawnSync('codesign', ['--verify', '--deep', '--strict', app]).status === 0;
-  ok('with everything on npm, the launcher installs the app from its package and asks for nothing else', viaNpm.code === 0 && whole && requests.length === from + 1 && readdirSync(env.BUNGEE_INSTALL_DIR).join() === 'Bungee.app', `${viaNpm.out.trim().split('\n').slice(-1)[0]}; signature ${whole ? 'intact' : 'BROKEN'}; ${requests.slice(from).join(' ')}`);
-  rmSync(env.BUNGEE_INSTALL_DIR, { recursive: true, force: true });
-  const changed = readFileSync(join(onNpm, appPackage));
-  changed[changed.length >> 1] ^= 0xff;
-  writeFileSync(join(tmp, 'changed.tgz'), changed);
-  routes[`/npm/bungee-irci-darwin-arm64/-/${appPackage}`] = join(tmp, 'changed.tgz');
-  const swapped = await run(['install', '--yes', '--json'], npmBin);
-  ok('and refuses a changed app package', swapped.code === 1 && /does not match its checksum/.test(swapped.out) && (!existsSync(env.BUNGEE_INSTALL_DIR) || readdirSync(env.BUNGEE_INSTALL_DIR).length === 0), swapped.out.trim().split('\n').slice(-1)[0]);
+  const tampered = await run(['install', '--release', `${base}/swapped`, '--yes', '--json']);
+  ok('and is refused when it was changed', tampered.code === 1 && /does not match its checksum/.test(tampered.out) && nothing(), last(tampered));
 } finally {
   server?.close();
   rmSync(tmp, { recursive: true, force: true });

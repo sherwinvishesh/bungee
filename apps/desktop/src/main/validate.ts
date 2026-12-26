@@ -1,6 +1,7 @@
 // Checks for every message that arrives from a window. A window can only ask for
 // what its own channels allow, and anything malformed is dropped.
 
+import { AGENT_IDS, type AgentId } from '@bungee/agents';
 import type { ApprovalLevel } from '@bungee/core';
 import type { SnapBackHow } from '../shared/engine-protocol';
 import { LIMITS, type BarLayout, type ModeName } from '../shared/ipc';
@@ -94,6 +95,14 @@ export const kind: Check<ModelKind> = (v) => {
   if (typeof v !== 'object' || v === null) return null;
   const k = (v as { kind?: unknown }).kind;
   return KINDS.some((i) => i.kind === k) ? (k as ModelKind) : null;
+};
+
+/** Which coding agent to connect or disconnect. */
+export const agent: Check<{ agent: AgentId; on: boolean }> = (v) => {
+  if (typeof v !== 'object' || v === null) return null;
+  const o = v as { agent?: unknown; on?: unknown };
+  const id = AGENT_IDS.find((a) => a === o.agent);
+  return id && typeof o.on === 'boolean' ? { agent: id, on: o.on } : null;
 };
 
 /** A model choice from the Settings window; a choice that doesn't parse as sent is refused, not repaired. */

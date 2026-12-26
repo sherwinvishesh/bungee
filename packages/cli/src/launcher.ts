@@ -1,39 +1,26 @@
 // Finding, installing, opening and removing the Bungee app, for `bungee`,
-// `bungee install` and `bungee uninstall`. Nothing is downloaded without the
-// person's yes. A download is unpacked only after its size and SHA-256 match
-// the release's list, and it is installed for this user only, without admin
-// rights.
+// `bungee install` and `bungee uninstall`. The npm package holds what is Bungee's
+// own, for every system (parts.ts); `--release` names a finished build instead.
+// Nothing is downloaded without the person's yes. A download is used only after
+// its size and SHA-256 match what was written down for it, and Bungee is
+// installed for this user only, without admin rights.
 
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, closeSync, createReadStream, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assemble, PartsError, recipeFor, type Recipe } from './parts';
 
 /** The list of files in a release, next to them at the release location. */
 export const MANIFEST = 'bungee-release.json';
 export const APP_ID = 'app.bungee.desktop';
-/** Filled in by `scripts/pack-npm.mjs --release <address>` when the npm package is packed for a release. */
-declare const BUNGEE_DEFAULT_RELEASE: string | undefined;
-/** Where `bungee install` downloads from without --release: the release the npm package was packed for. None in a source build. */
-export const DEFAULT_RELEASE: string | null = typeof BUNGEE_DEFAULT_RELEASE === 'string' && BUNGEE_DEFAULT_RELEASE ? BUNGEE_DEFAULT_RELEASE : null;
-
-declare const BUNGEE_DEFAULT_RELEASE_SHA256: string | undefined;
-/**
- * The SHA-256 of the release list this launcher was published for. The list's own checksums only
- * show that a file arrived as its server sent it; this one ties the list to the published launcher,
- * so changing what the release address serves changes nothing that this launcher will install.
- */
-export const DEFAULT_RELEASE_SHA256: string | null =
-  typeof BUNGEE_DEFAULT_RELEASE_SHA256 === 'string' && /^[0-9a-f]{64}$/.test(BUNGEE_DEFAULT_RELEASE_SHA256) ? BUNGEE_DEFAULT_RELEASE_SHA256 : null;
-
-declare const BUNGEE_DEFAULT_RELEASE_LIST: string | undefined;
-/**
- * The release list itself, when the app is a package on npm beside this one: the registry serves
- * packages and nothing else, so the list travels in the launcher. Nothing fetched can change it.
- */
-export const DEFAULT_RELEASE_LIST: string | null = typeof BUNGEE_DEFAULT_RELEASE_LIST === 'string' && BUNGEE_DEFAULT_RELEASE_LIST ? BUNGEE_DEFAULT_RELEASE_LIST : null;
+/** The app's parts, beside this program in the npm package (scripts/pack-npm.mjs). None in a source build. */
+export function partsBeside(program: string | undefined = typeof __dirname === 'string' ? __dirname : undefined): string | null {
+  const dir = program ? join(program, 'app') : null;
+  return dir && existsSync(join(dir, 'parts.json')) ? dir : null;
+}
 
 export type Os = 'darwin' | 'linux' | 'win32';
 export type CpuArch = 'arm64' | 'x64';
@@ -149,7 +136,7 @@ function checkFinalUrl(res: Response): void {
   if (u.protocol !== 'https:' && !(u.protocol === 'http:' && isLoopback(u.hostname))) throw new LauncherError('refused', 'The release address redirected to a plain http address. Refused.');
 }
 
-export async function readRelease(l: Location, f: typeof fetch = fetch, pinned: string | null = null): Promise<Release> {
+export async function readRelease(l: Location, f: typeof fetch = fetch): Promise<Release> {
   let text: string;
   if (l.kind === 'dir') {
     const p = join(l.dir, MANIFEST);
@@ -172,16 +159,8 @@ export async function readRelease(l: Location, f: typeof fetch = fetch, pinned: 
       throw new LauncherError('failed', `The release list from ${l.base.host} did not arrive: ${reasonOf(e)}. Nothing was downloaded.`);
     }
     if (body.length > MAX_MANIFEST) throw new LauncherError('bad-release', 'The release list is too large.');
-    if (pinned && createHash('sha256').update(body).digest('hex') !== pinned) {
-      throw new LauncherError('refused', `The release list at ${l.base.host} is not the one this launcher was published with. Refused, and nothing was downloaded. Run the newest launcher: npx bungee-irci@latest`);
-    }
     text = body.toString('utf8');
   }
-  return readList(text);
-}
-
-/** A release list from its text, checked as strictly as one that was downloaded. */
-export function readList(text: string): Release {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -191,14 +170,15 @@ export function readList(text: string): Release {
   return parseRelease(raw);
 }
 
+const intelMac = (os: Os, arch: CpuArch): string => (os === 'darwin' && arch === 'x64' ? ' Bungee is built for Macs with Apple silicon (M1 and later), and this Mac has an Intel processor.' : '');
+
 /** The build for this system, preferring the app archive over installers. */
 export function pickFile(r: Release, os: Os, arch: CpuArch): ReleaseFile {
   const ok = r.files.filter((f) => f.os === os && f.arch === arch);
-  const want = os === 'darwin' ? /\.(?:zip|tgz)$/ : os === 'linux' ? /\.AppImage$/ : /\.zip$/;
+  const want = os === 'darwin' ? /\.zip$/ : os === 'linux' ? /\.AppImage$/ : /\.zip$/;
   const f = ok.find((x) => want.test(x.name));
   if (!f) {
-    const mac = os === 'darwin' && arch === 'x64' ? ' Bungee is built for Macs with Apple silicon (M1 and later), and this Mac has an Intel processor.' : '';
-    throw new LauncherError('no-build', `Release ${r.version} has no build for ${OS_WORDS[os]} on ${arch}.${mac}`);
+    throw new LauncherError('no-build', `Release ${r.version} has no build for ${OS_WORDS[os]} on ${arch}.${intelMac(os, arch)}`);
   }
   return f;
 }
@@ -281,7 +261,7 @@ export function tooOld(p: Place): string | null {
 }
 
 const STAGING = '.bungee-install-';
-const LEFT_BEHIND = /^(?:\.bungee-install-.+|Bungee\.app\.old-\d+)$/;
+const LEFT_BEHIND = /^(?:\.bungee-install-.+|(?:Bungee\.app|Bungee\.AppImage|app)\.old-\d+)$/;
 
 /**
  * Removes what an interrupted install left in the install folder: only names this launcher
@@ -318,10 +298,11 @@ export function installDir(p: Place): string {
   return join(p.env.XDG_DATA_HOME ?? join(home, '.local', 'share'), 'bungee');
 }
 
-/** The app inside an install folder: what gets opened and what uninstall removes. */
+/** The app inside an install folder: what gets opened. On Linux it may also be one AppImage file, from `--release`. */
 export function appIn(dir: string, os: Os): string {
-  return os === 'darwin' ? join(dir, 'Bungee.app') : os === 'win32' ? join(dir, 'Bungee.exe') : join(dir, 'Bungee.AppImage');
+  return os === 'darwin' ? join(dir, 'Bungee.app') : os === 'win32' ? join(dir, 'Bungee.exe') : join(dir, 'app', 'bungee');
 }
+const appImageIn = (dir: string): string => join(dir, 'Bungee.AppImage');
 
 export type Exec = (cmd: string, args: string[]) => Promise<string>;
 
@@ -339,14 +320,14 @@ async function isBungeeApp(app: string, run: Exec): Promise<boolean> {
 
 /** An installed Bungee: the per-user place first, then the system-wide one. */
 export async function findApp(p: Place, run: Exec = exec): Promise<string | null> {
-  const mine = appIn(installDir(p), p.os);
   if (p.os === 'darwin') {
+    const mine = appIn(installDir(p), p.os);
     // A chosen install folder is the only place looked at.
     const places = p.env.BUNGEE_INSTALL_DIR ? [mine] : [mine, '/Applications/Bungee.app'];
     for (const app of places) if (await isBungeeApp(app, run)) return app;
     return null;
   }
-  return existsSync(mine) ? mine : null;
+  return findIn(installDir(p), p.os);
 }
 
 /**
@@ -396,7 +377,8 @@ function swapWindowsApp(built: string, dir: string, staging: string): void {
 /** Removes an installed app. On Windows that is what the install put in the folder, and the folder itself once it is empty. */
 export function removeApp(app: string, os: Os): void {
   if (os !== 'win32') {
-    rmSync(app, { recursive: true, force: true });
+    // On Linux the app is a folder of its own, unless it is one AppImage file.
+    rmSync(os === 'linux' && basename(app) === 'bungee' ? dirname(app) : app, { recursive: true, force: true });
     return;
   }
   const dir = dirname(app);
@@ -411,51 +393,44 @@ export function removeApp(app: string, os: Os): void {
   if (readdirSync(dir).length === 0) rmSync(dir, { recursive: true, force: true });
 }
 
-/** The app's own zip inside an npm package. A package can't hold an app as it is: npm drops the links inside it. */
-async function zipInPackage(archive: string, file: ReleaseFile, staging: string, run: Exec): Promise<string> {
-  const out = join(staging, 'package');
-  mkdirSync(out, { recursive: true });
-  await run('/usr/bin/tar', ['-xzf', archive, '-C', out]);
-  const inside = join(out, 'package');
-  const zips = existsSync(inside) ? readdirSync(inside).filter((n) => /^Bungee-[A-Za-z0-9._-]+\.zip$/.test(n)) : [];
-  if (zips.length !== 1) throw new LauncherError('refused', `${file.name} does not hold one Bungee app. Refused.`);
-  // The disk holds the app once less while it is unpacked.
-  rmSync(archive, { force: true });
-  return join(inside, zips[0]!);
-}
-
-/**
- * Unpacks a checked download into the install folder. The new app is put
- * together beside the old one and swapped in only when it is complete.
- */
-export async function installFrom(archive: string, file: ReleaseFile, p: Place, staging: string, run: Exec = exec): Promise<string> {
-  const dir = installDir(p);
-  const target = appIn(dir, p.os);
-  const unpacked = join(staging, 'unpacked');
-  mkdirSync(unpacked, { recursive: true });
-  let built: string;
+/** Unpacks a checked build from a release into `unpacked`, and says where the app is in it. */
+async function unpackBuild(archive: string, file: ReleaseFile, p: Place, unpacked: string, run: Exec): Promise<string> {
   if (p.os === 'darwin') {
-    if (file.name.endsWith('.tgz')) archive = await zipInPackage(archive, file, staging, run);
     // ditto keeps the app's symlinks and permissions, which Electron's frameworks need.
     await run('/usr/bin/ditto', ['-x', '-k', archive, unpacked]);
     const top = readdirSync(unpacked).filter((n) => n !== '__MACOSX');
     if (top.length !== 1 || top[0] !== 'Bungee.app') throw new LauncherError('refused', `${file.name} does not hold just Bungee.app. Refused.`);
-    built = join(unpacked, 'Bungee.app');
-    if (!(await isBungeeApp(built, run))) throw new LauncherError('refused', `The app in ${file.name} is not Bungee (${APP_ID}). Refused.`);
-  } else if (p.os === 'linux') {
-    built = join(unpacked, 'Bungee.AppImage');
+    return join(unpacked, 'Bungee.app');
+  }
+  if (p.os === 'linux') {
+    const built = join(unpacked, 'Bungee.AppImage');
     renameSync(archive, built);
     chmodSync(built, 0o755);
-  } else {
-    // Windows 10 and later ship bsdtar, which reads zip archives. It is named by its full path:
-    // a bare 'tar' would be looked for in the current folder first, where anyone could plant one.
-    const tar = join(p.env.SystemRoot ?? process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'tar.exe');
-    if (!existsSync(tar)) throw new LauncherError('failed', `Windows' own tar.exe was not found at ${tar}, so the download cannot be unpacked.`);
-    await run(tar, ['-xf', archive, '-C', unpacked]);
-    for (const part of ['Bungee.exe', join('resources', 'app.asar')]) if (!existsSync(join(unpacked, part))) throw new LauncherError('refused', `${file.name} does not hold ${part}, so it is not Bungee. Refused.`);
-    swapWindowsApp(unpacked, dir, staging);
-    return target;
+    return built;
   }
+  // Windows 10 and later ship bsdtar, which reads zip archives. It is named by its full path:
+  // a bare 'tar' would be looked for in the current folder first, where anyone could plant one.
+  const tar = join(p.env.SystemRoot ?? process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'tar.exe');
+  if (!existsSync(tar)) throw new LauncherError('failed', `Windows' own tar.exe was not found at ${tar}, so the download cannot be unpacked.`);
+  await run(tar, ['-xf', archive, '-C', unpacked]);
+  return unpacked;
+}
+
+/**
+ * Puts a complete app where Bungee lives. It was put together beside the old one, which is
+ * swapped out only now, and back in if anything goes wrong.
+ */
+async function putInPlace(built: string, what: string, p: Place, staging: string, run: Exec): Promise<string> {
+  const dir = installDir(p);
+  if (p.os === 'win32') {
+    for (const part of ['Bungee.exe', join('resources', 'app.asar')]) if (!existsSync(join(built, part))) throw new LauncherError('refused', `${what} does not hold ${part}, so it is not Bungee. Refused.`);
+    swapWindowsApp(built, dir, staging);
+    return appIn(dir, p.os);
+  }
+  if (p.os === 'darwin' && !(await isBungeeApp(built, run))) throw new LauncherError('refused', `The app in ${what} is not Bungee (${APP_ID}). Refused.`);
+  const image = p.os === 'linux' && statSync(built).isFile();
+  const app = image ? appImageIn(dir) : appIn(dir, p.os);
+  const target = p.os === 'linux' && !image ? dirname(app) : app;
   const old = `${target}.old-${process.pid}`;
   if (existsSync(target)) renameSync(target, old);
   try {
@@ -465,7 +440,9 @@ export async function installFrom(archive: string, file: ReleaseFile, p: Place, 
     throw e;
   }
   rmSync(old, { recursive: true, force: true });
-  return target;
+  // On Linux there are two shapes of Bungee, and only the new one stays.
+  if (p.os === 'linux') rmSync(image ? dirname(appIn(dir, p.os)) : appImageIn(dir), { recursive: true, force: true });
+  return app;
 }
 
 /** A hash of a Mac app's code seal. Each build has its own; null when there is none. */
@@ -529,7 +506,7 @@ export function ownsPrivacy(p: Place): boolean {
 
 /** Whether this is the copy a running Bungee comes from, which has to quit before it is replaced. */
 export function isMainCopy(p: Place): boolean {
-  return p.os !== 'linux' && !p.env.BUNGEE_INSTALL_DIR;
+  return !p.env.BUNGEE_INSTALL_DIR;
 }
 
 /** Windows keeps a file that something still has open. What stays now, the next install clears away. */
@@ -541,34 +518,131 @@ function clearLater(staging: string): void {
   }
 }
 
-/** The whole path: read the list, pick this system's build, check it, install it. */
+/** What an install is about to download, for the question to the person. */
+export interface Offer {
+  version: string;
+  /** Bytes to download. */
+  size: number;
+  /** The downloads: what each is and where it comes from. */
+  downloads: { what: string; from: string; size: number }[];
+  /** The app itself is in this package, and only what others publish is downloaded. */
+  own: boolean;
+}
+
+/** An app that has been offered: called after a yes, it downloads, checks and lays out the app in `staging`. */
+interface Job {
+  offer: Offer;
+  what: string;
+  build(staging: string, progress?: Progress): Promise<string>;
+}
+
+export interface Parts {
+  recipe: Recipe;
+  dir: string;
+}
+
+/** The parts in this package for a system. Windows on ARM runs the build for Intel processors. */
+export function partsFor(parts: string, p: Place): Parts {
+  try {
+    const found = recipeFor(parts, p.os, p.arch) ?? (p.os === 'win32' && p.arch === 'arm64' ? recipeFor(parts, 'win32', 'x64') : null);
+    if (found) return found;
+  } catch (e) {
+    throw new LauncherError('bad-release', `This copy of bungee-irci is damaged: ${reasonOf(e)}. Get a new one: npx bungee-irci@latest`);
+  }
+  throw new LauncherError('no-build', `There is no Bungee for ${OS_WORDS[p.os]} on ${p.arch}.${intelMac(p.os, p.arch)}`);
+}
+
+const DOWNLOAD_TRIES = 3;
+
+/**
+ * The app from the parts in this package. `instead` is another place to take the downloads from: a
+ * folder or an address that has files of the same names, for a computer that can't reach the makers'
+ * own. The checksums are the same, so it does not have to be trusted.
+ */
+function fromParts(parts: Parts, f: typeof fetch | undefined, instead: Location | null): Job {
+  const { recipe, dir } = parts;
+  const files = recipe.sources.map((s) => {
+    const u = new URL(s.url);
+    const name = basename(u.pathname);
+    const at: Location = instead ?? { kind: 'url', base: new URL('./', u) };
+    return { s, at, file: { os: recipe.os, arch: recipe.arch, name, sha256: s.sha256, size: s.size } satisfies ReleaseFile };
+  });
+  const total = files.reduce((n, x) => n + x.file.size, 0);
+  return {
+    what: 'the app put together from its parts',
+    offer: { version: recipe.version, size: total, own: true, downloads: files.map((x) => ({ what: x.s.what, from: describeLocation(x.at), size: x.file.size })) },
+    build: async (staging, progress) => {
+      let before = 0;
+      const got: string[] = [];
+      for (const { at, file } of files) {
+        const to = join(staging, file.name);
+        for (let left = DOWNLOAD_TRIES; ; ) {
+          try {
+            await fetchChecked(at, file, to, progress && ((done) => progress(before + done, total)), f);
+            break;
+          } catch (e) {
+            // Only a connection that broke is worth another try: a wrong file stays wrong.
+            if (--left === 0 || !(e instanceof LauncherError) || e.code !== 'failed' || at.kind === 'dir') throw e;
+          }
+        }
+        before += file.size;
+        got.push(to);
+      }
+      const unpacked = join(staging, 'unpacked');
+      mkdirSync(unpacked);
+      try {
+        assemble(recipe, dir, got, unpacked);
+      } catch (e) {
+        throw new LauncherError(e instanceof PartsError ? 'refused' : 'failed', `Bungee could not be put together: ${reasonOf(e)}. Nothing was installed.${e instanceof PartsError ? ' Get a new copy: npx bungee-irci@latest' : ''}`);
+      }
+      return recipe.os === 'darwin' ? join(unpacked, 'Bungee.app') : unpacked;
+    },
+  };
+}
+
+/** A finished build from a release: a folder, or an address. */
+async function fromRelease(l: Location, p: Place, f: typeof fetch | undefined, run: Exec): Promise<Job> {
+  const release = await readRelease(l, f);
+  const file = pickFile(release, p.os, p.arch);
+  return {
+    what: file.name,
+    offer: { version: release.version, size: file.size, own: false, downloads: [{ what: `Bungee ${release.version}`, from: describeLocation(l), size: file.size }] },
+    build: async (staging, progress) => {
+      const archive = join(staging, file.name);
+      await fetchChecked(l, file, archive, progress, f);
+      const unpacked = join(staging, 'unpacked');
+      mkdirSync(unpacked);
+      return unpackBuild(archive, file, p, unpacked, run);
+    },
+  };
+}
+
+/** The whole path: see what there is for this system, ask, download, check, put it in place. */
 export async function install(
-  l: Location,
+  from: Location | Parts,
   p: Place,
   hooks: {
-    confirm(release: Release, file: ReleaseFile): Promise<boolean>;
+    confirm(offer: Offer): Promise<boolean>;
     progress?: Progress;
     fetch?: typeof fetch;
     run?: Exec;
-    /** The SHA-256 the release list must have, when the launcher was published for one list. */
-    pinned?: string | null;
-    /** The release list, when the launcher carries it. Then none is fetched. */
-    list?: string | null;
-    /** Called once the download is checked, just before an app that is there is replaced. */
+    /** Another place to take a package's downloads from. */
+    instead?: Location | null;
+    /** Called once the new app is complete, just before an app that is there is replaced. */
     beforeReplace?(old: string): Promise<void>;
   },
-): Promise<{ app: string; release: Release; file: ReleaseFile; newBuild: boolean; replaced: boolean } | null> {
+): Promise<{ app: string; version: string; newBuild: boolean; replaced: boolean } | null> {
   const old = tooOld(p);
   if (old) throw new LauncherError('no-build', old);
+  const run = hooks.run ?? exec;
   const dir = installDir(p);
   const target = appIn(dir, p.os);
   // Another app that happens to have Bungee's name is never replaced.
-  if (p.os === 'darwin' && existsSync(target) && !(await isBungeeApp(target, hooks.run ?? exec))) {
+  if (p.os === 'darwin' && existsSync(target) && !(await isBungeeApp(target, run))) {
     throw new LauncherError('refused', `${target} is already there and it is not Bungee. Move or rename it and run this again. Nothing was changed.`);
   }
-  const release = hooks.list ? readList(hooks.list) : await readRelease(l, hooks.fetch, hooks.pinned ?? null);
-  const file = pickFile(release, p.os, p.arch);
-  if (!(await hooks.confirm(release, file))) return null;
+  const job = 'recipe' in from ? fromParts(from, hooks.fetch, hooks.instead ?? null) : await fromRelease(from, p, hooks.fetch, run);
+  if (!(await hooks.confirm(job.offer))) return null;
   let staging: string;
   try {
     mkdirSync(dir, { recursive: true });
@@ -584,16 +658,15 @@ export async function install(
   };
   process.once('SIGINT', interrupted);
   try {
-    const archive = join(staging, file.name);
-    await fetchChecked(l, file, archive, hooks.progress, hooks.fetch);
-    const replaced = existsSync(target);
+    const built = await job.build(staging, hooks.progress);
+    const there = findIn(dir, p.os);
     const before = p.os === 'darwin' ? sealOf(target) : null;
-    const signer = before === null ? null : await signerRule(target, hooks.run);
-    if (replaced) await hooks.beforeReplace?.(target);
-    const app = await installFrom(archive, file, p, staging, hooks.run);
-    const known = before !== null && (sealOf(app) === before || (signer !== null && (await signerRule(app, hooks.run)) === signer));
+    const signer = before === null ? null : await signerRule(target, run);
+    if (there) await hooks.beforeReplace?.(there);
+    const app = await putInPlace(built, job.what, p, staging, run);
+    const known = before !== null && (sealOf(app) === before || (signer !== null && (await signerRule(app, run)) === signer));
     // With no app there before, one may have been deleted by hand, leaving its switches behind.
-    return { app, release, file, newBuild: !known, replaced };
+    return { app, version: job.offer.version, newBuild: !known, replaced: there !== null };
   } finally {
     process.removeListener('SIGINT', interrupted);
     if (p.os === 'win32') clearLater(staging);
@@ -601,10 +674,65 @@ export async function install(
   }
 }
 
-/** Opens the app the normal way, so the system's permissions belong to Bungee and not to this terminal. */
-export function openApp(app: string, os: Os): void {
-  const child = os === 'darwin' ? spawn('/usr/bin/open', [app], { detached: true, stdio: 'ignore' }) : spawn(app, [], { detached: true, stdio: 'ignore' });
+/** Whatever Bungee is in this install folder already. */
+function findIn(dir: string, os: Os): string | null {
+  return [appIn(dir, os), ...(os === 'linux' ? [appImageIn(dir)] : [])].find((x) => existsSync(x)) ?? null;
+}
+
+/** On a Linux that doesn't let programs make a sandbox of their own, Chromium starts only without its sandbox. The AppImage asks the same way. */
+async function linuxArgs(run: Exec): Promise<string[]> {
+  return run('unshare', ['-Ur', 'true']).then(
+    () => [],
+    () => ['--no-sandbox'],
+  );
+}
+
+/**
+ * Opens the app the normal way, so the system's permissions belong to Bungee and not to this terminal.
+ * Quietly: on a Mac, whatever the person is working in stays in front.
+ */
+export async function openApp(app: string, os: Os, o: { quietly?: boolean; run?: Exec } = {}): Promise<void> {
+  const [cmd, args] = os === 'darwin' ? ['/usr/bin/open', [...(o.quietly ? ['-g'] : []), app]] : [app, os === 'linux' && !app.endsWith('.AppImage') ? await linuxArgs(o.run ?? exec) : []];
+  const child = spawn(cmd, args, { detached: true, stdio: 'ignore' });
+  // Without a listener, a program that can't start would end this one.
+  child.on('error', () => undefined);
   child.unref();
+}
+
+/** Where the person's own list of apps has its entry for Bungee. A Mac finds an app in the Applications folder by itself. */
+function menuEntry(p: Place): string | null {
+  const home = p.home ?? homedir();
+  if (p.os === 'win32') return join(p.env.APPDATA ?? join(home, 'AppData', 'Roaming'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Bungee.lnk');
+  if (p.os === 'linux') return join(p.env.XDG_DATA_HOME ?? join(home, '.local', 'share'), 'applications', 'bungee.desktop');
+  return null;
+}
+
+/** Puts Bungee in the Start menu or the app menu. A copy in a chosen folder stays out of it. Whether it worked; Bungee runs without it. */
+export async function addToMenu(app: string, p: Place, run: Exec = exec): Promise<boolean> {
+  const at = menuEntry(p);
+  if (!at || p.env.BUNGEE_INSTALL_DIR) return false;
+  try {
+    mkdirSync(dirname(at), { recursive: true });
+    if (p.os === 'win32') {
+      const q = (w: string) => `'${w.replaceAll("'", "''")}'`;
+      const powershell = join(p.env.SystemRoot ?? process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+      await run(powershell, ['-NoProfile', '-NonInteractive', '-Command', `$s = (New-Object -ComObject WScript.Shell).CreateShortcut(${q(at)}); $s.TargetPath = ${q(app)}; $s.WorkingDirectory = ${q(dirname(app))}; $s.Save()`]);
+      return true;
+    }
+    // In a .desktop file a quoted word may hold spaces, and these four need a backslash; a percent sign is doubled.
+    const word = (w: string) => `"${w.replace(/["`$\\]/g, '\\$&').replaceAll('%', '%%')}"`;
+    const icon = join(dirname(app), 'resources', 'icon.png');
+    const args = app.endsWith('.AppImage') ? [] : await linuxArgs(run);
+    writeFileSync(at, ['[Desktop Entry]', 'Type=Application', 'Name=Bungee', 'Comment=Say what you want done, and snap back what was done', `Exec=${[word(app), ...args].join(' ')}`, ...(existsSync(icon) ? [`Icon=${icon}`] : []), 'StartupWMClass=Bungee', 'Categories=Utility;', 'Terminal=false', ''].join('\n'));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function removeFromMenu(p: Place): void {
+  const at = menuEntry(p);
+  if (at && !p.env.BUNGEE_INSTALL_DIR) rmSync(at, { force: true });
 }
 
 export function sizeWords(bytes: number): string {
@@ -632,5 +760,6 @@ Xcode command line tools, on Windows Go. In a copy of the Bungee repository:
 
 The last step checks the build against the list package.mjs writes, installs it
 for you only and leaves your system settings alone. On Windows the build is in
-./release/windows, and it has not been tested there yet.
+./release/windows and on Linux in ./release/linux, and neither has been tried on
+a real computer yet.
 `;

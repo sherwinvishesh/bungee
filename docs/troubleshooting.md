@@ -45,8 +45,12 @@ Start with `bungee doctor`. It checks the common causes below and prints a fix f
 ## Coding agents
 
 - **The agent does not see Bungee.** Start a new session in it: agents read their list of tools at the start. `bungee connect` shows whether it is connected.
-- **It says Bungee is not open.** Open Bungee and keep it open. With Bungee closed, an agent only gets previews.
-- **It stopped working after Node was changed or removed.** Run `bungee connect <agent>` again; that brings the command up to date.
+- **It says Bungee is not installed.** Run `npx bungee-irci`. An agent opens Bungee when it needs it, but can't install it.
+- **It says there is no model.** That is about `do_task`, which uses Bungee's own model. Ask the agent to do the job itself with `begin` and `act`: that needs none.
+- **It stopped working after Node was changed or removed.** Run `npx bungee-irci connect <agent>` again; that brings the command up to date.
+- **Settings says Bungee's own command is missing.** Run `npx bungee-irci connect` once. It leaves the command in Bungee's folder, where agents find it.
+- **Claude Code can't be Bungee's brain.** It is signed in with a Claude plan, and Anthropic doesn't let other apps run on one. Save an Anthropic API key in Settings › Model, or ask in Claude Code instead: that works on a plan.
+- **Codex or Antigravity says you hit a limit.** That is your limit there. Wait for it, or choose another brain in Settings › Model.
 - **"The settings file is not plain JSON"** (Antigravity). The file has comments or a mistake in it, so Bungee left it alone. Add the lines it shows by hand.
 
 ## Snap back

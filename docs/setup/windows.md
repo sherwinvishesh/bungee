@@ -1,8 +1,16 @@
 # Bungee on Windows
 
-**Status: Builds only.** The Windows app is written and packaged, and its logic is tested on a Mac. It has never been run on a Windows computer, by anyone. There is no download: no release has a Windows build in it. If you build it yourself, expect things to break, keep an eye on what it does, and please report what happens.
+**Status: Builds only.** The Windows app is written and packaged, and its logic is tested on a Mac. It has never been run on a Windows computer, by anyone. If you are the first, expect things to break, keep an eye on what it does, and please report what happens.
 
-## Build it
+## Install it
+
+```sh
+npx bungee-irci
+```
+
+It is for 64-bit Windows 10 (version 1803 or later) and Windows 11. It asks first, checks what it downloads, and installs into `%LOCALAPPDATA%\Programs\Bungee` for you only, with an entry in the Start menu and no admin rights. A computer with an ARM processor gets the same build, which Windows 11 translates. `npx bungee-irci uninstall` takes it away again. The app is not signed, so SmartScreen or a virus scanner may ask about it.
+
+## Build it yourself
 
 On Windows, or on a Mac, you need Node.js 22.12 or later, git and [Go](https://go.dev/dl) 1.24 or later.
 
@@ -44,7 +52,8 @@ Everything that calls Windows:
 - opening apps, folders and web addresses; the clipboard
 - noticing a locked screen, a system prompt or an administrator app
 - the Bungee app itself: its bar, tray icon, approval window, Settings, the speech library and the control channel
-- installing, replacing and removing the app with `bungee`
+- installing, replacing and removing the app with `bungee`, and its entry in the Start menu
+- an ARM processor
 
 What was tested, on a Mac: every rule about what Bungee refuses, how a window is described, how each step is chosen, the messages between the app and the helper, and the installer's handling of files. [ADR 0009](../adr/0009-windows-helper.md) has the details.
 

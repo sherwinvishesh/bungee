@@ -38,11 +38,15 @@
 <nav aria-label="Breadcrumb"><ol class="d-crumbs"><li><a href="index.html">Docs</a></li><li>Get started</li><li aria-current="page">Install</li></ol></nav>
 <article class="doc">
 <h1>Install Bungee</h1>
-<p>You need a Mac with Apple silicon (M1 or later), macOS 14 or later, and Node.js 22 or later for the install command. <a href="../index.html#get">Where it runs today</a> says what has been tested on each system.</p>
+<p>One package has Bungee for Mac, Windows and Linux. You need Node.js 22 or later, and:</p>
+<ul><li><strong>Mac:</strong> Apple silicon (M1 or later) and macOS 14 or later.</li><li><strong>Windows:</strong> Windows 10 version 1803 or later. <a href="https://github.com/sherwinvishesh/bungee/blob/main/setup/windows.md" rel="noopener">More</a></li><li><strong>Linux:</strong> a desktop with an X11 session, on Intel, AMD or ARM. <a href="https://github.com/sherwinvishesh/bungee/blob/main/setup/linux.md" rel="noopener">More</a></li></ul>
+<p>The Windows and Linux apps are built and have not been tried on a real computer yet. <a href="../index.html#get">Where it runs today</a> says what has been tested on each system.</p>
 <h2 id="install-it">Install it</h2>
 <div class="d-code"><div class="d-code-h">Terminal</div><pre tabindex="0"><code>npx bungee-irci</code></pre></div>
-<p>It looks for Bungee on your Mac. If it isn’t there, it says what it would download, how big it is and where from, and asks first. Then it checks the download’s size and SHA-256 and installs <code>~/Applications/Bungee.app</code> for your user only. It never asks for an admin password.</p>
+<p>It looks for Bungee on your computer. If it isn’t there, it says what it will do and asks first.</p>
+<ul><li><strong>Bungee itself is in the package.</strong> Two things it runs on are downloaded from the projects that publish them: Electron, from its releases on GitHub, and the sherpa-onnx speech library, from npm. Together that is 126 MB on a Mac, 160 MB on Windows and about 130 MB on Linux.</li><li><strong>Everything is checked.</strong> Both downloads and every file of the finished app must match the SHA-256 in the package, or nothing is installed.</li><li><strong>It installs for your user only</strong> and never asks for an admin password: <code>~/Applications/Bungee.app</code> on a Mac, <code>%LOCALAPPDATA%\Programs\Bungee</code> and the Start menu on Windows, <code>~/.local/share/bungee</code> and the app menu on Linux.</li></ul>
 <p>The same command opens Bungee once it is installed.</p>
+<p><strong>No way to reach GitHub from that computer?</strong> Put the two files, under the names they have there, in a folder and say where it is: <code>BUNGEE_DOWNLOADS=&lt;folder&gt; npx bungee-irci</code>. The checks are the same.</p>
 <h2 id="the-first-launch">The first launch</h2>
 <ul><li><strong>Nothing happens for about half a minute.</strong> macOS checks a new app before it starts it. That took about 34 seconds here. Later launches take under half a second.</li><li><strong>macOS says it can’t check the developer.</strong> Bungee isn’t signed with an Apple Developer ID yet. This usually appears only for a zip you downloaded in a browser. Open System Settings › Privacy &amp; Security, find the line about Bungee and choose <strong>Open Anyway</strong>.</li></ul>
 <h2 id="the-set-up-guide">The set-up guide</h2>
@@ -55,7 +59,7 @@
 <p>If a switch is on but Bungee still says Off, macOS is holding the switch for an older copy. Press <strong>Clear the old one</strong> in the guide, or <strong>Reset</strong> under Permissions in Bungee’s Settings.</p>
 <h2 id="choose-a-model">Choose a model</h2>
 <p>The guide asks where the model runs.</p>
-<ul><li><strong>On this computer</strong>, through Ollama or LM Studio. No key, and nothing leaves your Mac. Small models are slow and weak on longer tasks.</li><li><strong>A cloud model</strong>, with your own API key. Paste it in Bungee, never in a chat.</li><li><strong>None yet.</strong> Instant commands such as “scroll down” work without a model. So does a <a href="coding-agents.html">coding agent</a> you connect.</li></ul>
+<ul><li><strong>On this computer</strong>, through Ollama or LM Studio. No key, and nothing leaves your Mac. Small models are slow and weak on longer tasks.</li><li><strong>A cloud model</strong>, with your own API key. Paste it in Bungee, never in a chat.</li><li><strong>A coding agent you have:</strong> Codex, Claude Code or Antigravity does the thinking.</li><li><strong>None yet.</strong> Instant commands such as “scroll down” work without a model, and so does typing in a <a href="coding-agents.html">coding agent</a> you connect.</li></ul>
 <p><a href="models.html">Models</a> compares them.</p>
 <h2 id="update-or-remove-it">Update or remove it</h2>
 <p>Update to the newest version:</p>

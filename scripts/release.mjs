@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-// Publishes Bungee: a GitHub release that holds the Mac app, and the bungee-irci
-// launcher on npm, packed so that it downloads the app from that release. After it,
-// anyone on a Mac with Apple silicon can run
+// Publishes Bungee: the bungee-irci package on npm, which holds the app for Mac, Windows and Linux,
+// and a GitHub release with the source and the Mac app. After it, anyone can run
 //
 //   npx bungee-irci
 //
@@ -13,19 +12,17 @@
 //   --owner <login>   the GitHub account or organisation (default: gh api user --jq .login)
 //   --name <repo>     the app's repository (default: bungee)
 //
-// The repository is public, because the launcher downloads the app without logging in.
+// The repository is public, because the package's page links to it.
 // Do sections 1 to 3 of RELEASING.md first. The release is made from this commit as pushed,
 // so --go stops if the working tree has changes that are not committed. Nothing public
 // happens before every check has passed.
 
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { gunzipSync } from 'node:zlib';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -90,7 +87,6 @@ if (!owner) {
 } else if (!/^[A-Za-z0-9-]+$/.test(owner)) fail(`The GitHub login "${owner}" does not look like one.`);
 const repo = `${owner}/${name}`;
 const tapRepo = `${owner}/homebrew-bungee`;
-const releaseUrl = `https://github.com/${repo}/releases/download/${tag}/`;
 const installs = [`npx ${npmName}`, ...(opts.homebrew ? [`brew install --cask ${owner}/bungee/bungee`] : [])];
 
 // Things --go refuses to start with. Nothing here changes anything.
@@ -146,55 +142,35 @@ function mustBePublic(r) {
   if (v && v !== 'PUBLIC') fail(`\nStopped: ${r} is ${v.toLowerCase()}, so nobody could download from it without logging in. When RELEASING.md section 6 is done:\n  gh repo edit ${r} --visibility public --accept-visibility-change-consequences`);
 }
 
-/** Reads the release list and the zip's size from GitHub, as the launcher will. Retries while GitHub catches up. */
-/** A launcher accepts only the list it was published with. One that is out can't be changed, so a new zip needs a new version. */
-function checkPublishedLauncher() {
-  const to = mkdtempSync(join(tmpdir(), 'bungee-npm-'));
-  try {
-    const packed = read('npm', ['pack', `${npmName}@${cliVersion}`, '--pack-destination', to, '--silent']);
-    if (packed === null) fail(`\nStopped: could not download ${npmName} ${cliVersion} from npm to look at it.`);
-    const code = gunzipSync(readFileSync(join(to, packed.split('\n').at(-1))));
-    const ours = createHash('sha256').update(readFileSync(manifest)).digest('hex');
-    if (!code.includes(ours)) fail(`\nStopped: ${npmName} ${cliVersion} on npm was published with another release list, so it would refuse this zip for everyone. Bump the version (RELEASING.md section 3) and release that.`);
-    console.log(`   ${npmName} ${cliVersion} on npm accepts this release.`);
-  } finally {
-    rmSync(to, { recursive: true, force: true });
-  }
-}
+/** The app for every system, as scripts/pack-npm.mjs takes it. */
+const SYSTEMS = [
+  { name: 'Mac app', parts: 'darwin-arm64', args: [] },
+  { name: 'Windows app', parts: 'win32-x64', args: ['--windows'] },
+  { name: 'Linux app for Intel and AMD', parts: 'linux-x64', args: ['--linux'] },
+  { name: 'Linux app for ARM', parts: 'linux-arm64', args: ['--linux', '--arch', 'arm64'] },
+];
+const recipeOf = (parts) => join(release, 'parts', parts, 'recipe.json');
 
-async function checkDownload() {
-  const ours = JSON.parse(readFileSync(manifest, 'utf8'));
-  const file = ours.files.find((f) => f.os === 'darwin' && f.arch === 'arm64');
-  let last = '';
-  for (let i = 0; i < 6; i++) {
-    if (i) await new Promise((r) => setTimeout(r, 5000));
-    try {
-      const m = await fetch(new URL('bungee-release.json', releaseUrl));
-      if (!m.ok) throw new Error(`the release list answered ${m.status}`);
-      // Byte for byte: the launcher carries the hash of this very file and accepts no other.
-      if (!Buffer.from(await m.arrayBuffer()).equals(readFileSync(manifest))) fail(`\nStopped: the release list at ${releaseUrl} is not the one in ${rel(manifest)}. Nothing was published to npm.`);
-      const z = await fetch(new URL(file.name, releaseUrl));
-      if (!z.ok || !z.body) throw new Error(`the zip answered ${z.status}`);
-      const hash = createHash('sha256');
-      for await (const chunk of z.body) hash.update(chunk);
-      if (hash.digest('hex') !== file.sha256) fail(`\nStopped: the zip at ${releaseUrl} is not the one in ${rel(manifest)}. Nothing was published to npm.`);
-      console.log(`   The release list and the ${(file.size / 1e6).toFixed(1)} MB zip download from GitHub, and their checksums match.`);
-      return;
-    } catch (e) {
-      last = e.message;
+/** Everything an install downloads is somebody else's published file. Stops when one is not there any more. */
+async function checkSources() {
+  for (const { parts } of SYSTEMS) {
+    for (const s of JSON.parse(readFileSync(recipeOf(parts), 'utf8')).sources) {
+      const r = await fetch(s.url, { method: 'HEAD' }).catch((e) => ({ ok: false, status: e.message, headers: new Headers() }));
+      const size = Number(r.headers.get('content-length'));
+      if (!r.ok || (size && size !== s.size)) fail(`\nStopped: ${s.what} for ${parts} is not at ${s.url} any more (${r.ok ? `${size} bytes, not ${s.size}` : r.status}). Nothing was published.`);
     }
   }
-  fail(`\nStopped: the app does not download from ${releaseUrl} (${last}). Nothing was published to npm.`);
+  console.log('   Every download is where the package says it is.');
 }
 
 // A build made before the last commit that changed what goes into it is stale: build again.
-const APP_CODE = ['apps/desktop', 'packages', 'scripts/package.mjs', 'scripts/after-pack.cjs', 'scripts/build.mjs', 'scripts/build-helper.mjs', 'package-lock.json'];
+const APP_CODE = ['apps/desktop', 'packages', 'scripts/package.mjs', 'scripts/after-pack.cjs', 'scripts/make-parts.mjs', 'scripts/build.mjs', 'scripts/build-helper.mjs', 'package-lock.json'];
 function olderThanCode(file, paths) {
   const at = Number(read('git', ['log', '-1', '--format=%ct', '--', ...paths.filter((x) => existsSync(join(root, x)))]) ?? 0);
   return statSync(file).mtimeMs / 1000 < at;
 }
 
-const notes = `Bungee ${version} for macOS 14 or later on Apple silicon. Install it with: ${installs.join(', or ')}. It is not notarised; the README says how to open it the first time. What changed is in CHANGELOG.md.`;
+const notes = `Bungee ${version}. Install it with: ${installs.join(', or ')}. The Mac app needs macOS 14 and Apple silicon; it is not notarised, and the README says how to open it the first time. The Windows and Linux apps are in the npm package too, and have not been tried on a real computer yet. What changed is in CHANGELOG.md.`;
 
 const homebrewSteps = [
   { say: `Create the tap repository ${tapRepo}`, if: 'only if it does not exist yet', cmd: ['gh', 'repo', 'create', tapRepo, '--public', '--description', 'Homebrew tap for Bungee'], when: () => visibility(tapRepo) === null || 'it exists' },
@@ -215,9 +191,13 @@ const homebrewSteps = [
 // Each step: what it does, the command, and when it runs. `when` returns true to
 // run, or the reason it is skipped. `local` ones are worked out in the dry run too.
 const steps = [
-  { say: 'Package the Mac app', cmd: ['node', 'scripts/package.mjs'], local: true, when: () => !existsSync(zip) || olderThanCode(zip, APP_CODE) || `${rel(zip)} is there and newer than the last change to the app` },
+  ...SYSTEMS.map(({ name, parts, args }) => {
+    const made = [recipeOf(parts), ...(args.length ? [] : [zip])];
+    return { say: `Package the ${name}`, cmd: ['node', 'scripts/package.mjs', ...args], local: true, when: () => made.some((f) => !existsSync(f) || olderThanCode(f, APP_CODE)) || 'it is there and newer than the last change to the app' };
+  }),
   { say: 'Write the release list for the zip', cmd: ['node', 'scripts/release-manifest.mjs'] },
-  { say: 'Pack the npm launcher for this release', cmd: ['node', 'scripts/pack-npm.mjs', '--release', releaseUrl, '--repo', repo, '--list', rel(manifest)] },
+  { say: 'Pack the npm package', cmd: ['node', 'scripts/pack-npm.mjs', '--repo', repo] },
+  { say: 'Check that what an install downloads is there', fn: checkSources, show: 'fetch each address in release/parts/*/recipe.json   (stops if one is missing or has another size)' },
   {
     say: `Create the app repository ${repo}`,
     if: 'only if it does not exist yet',
@@ -229,13 +209,6 @@ const steps = [
   },
   { say: 'Add it as the origin remote', if: 'only if the repository existed and there is no origin remote', cmd: ['git', 'remote', 'add', 'origin', remoteUrl], when: () => (appRepoExisted && !origin) || 'not needed' },
   { say: 'Check that it is public', fn: () => mustBePublic(repo), show: `gh repo view ${repo} --json visibility   (stops unless PUBLIC)` },
-  {
-    say: `Check that the ${npmName} ${cliVersion} already on npm accepts this release`,
-    if: 'only if that version is on npm',
-    show: `npm pack ${npmName}@${cliVersion}   (stops if it was published with another release list)`,
-    fn: checkPublishedLauncher,
-    when: () => npmPublished || 'it is not on npm yet',
-  },
   { say: 'Push this commit to main', cmd: ['git', 'push', 'origin', 'HEAD:refs/heads/main'] },
   { say: `Tag ${tag} on this commit`, cmd: ['git', 'tag', tag], local: true, when: () => !tagAt || 'the tag is there' },
   { say: `Push the tag`, cmd: ['git', 'push', 'origin', `refs/tags/${tag}`] },
@@ -257,7 +230,6 @@ const steps = [
     cmd: ['gh', 'release', 'create', tag, '--repo', repo, '--verify-tag', '--title', `Bungee ${version}`, '--notes', notes, rel(zip), rel(manifest), rel(sums), rel(tarball)],
     when: () => !releaseExists || 'it exists with this zip',
   },
-  { say: 'Check that the app downloads from the release, as the launcher will', fn: checkDownload, show: `fetch ${releaseUrl}bungee-release.json and the zip   (stops if either is missing or different)` },
   ...(opts.homebrew ? homebrewSteps : []),
   {
     say: `Publish ${npmName} ${cliVersion} to npm`,
@@ -281,7 +253,7 @@ for (const [i, s] of steps.entries()) {
   else runStep(s.cmd);
 }
 
-console.log(`\n${steps.length + 2}. Install it, on a Mac with Apple silicon:\n${installs.map((c) => `   $ ${c}`).join('\n')}`);
-if (go) console.log('\nDone. Try the install command above on a Mac without Bungee.');
+console.log(`\n${steps.length + 2}. Install it:\n${installs.map((c) => `   $ ${c}`).join('\n')}`);
+if (go) console.log('\nDone. Try the install command above on a computer without Bungee.');
 else if (problems.length) console.log(`\nNothing was run. --go would stop before step 2, because:\n${listed}`);
 else console.log(`\nNothing was run. When this looks right: node scripts/release.mjs --go${opts.homebrew ? ' --homebrew' : ''}`);

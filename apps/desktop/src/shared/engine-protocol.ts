@@ -57,6 +57,8 @@ export interface FilesConfig {
 export interface EngineModel {
   choice: ModelChoice;
   key: string | null;
+  /** How a coding agent that Bungee starts reaches Bungee, or null when that way is not there. */
+  door: { command: string; args: string[] } | null;
 }
 
 export interface SubmitOptions {
@@ -82,6 +84,15 @@ export interface SubmitOptions {
   maxMs?: number;
   /** The person chose to have the request that was not finished tried again: by another way, or the same way. */
   retry?: 'another' | 'same';
+  /** A coding agent thinks for this task, in the model's place. `job` is the name its replies come under. */
+  led?: { job: string; who: string };
+}
+
+/** What a coding agent that leads a job is shown: the screen to decide on, or how the job ended. */
+export interface ShownToAgent {
+  say: string;
+  png?: string;
+  over?: { status: string; summary: string; question?: string };
 }
 
 export type SubmitOutcome =
@@ -108,7 +119,7 @@ export interface TaskReport {
   report: BadRun;
 }
 
-export type EngineMethod = 'submit' | 'snap-back' | 'timeline' | 'report' | 'stop' | 'steer' | 'status' | 'permissions' | 'request-permission' | 'open-settings' | 'set-own-pids' | 'look' | 'read-field' | 'agent-act' | 'agent-read' | 'agent-screenshot' | 'agent-apps' | 'set-files' | 'set-model' | 'model-status' | 'probe-model' | 'check-model' | 'local-models' | 'pull-model' | 'cancel-pull' | 'talk-key' | 'quiet-sound' | 'resume' | SpeechMethod;
+export type EngineMethod = 'submit' | 'snap-back' | 'timeline' | 'report' | 'stop' | 'steer' | 'status' | 'permissions' | 'request-permission' | 'open-settings' | 'set-own-pids' | 'look' | 'read-field' | 'led-look' | 'led-reply' | 'led-leave' | 'agent-screenshot' | 'agent-apps' | 'set-files' | 'set-model' | 'model-status' | 'probe-model' | 'check-model' | 'local-models' | 'pull-model' | 'cancel-pull' | 'talk-key' | 'quiet-sound' | 'resume' | SpeechMethod;
 
 export type SpeechMethod = 'speech-status' | 'speech-download' | 'speech-cancel-download' | 'speech-remove' | 'speech-prepare' | 'speech-transcribe';
 

@@ -65,17 +65,19 @@ A model can be wrong, confused, hijacked, or simply produce malformed replies.
 - `bungee selftest` serves its practice pages from 127.0.0.1 on a random port, only while it runs. The server answers only requests addressed to that exact host and port. The pages open in a separate Playground process that can load nothing else, and no step in them is approved by code.
 - The project's test runner drives the desktop through a socket in Bungee Dev's private folder, with the same token as the control channel. That socket, the screen recorder and the code that answers test approvals are left out of release builds. `scripts/check-release.mjs` reads every file of the packaged app and fails if it finds any of them.
 
-### A hostile MCP caller
+### A hostile coding agent
 
 `bungee mcp` lets another agent (Claude Code, Codex, Antigravity or any MCP client) use this computer through Bungee. Treat that agent as untrusted: it may be confused, or steered by a page it read.
 
 - **It can't approve.** No MCP tool approves, allows or confirms anything, and the control channel underneath has no such method (it refuses approval-like calls by name). A step that needs approval shows Bungee's own prompt to the person at the computer. If nobody answers, the step is refused.
-- **Its words are never yours.** Everything it sends is tagged as coming from a connected agent. "The person already agreed" in its request counts for nothing at the gate.
-- **The same gate, journal and check, one step at a time.** Each step is checked against the latest look Bungee gave it (an old snapshot id is refused) and journaled under "connected agent", so snap back covers it. It can't send "done", "ask" or other talk as a step. The short-command tool runs only Bungee's instant commands, never a model task, and never steers a running task.
+- **Its words are never yours.** Everything it sends is tagged as coming from an agent. "The person already agreed" in its request counts for nothing at the gate. When you ask Bungee and it starts an agent for the job, the words that count are the ones you gave Bungee, as with any model.
+- **The same loop, gate, journal and checks.** An agent takes the place of the model for one task, so everything that holds for a model holds for it. References come from the screen it was last shown, and a reply to a screen that has been overtaken is not carried out. Its job is one task in the journal, under its name, and one snap back covers it.
+- **An agent that Bungee starts gets Bungee's tools and nothing else.** It runs in an empty folder that is deleted afterwards, with its own shell, file and web tools and the person's other MCP servers switched off by the options its maker documents. Bungee never reads its sign-in. The job goes in through standard input, not where a list of programs would show it. When the job ends or you stop it, the agent is ended too.
 - **It sees only what you allow.** Apps you excluded and private windows come back as "(hidden)", without even the app's name. Screenshots follow your screenshot setting.
 - **Connecting loosens nothing.** `bungee connect` adds Bungee's tools to an agent and nothing else. It never tells an agent to skip its own questions, and it never prints what is in an agent's settings file, which may hold keys.
 - **A slow yes is not a second try.** A step that waits longer than an agent does is answered "still waiting", and the agent asks for its result. The step is sent once.
-- **With Bungee closed, it can do nothing.** The server then only says what a step would do (Preview).
+- **With Bungee closed, it can do nothing but open it.** The first call that needs Bungee opens the app that is installed, behind what you are doing. It can't install it.
+- **When it goes, its job ends.** If the agent is closed, crashes or stops answering, Bungee stops too. A new request of yours never waits for an agent that has gone quiet.
 - It connects over the same user-only socket and token as the `bungee` command, so only programs running as you can reach it.
 
 Tested with the official MCP client library (`packages/mcp/test/mcp.test.ts`, and `apps/desktop/test/e2e/mcp.e2e.test.ts` against the real app).

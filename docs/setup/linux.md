@@ -1,8 +1,16 @@
 # Bungee on Linux
 
-**Status: Builds only.** The Linux app is written and packaged for x64 and arm64. The arm64 one has been run in a container on a Mac, with a screen in memory. It has never been run on a Linux computer, by anyone. There is no download: no release has a Linux build in it. If you build it yourself, expect things to break, keep an eye on what it does, and please report what happens.
+**Status: Builds only.** The Linux app is written and packaged for x64 and arm64. The arm64 one has been run in a container on a Mac, with a screen in memory. It has never been run on a Linux computer, by anyone. If you are the first, expect things to break, keep an eye on what it does, and please report what happens.
 
-## Build it
+## Install it
+
+```sh
+npx bungee-irci
+```
+
+It asks first, checks what it downloads, and installs into `~/.local/share/bungee` for you only, with an entry in the app menu. `bungee doctor` says what is still missing, and `npx bungee-irci uninstall` takes it away again.
+
+## Build it yourself
 
 On Linux, or on a Mac, you need Node.js 22.12 or later, git and [Go](https://go.dev/dl) 1.24 or later.
 
@@ -38,7 +46,7 @@ Wayland does not let Bungee use the keyboard or the pointer, take pictures or he
 - **Old apps that describe nothing**, xterm among them, get no typing: Bungee can't tell whether they are asking for a password.
 - **In Background mode** some controls offer nothing to press, such as a checkbox in GTK 4. Bungee says so. Drive mode clicks them.
 - **Password fields:** some GTK 4 apps don't tell anyone that a field hides its text. Bungee goes by what the field shows and by its label. In an empty field without a label it types one character, sees that it is hidden, takes it back and stops.
-- **The sandbox:** some systems do not allow ordinary programs to make a sandbox of their own (Ubuntu 24.04 is one). There the AppImage starts Bungee's windows without Chromium's sandbox. They only ever load Bungee's own pages.
+- **The sandbox:** some systems do not allow ordinary programs to make a sandbox of their own (Ubuntu 24.04 is one). There Bungee's windows start without Chromium's sandbox. They only ever load Bungee's own pages.
 - **Copied text** is gone when Bungee quits, unless your desktop has a clipboard manager.
 - **Your settings** are in `~/.config/Bungee`, readable only by you. Files that Bungee puts in the bin go to `~/.local/share/Trash`.
 
@@ -53,7 +61,8 @@ On 25 December 2026: Debian 13 for ARM, a screen in memory (Xvfb), the Openbox w
 ## What has never been run
 
 - anything on a real Linux computer, and any real desktop: GNOME, KDE, Cinnamon, MATE, Xfce
-- the x64 AppImage
+- the x64 app
+- the entry in the app menu
 - a Wayland session
 - Qt apps, Firefox, Chrome, LibreOffice, and apps from Flatpak or Snap
 - several screens, and scaling other than one test app at twice its size

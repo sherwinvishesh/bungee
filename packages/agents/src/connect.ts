@@ -1,4 +1,5 @@
-// bungee connect: adds Bungee's tools (bungee mcp) to a coding agent the person already uses.
+// Adds Bungee's tools (bungee mcp) to a coding agent the person already uses, for bungee connect and
+// for the buttons in Settings.
 //
 // Claude Code and Codex have a command for this, so that command is run and Bungee never opens
 // their files. Antigravity's app, editor and command line share one settings file, documented as
@@ -11,6 +12,8 @@ import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
+import { keptProgram, writeDoor, type Door } from '@bungee/core';
+import { commandFolders, findCommand, thisComputer } from './find';
 
 export const AGENT_IDS = ['claude-code', 'codex', 'antigravity'] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
@@ -40,33 +43,56 @@ export function agentPlace(env: NodeJS.ProcessEnv): AgentPlace {
     home,
     apps: ['/Applications', join(home, 'Applications')],
     // From the home folder, so that no project's own settings take part.
-    run: (cmd, args) =>
-      new Promise((done) => {
-        execFile(cmd, args, { cwd: home, env, timeout: 60_000, maxBuffer: 1024 * 1024 }, (e, out, err) => {
-          if (e && (e as NodeJS.ErrnoException).code === 'ENOENT') return done(null);
-          done({ ok: !e, said: String(e ? err || out || e.message : out).trim() });
-        });
-      }),
+    run: async (cmd, args) => {
+      const folders = await commandFolders({ ...thisComputer(), env });
+      const at = findCommand(cmd, folders);
+      if (!at) return null;
+      return new Promise((done) => {
+        execFile(at, args, { cwd: home, env: { ...env, PATH: [dirname(at), ...folders].join(delimiter) }, timeout: 60_000, maxBuffer: 1024 * 1024, windowsHide: true, shell: at.endsWith('.cmd') }, (e, out, err) => done({ ok: !e, said: String(e ? err || out || e.message : out).trim() }));
+      });
+    },
   };
 }
 
-/** How an agent starts Bungee's tools: a command that is still there tomorrow. */
-export function serveCommand(o: { self: string | undefined; execPath: string; path: string; dev?: boolean }): ServeCommand {
-  const mcp = ['mcp', ...(o.dev ? ['--dev'] : [])];
-  // npx keeps its copy in a cache that may be emptied at any time, so the agent goes through npx too.
-  if (!o.self || /[\\/]_npx[\\/]/.test(o.self)) return { command: 'npx', args: ['-y', 'bungee-irci', ...mcp] };
-  // Agents started from the Dock may not have Node on their path, so it is named in full. The way there
-  // from PATH outlives an upgrade of Node; the real file, inside a versioned folder, may not.
-  const real = (p: string): string | null => {
-    try {
-      return realpathSync(p);
-    } catch {
-      return null;
-    }
-  };
+export interface Self {
+  /** The file this command was started from, as it was called. */
+  self: string | undefined;
+  execPath: string;
+  path: string;
+  dev?: boolean;
+  /** Bungee's own folder, where agents find it. */
+  dataDir: string;
+}
+
+const real = (p: string): string | null => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return null;
+  }
+};
+
+/** This Node, by a way from PATH that outlives an upgrade. The real file, inside a versioned folder, may not. */
+function lastingNode(o: Pick<Self, 'execPath' | 'path'>): string {
   const here = real(o.execPath) ?? o.execPath;
-  const node = o.path.split(delimiter).filter(Boolean).map((d) => join(d, 'node')).find((p) => real(p) === here);
-  return { command: node ?? o.execPath, args: [o.self, ...mcp] };
+  return o.path.split(delimiter).filter(Boolean).map((d) => join(d, process.platform === 'win32' ? 'node.exe' : 'node')).find((p) => real(p) === here) ?? o.execPath;
+}
+
+/** Keeps a copy of this command where agents find it. Without a file of its own there is nothing to keep. */
+export function keepDoor(o: Self): Door | null {
+  const program = o.self ? real(o.self) : null;
+  return program ? writeDoor(o.dataDir, lastingNode(o), program) : null;
+}
+
+/**
+ * How an agent starts Bungee's tools: the copy of this command in Bungee's own folder, with Node named
+ * in full. An agent opened from the Dock may have neither npx nor node on its path, and npx would look
+ * on the web first, every time.
+ */
+export function serveCommand(o: Self): ServeCommand {
+  const mcp = ['mcp', ...(o.dev ? ['--dev'] : [])];
+  if (!o.self || !real(o.self)) return { command: 'npx', args: ['-y', 'bungee-irci', ...mcp] };
+  return { command: lastingNode(o), args: [keptProgram(o.dataDir), ...mcp] };
 }
 
 const quoted = (w: string) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replaceAll("'", `'\\''`)}'`);

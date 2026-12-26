@@ -3,7 +3,8 @@
 
 import type { DoctorCheck } from '@bungee/core';
 
-export type ModelKind = 'ollama' | 'openai' | 'openai-compatible' | 'anthropic' | 'gemini';
+export type AgentKind = 'codex' | 'claude-code' | 'antigravity';
+export type ModelKind = 'ollama' | 'openai' | 'openai-compatible' | 'anthropic' | 'gemini' | AgentKind;
 
 export interface ModelChoice {
   kind: ModelKind;
@@ -23,6 +24,8 @@ export interface KindInfo {
   needsKey: boolean;
   /** Can take a base address. */
   takesUrl: boolean;
+  /** A coding agent of the person's own: it has its own sign-in and its own model. */
+  agent?: true;
   defaultModel: string;
   /** Offered in the model field; the person can type any other. */
   suggestions: string[];
@@ -82,6 +85,39 @@ export const KINDS: readonly KindInfo[] = [
     suggestions: [],
     keyHelp: 'Only if your server asks for one.',
   },
+  {
+    kind: 'codex',
+    label: 'Codex',
+    blurb: 'Bungee gives each job to the Codex you have, with your own sign-in. No key needed here.',
+    needsKey: false,
+    takesUrl: false,
+    agent: true,
+    defaultModel: '',
+    suggestions: [],
+    keyHelp: '',
+  },
+  {
+    kind: 'claude-code',
+    label: 'Claude Code',
+    blurb: 'Bungee gives each job to the Claude Code you have. It runs on an Anthropic API key or your company’s cloud account, not on a Claude plan.',
+    needsKey: false,
+    takesUrl: false,
+    agent: true,
+    defaultModel: '',
+    suggestions: ['haiku', 'sonnet', 'opus'],
+    keyHelp: '',
+  },
+  {
+    kind: 'antigravity',
+    label: 'Antigravity',
+    blurb: 'Bungee gives each job to Antigravity’s command line, agy, with your own sign-in. No key needed here.',
+    needsKey: false,
+    takesUrl: false,
+    agent: true,
+    defaultModel: '',
+    suggestions: [],
+    keyHelp: '',
+  },
 ];
 
 export function kindInfo(kind: ModelKind): KindInfo {
@@ -130,6 +166,7 @@ export function choiceProblem(raw: unknown): string | null {
   const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const info = KINDS.find((k) => k.kind === o.kind);
   if (!info) return 'Choose where the model runs first.';
+  if (info.agent && (o.model === undefined || o.model === '')) return null;
   if (typeof o.model !== 'string' || !o.model.trim()) return 'Type the model’s name.';
   if (!nameOk(info.kind, o.model.trim())) return 'That model name can’t be used. Copy it exactly as the server lists it: no spaces, and at most 128 characters.';
   if (o.baseUrl !== undefined && o.baseUrl !== '' && info.takesUrl && !cleanUrl(o.baseUrl)) return 'That address can’t be used. It should look like http://localhost:1234/v1, with nothing after a ? or #, and no name or password in it.';
@@ -292,6 +329,20 @@ export interface LocalServerView {
   /** The downloaded models that can see pictures, which Bungee needs. */
   seeing: string[];
   suggested: string;
+}
+
+/** A coding agent on this computer, and whether it can use Bungee. */
+export interface AgentView {
+  agent: AgentKind;
+  name: string;
+  found: boolean;
+  connected: boolean;
+}
+
+export interface AgentsAnswer {
+  ok: boolean;
+  message: string;
+  agents: AgentView[];
 }
 
 export interface PullProgress {

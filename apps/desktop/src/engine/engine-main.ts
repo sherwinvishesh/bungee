@@ -2,6 +2,7 @@
 // It owns the desktop helper and the model, so a hung app or a slow model can
 // never freeze the main process that draws Bungee's windows.
 
+import { rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -20,7 +21,6 @@ import {
   LastScreens,
   badRun,
   userExclusions,
-  validateAction,
   ProviderError,
   type ApprovalAnswer,
   type ApprovalRequest,
@@ -28,14 +28,17 @@ import {
   type EngineEvent,
   type ModelProvider,
   type ProviderInfo,
+  type TaskMind,
   type TaskOptions,
 } from '@bungee/core';
 import { openDoor } from './bench-door';
-import { DriverError, HelperDriver, type Snapshot, type Target } from '@bungee/driver';
+import { DriverError, HelperDriver, type Target } from '@bungee/driver';
+import { AgentProvider, type AgentHost } from '@bungee/agents';
 import { createProvider, OllamaProvider, type ProviderConfig } from '@bungee/providers';
 import type { EngineConfig, EngineModel, FilesConfig, FromEngine, SnapBackHow, SubmitOptions, SubmitOutcome, TaskReport, ToEngine } from '../shared/engine-protocol';
 import type { KeyCheck, ModelStatus, ProbeView } from '../shared/models';
 import { checkKey } from './key-check';
+import { Jobs } from './jobs';
 import { Requests } from './requests';
 import { SpeechService } from './speech';
 
@@ -106,16 +109,24 @@ class CurrentModel implements ModelProvider {
     return !(this.inner instanceof NoModel);
   }
 
+  /** A coding agent keeps a whole task in its own head. Anything else is asked turn after turn, through `stream` above. */
+  forTask(): TaskMind | undefined {
+    return this.inner.forTask?.();
+  }
+
+  /** Why the coding agent that was chosen can't work now, or null. */
+  private agentProblem: string | null = null;
+
   use(m: EngineModel): void {
     const old = this.inner;
-    const c: ProviderConfig = { kind: m.choice.kind, model: m.choice.model, ...(m.choice.baseUrl ? { baseUrl: m.choice.baseUrl } : {}), ...(m.choice.contextTokens ? { contextTokens: m.choice.contextTokens } : {}) };
+    const c: ProviderConfig = { kind: m.choice.kind, model: m.choice.model, ...(m.choice.baseUrl ? { baseUrl: m.choice.baseUrl } : {}), ...(m.choice.contextTokens ? { contextTokens: m.choice.contextTokens } : {}), host: agentHost(m.door) };
     try {
       this.inner = createProvider(c, m.key);
     } catch (e) {
       this.inner = new NoModel((e as Error).message);
     }
     void old.close?.().catch(() => undefined);
-    this.vision = m.choice.kind === 'openai' || m.choice.kind === 'anthropic' || m.choice.kind === 'gemini' ? true : null;
+    this.vision = m.choice.kind === 'openai' || m.choice.kind === 'anthropic' || m.choice.kind === 'gemini' || this.inner instanceof AgentProvider ? true : null;
     this.relearn();
   }
 
@@ -124,11 +135,28 @@ class CurrentModel implements ModelProvider {
   /** True when Ollama is the chosen brain and nothing answers where it should be. */
   absent = false;
 
+  /** Something was not there when it was last looked for, and may be by now. */
+  get wanting(): boolean {
+    return this.missing || this.absent || this.agentProblem !== null;
+  }
+
   /** Asks Ollama what the model can do, and if that fails, whether it is downloaded at all. Other kinds: nothing to ask. */
   relearn(): void {
     const inner = this.inner;
     this.missing = false;
     this.absent = false;
+    this.agentProblem = null;
+    if (inner instanceof AgentProvider) {
+      this.learning = inner.problem().then(
+        (p) => {
+          if (inner === this.inner) this.agentProblem = p;
+        },
+        (e: unknown) => {
+          if (inner === this.inner) this.agentProblem = e instanceof Error ? e.message : String(e);
+        },
+      );
+      return;
+    }
     // Ollama lists what each downloaded model can do; a model that is not downloaded stays unknown.
     this.learning =
       inner instanceof OllamaProvider
@@ -156,8 +184,8 @@ class CurrentModel implements ModelProvider {
       ? 'Ollama isn’t running on this computer. Open it, or choose another model in Settings › Model.'
       : this.missing
         ? `${i.model} is not downloaded. Download it in Settings › Model, or choose another model.`
-        : null;
-    return { label: `${i.model} · ${i.label}`, where: i.where, endpoint: i.endpoint, receives: { text: true, screenshots: this.describe().receives.screenshots, audio: false }, problem };
+        : this.agentProblem;
+    return { label: this.inner instanceof AgentProvider ? [i.label, i.model].filter(Boolean).join(' · ') : `${i.model} · ${i.label}`, where: i.where, endpoint: i.endpoint, receives: { text: true, screenshots: this.describe().receives.screenshots, audio: false }, problem };
   }
 }
 
@@ -268,6 +296,8 @@ async function talkKey(on: boolean): Promise<boolean> {
 
 async function start(c: EngineConfig): Promise<void> {
   config = c;
+  // What an agent left behind when Bungee last ended in the middle of a job.
+  rmSync(join(c.dataDir, 'agents'), { recursive: true, force: true });
   model.use(c.model);
   speech = new SpeechService({
     modulesDir: c.speechModules,
@@ -298,7 +328,7 @@ async function start(c: EngineConfig): Promise<void> {
   useFiles(c.files);
   const files = new FileTools({ bin: systemBin(d), vault, home: c.homeDir });
   engine = new Engine({ driver: d, model, journal, approver, os: c.os, onEvent, files, onLook: (task, at, snap) => lastScreens.add(task, at, snap) });
-  requests = new Requests({ engine, model, front: () => d.snapshot({ maxElements: 1, timeoutMs: 1500 }), os: c.os, taskOptions });
+  requests = new Requests({ engine, model, front: () => d.snapshot({ maxElements: 1, timeoutMs: 1500 }), os: c.os, taskOptions, letGo: () => jobs.letGo() });
   try {
     const hello = await d.start();
     if (process.env.BUNGEE_BUILD !== 'release' && process.env.BUNGEE_GAUNTLET === '1') {
@@ -331,8 +361,19 @@ function taskOptions(o: SubmitOptions): Partial<TaskOptions> & { homeDir: string
 
 let requests: Requests | null = null;
 
+const jobs = new Jobs();
+
+/** What a coding agent that Bungee starts gets from it. */
+function agentHost(door: EngineModel['door']): AgentHost {
+  return {
+    serve: (job) => door && { command: door.command, args: [...door.args, ...(job ? ['--job', job] : [])] },
+    folder: join(config?.dataDir ?? homedir(), 'agents'),
+    keep: (job, mind) => jobs.keep(job, mind, false),
+  };
+}
+
 function submit(text: string, o: SubmitOptions): Promise<SubmitOutcome> {
-  return requests!.submit(text, o).then((out) => ('result' in out && out.kind !== 'snap-back' ? { ...out, result: withoutCause(out.result) } : out) as SubmitOutcome);
+  return (o.led ? jobs.lead(text, { ...o, led: o.led }, requests!) : requests!.submit(text, o)).then((out) => ('result' in out && out.kind !== 'snap-back' ? { ...out, result: withoutCause(out.result) } : out) as SubmitOutcome);
 }
 
 function snapBackNow(h: SnapBackHow): Promise<SubmitOutcome> {
@@ -346,12 +387,20 @@ function snapBackNow(h: SnapBackHow): Promise<SubmitOutcome> {
  */
 async function checkModel(): Promise<KeyCheck> {
   if (!model.usable) return { ok: false, checked: true, message: model.status().problem ?? 'No model is set up.' };
+  if (model.inner instanceof AgentProvider) {
+    try {
+      await model.inner.probe(AbortSignal.timeout(90_000));
+      return { ok: true, checked: true, message: '' };
+    } catch (e) {
+      return { ok: false, checked: true, message: e instanceof Error ? e.message : String(e) };
+    }
+  }
   return checkKey(model, AbortSignal.timeout(30_000));
 }
 
 /** A short test of the chosen model: can it see, use tools, follow a schema, and how fast is it. */
 async function probe(): Promise<ProbeView> {
-  const signal = AbortSignal.timeout(60_000);
+  const signal = AbortSignal.timeout(90_000);
   try {
     const c = await model.probe(signal);
     const words = [
@@ -412,14 +461,10 @@ async function pullModel(name: string, baseUrl: string | undefined): Promise<tru
   }
 }
 
-/** The last look given out (to the command line or a connected agent). Refs in later steps must come from it. */
-let lastLook: Snapshot | null = null;
-
 /** A look at the screen under the same rules as the model's: nothing from inside an excluded app or a private window. */
 async function look(p: Record<string, unknown>): Promise<unknown> {
   const o = taskOptions({ source: 'agent', ...((p.options as SubmitOptions | undefined) ?? {}), ...(typeof p.app === 'string' && p.app ? { app: p.app } : {}) });
   const seen = await engine!.agentLook({ ...o, screen: { maxElements: 400, maxValueChars: 400 } });
-  lastLook = seen.snapshot;
   const snap = seen.snapshot;
   return {
     snapshotId: snap?.id ?? null,
@@ -432,23 +477,6 @@ async function look(p: Record<string, unknown>): Promise<unknown> {
     text: seen.text,
     elements: p.elements && snap ? snap.elements : undefined,
   };
-}
-
-/** One step a connected agent asked for, through the gate like any other. Refs must come from the last look. */
-async function agentAct(p: Record<string, unknown>): Promise<unknown> {
-  const e = engine!;
-  if (e.busy) return { status: 'refused', summary: 'Bungee is working on a task. Wait for it to finish, or stop it first.' };
-  const v = validateAction(p.action);
-  if (!v.ok) return { status: 'refused', summary: `That step is not one Bungee understands: ${v.error}.` };
-  const a = v.action;
-  const usesRef = 'ref' in a && typeof a.ref === 'string';
-  if (usesRef && (!lastLook || p.snapshotId !== lastLook.id)) return { status: 'refused', summary: 'Look at the screen first, and use refs from the latest look.' };
-  const o = taskOptions({ source: 'agent', ...((p.options as SubmitOptions | undefined) ?? {}) });
-  const request = typeof p.request === 'string' && p.request.trim() ? p.request.trim().slice(0, 300) : 'A step a connected agent asked for';
-  const result = await e.runAction(request, a, o, usesRef ? lastLook! : undefined);
-  // A look is good for one step: the screen may have changed.
-  if (result.status !== 'previewed') lastLook = null;
-  return { status: result.status, summary: result.summary, ...(result.question ? { question: result.question } : {}) };
 }
 
 /** A picture of the front window for a connected agent, as a PNG in base64. */
@@ -536,13 +564,13 @@ async function call(m: string, p: Record<string, unknown>): Promise<unknown> {
       return look(p);
     case 'read-field':
       return driver.readState(p.target as Target);
-    case 'agent-read': {
-      const t = p.target as Target | undefined;
-      if (!t || !lastLook || t.snapshotId !== lastLook.id || !lastLook.elements.some((x) => x.ref === t.ref)) throw new Error('Look at the screen first, and use a ref from the latest look.');
-      return driver.readState(t);
-    }
-    case 'agent-act':
-      return agentAct(p);
+    case 'led-look':
+      return jobs.look(p.job);
+    case 'led-reply':
+      return jobs.reply(p.job, p.reply);
+    case 'led-leave':
+      jobs.leave(p.job);
+      return true;
     case 'agent-screenshot':
       return agentScreenshot(p);
     case 'agent-apps':
@@ -557,7 +585,7 @@ async function call(m: string, p: Record<string, unknown>): Promise<unknown> {
       return model.status();
     case 'model-status':
       // A model that was missing may have been downloaded since: look again.
-      if (model.missing || model.absent) model.relearn();
+      if (model.wanting) model.relearn();
       await model.learning;
       return model.status();
     case 'probe-model':

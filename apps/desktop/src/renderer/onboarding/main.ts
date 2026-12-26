@@ -35,7 +35,7 @@ interface Bridge {
   onTask(cb: (t: GuideTask) => void): void;
 }
 
-type Brain = 'local' | 'key' | 'server';
+type Brain = 'local' | 'key' | 'server' | 'agent';
 type Tone = '' | 'good' | 'warn' | 'bad';
 
 const bungee = (window as unknown as { bungee: Bridge }).bungee;
@@ -49,7 +49,7 @@ const back = $<HTMLButtonElement>('back');
 const next = $<HTMLButtonElement>('next');
 const navMsg = $('nav-msg');
 const brainEls = [...document.querySelectorAll<HTMLElement>('.brain')];
-const panels: Record<Brain, HTMLElement> = { local: $('panel-local'), key: $('panel-key'), server: $('panel-server') };
+const panels: Record<Brain, HTMLElement> = { local: $('panel-local'), key: $('panel-key'), server: $('panel-server'), agent: $('panel-agent') };
 
 const localStatus = $('local-status');
 const localMissing = $('local-missing');
@@ -204,9 +204,10 @@ async function advance(): Promise<void> {
 async function enterBrain(): Promise<void> {
   if (brain || !view) return;
   const kind = view.choice.kind;
-  const b: Brain | null = kind === 'ollama' ? null : kind === 'openai-compatible' ? 'server' : view.keys[kind]?.saved ? 'key' : null;
+  const b: Brain | null = kind === 'ollama' ? null : kind === 'openai-compatible' ? 'server' : kindInfo(kind).agent ? 'agent' : view.keys[kind]?.saved ? 'key' : null;
   if (!b) return;
   if (b === 'key') for (const r of keyForm.querySelectorAll<HTMLInputElement>('input[name="provider"]')) r.checked = r.value === kind;
+  if (b === 'agent') for (const r of panels.agent.querySelectorAll<HTMLInputElement>('input[name="agent"]')) r.checked = r.value === kind;
   if (b === 'server') {
     serverUrl.value = view.choice.baseUrl ?? '';
     serverModel.value = view.choice.model;
@@ -237,6 +238,7 @@ function choose(b: Brain, focus = false): void {
   say(navMsg, '');
   if (b === 'local') void checkLocal();
   if (b === 'key') renderKeyHelp();
+  if (b === 'agent') renderAgentHelp();
   reveal(panels[b]);
 }
 
@@ -299,6 +301,11 @@ async function setUpBrain(): Promise<boolean> {
     const v = await bungee.setModel({ kind, model: view.choice.kind === kind && view.choice.model ? view.choice.model : kindInfo(kind).defaultModel });
     if (!accept(v, navMsg)) return false;
     return tried();
+  }
+  if (brain === 'agent') {
+    say(navMsg, `Looking for ${kindInfo(agentKind()).label}…`);
+    const v = await bungee.setModel({ kind: agentKind(), model: view?.choice.kind === agentKind() ? view.choice.model : '' });
+    return accept(v, navMsg) && tried();
   }
   return (await connectServer()) && tried();
 }
@@ -512,6 +519,24 @@ async function saveKey(): Promise<boolean> {
     return false;
   }
 }
+
+// A coding agent I have
+
+function agentKind(): ModelKind {
+  return (panels.agent.querySelector<HTMLInputElement>('input[name="agent"]:checked')?.value as ModelKind | undefined) ?? 'codex';
+}
+
+function renderAgentHelp(): void {
+  $('agent-help').textContent = `${kindInfo(agentKind()).blurb} It gets Bungee’s tools and nothing else: it can’t read your files or run commands. It takes a few seconds to start.`;
+}
+
+panels.agent.addEventListener('change', () => {
+  // Another agent has not answered yet.
+  brainWorks('');
+  say(navMsg, '');
+  renderAgentHelp();
+});
+panels.agent.addEventListener('submit', (e) => e.preventDefault());
 
 // Connect my own server
 

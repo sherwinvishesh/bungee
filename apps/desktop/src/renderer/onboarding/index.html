@@ -81,6 +81,11 @@
         <span>Any server that speaks the OpenAI chat format, here or on your network.</span>
         <span class="chip">Yours</span>
       </div>
+      <div class="brain" role="radio" aria-checked="false" tabindex="-1" data-brain="agent">
+        <strong>A coding agent I have</strong>
+        <span>Codex, Claude Code or Antigravity does the thinking, with the sign-in it already has.</span>
+        <span class="chip">Your agent</span>
+      </div>
     </div>
 
     <div id="panel-local" class="panel" hidden>
@@ -130,6 +135,15 @@
       <input id="server-key" class="input mono" type="password" spellcheck="false" autocomplete="off">
       <div class="row-actions"><button id="server-save" class="btn" type="submit" disabled>Connect</button></div>
       <p id="server-msg" class="help" role="status" aria-live="polite"></p>
+    </form>
+
+    <form id="panel-agent" class="panel" hidden autocomplete="off">
+      <fieldset class="providers" aria-label="Agent">
+        <label><input type="radio" name="agent" value="codex" checked> Codex</label>
+        <label><input type="radio" name="agent" value="claude-code"> Claude Code</label>
+        <label><input type="radio" name="agent" value="antigravity"> Antigravity</label>
+      </fieldset>
+      <p id="agent-help" class="help"></p>
     </form>
 
     <p id="brain-ok" class="okline" role="status" aria-live="polite" hidden></p>

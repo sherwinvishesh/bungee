@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { EXIT, main, type Io } from '../src/index';
-import { exec, install, MANIFEST, parseRelease, pickFile, progressBar, readRelease, realArch, reasonOf, releaseLocation, sweepLeftovers, tooOld, type Place, type Release } from '../src/launcher';
+import { exec, MANIFEST, parseRelease, pickFile, progressBar, realArch, reasonOf, releaseLocation, sweepLeftovers, tooOld, type Place, type Release } from '../src/launcher';
 
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 const good = { version: '0.1.0', files: [{ os: 'darwin', arch: 'arm64', name: 'Bungee-0.1.0-mac-arm64.zip', sha256: 'a'.repeat(64), size: 10 }] };
@@ -177,7 +177,7 @@ describe.skipIf(process.platform !== 'darwin')('installing from a release server
     const where = serve('ok', release([{ name: 'Bungee-0.1.0-mac-arm64.zip', body: zip }]), { 'Bungee-0.1.0-mac-arm64.zip': zip });
     const t = io(env);
     expect(await main(['install', '--release', where, '--yes'], t)).toBe(EXIT.ok);
-    expect(t.text()).toMatch(/Installed Bungee 0\.1\.0 at .*Bungee\.app\. Its checksum matched\./);
+    expect(t.text()).toMatch(/Installed Bungee 0\.1\.0 at .*Bungee\.app\. Every checksum matched\./);
     const app = join(env.BUNGEE_INSTALL_DIR, 'Bungee.app');
     expect(readFileSync(join(app, 'Contents', 'Info.plist'), 'utf8')).toContain('app.bungee.desktop');
     expect(lstatSync(join(app, 'Contents', 'Frameworks', 'Thing.framework', 'Versions', 'Current')).isSymbolicLink()).toBe(true);
@@ -241,7 +241,7 @@ describe.skipIf(process.platform !== 'darwin')('installing from a release server
     const env = fresh('none');
     const t = io(env);
     expect(await main([], t)).toBe(EXIT.needsPerson);
-    expect(t.text()).toMatch(/no public release to download yet[\s\S]*--release[\s\S]*--from-source/);
+    expect(t.text()).toMatch(/has no app in it[\s\S]*npx bungee-irci[\s\S]*--from-source/);
     const s = io(env);
     expect(await main(['install', '--from-source'], s)).toBe(EXIT.ok);
     expect(s.text()).toMatch(/npm ci[\s\S]*package\.mjs[\s\S]*node packages\/cli\/dist\/bungee\.cjs install --release \.\/release/);
@@ -292,47 +292,6 @@ describe.skipIf(process.platform !== 'darwin')('installing from a release server
     expect(await main(['install', '--release', where, '--yes'], t)).toBe(EXIT.failed);
     expect(t.text()).toMatch(/it is not Bungee/);
     expect(readFileSync(join(dir, 'Bungee.app', 'Contents', 'Info.plist'), 'utf8')).toContain('com.example.other');
-  });
-
-  it('installs the app from an npm package, by the list the launcher carries, and refuses a package without one app in it', async () => {
-    const { dir, env } = chosen('npm-package');
-    const name = 'bungee-irci-darwin-arm64-0.0.2.tgz';
-    const pack = (files: Record<string, Buffer>): Buffer => {
-      const d = mkdtempSync(join(tmp, 'pkg-'));
-      mkdirSync(join(d, 'package'));
-      for (const [n, b] of Object.entries(files)) writeFileSync(join(d, 'package', n), b);
-      execFileSync('/usr/bin/tar', ['-czf', join(d, name), '-C', d, 'package']);
-      return readFileSync(join(d, name));
-    };
-    const good = pack({ [BUILD]: zip, LICENSE: Buffer.from('x') });
-    const place = { os: 'darwin' as const, arch: 'arm64' as const, env };
-    const go = (body: Buffer, sent = body) => {
-      const list = release([{ name, body }]);
-      // The server has no list at all, as npm has none.
-      const at = serve('npm', list, { [name]: sent });
-      served.delete(`/npm/${MANIFEST}`);
-      return install(releaseLocation(at), place, { list: JSON.stringify(list), confirm: () => Promise.resolve(true) });
-    };
-    const done = await go(good);
-    expect(done?.file.name).toBe(name);
-    expect(readdirSync(dir)).toEqual(['Bungee.app']);
-    rmSync(dir, { recursive: true, force: true });
-    await expect(go(good, Buffer.concat([good.subarray(0, good.length - 1), Buffer.from([good.at(-1)! ^ 1])]))).rejects.toThrow('does not match its checksum');
-    const wrong: Record<string, Buffer>[] = [{ LICENSE: Buffer.from('x') }, { [BUILD]: zip, 'Bungee-0.2.0-mac-arm64.zip': zip }];
-    for (const files of wrong) await expect(go(pack(files))).rejects.toThrow('does not hold one Bungee app');
-    expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([]);
-  });
-
-  it('refuses a release list other than the one it was published with', async () => {
-    const { env } = chosen('pinned');
-    const list = release([{ name: BUILD, body: zip }]);
-    const l = releaseLocation(serve('pinned', list, { [BUILD]: zip }));
-    expect((await readRelease(l, fetch, sha(Buffer.from(JSON.stringify(list))))).version).toBe('0.1.0');
-    const swapped = releaseLocation(serve('pinned', release([{ name: BUILD, body: foreignZip }]), { [BUILD]: foreignZip }));
-    let asked = false;
-    const go = install(swapped, { os: 'darwin', arch: 'arm64', env }, { pinned: sha(Buffer.from(JSON.stringify(list))), confirm: async () => (asked = true) });
-    await expect(go).rejects.toThrow(/not the one this launcher was published with/);
-    expect(asked).toBe(false);
   });
 
   it('says in plain words that a download broke off, on a line of its own, and leaves nothing', async () => {
@@ -488,7 +447,7 @@ describe.skipIf(process.platform === 'linux')('installing the Windows app', () =
     };
   }
   const fresh = (name: string) => {
-    const env = { BUNGEE_HOME: join(tmp, name, 'home'), LOCALAPPDATA: join(tmp, name, 'local'), SystemRoot: root };
+    const env = { BUNGEE_HOME: join(tmp, name, 'home'), LOCALAPPDATA: join(tmp, name, 'local'), APPDATA: join(tmp, name, 'roaming'), SystemRoot: root };
     mkdirSync(env.BUNGEE_HOME, { recursive: true });
     return { env, dir: join(env.LOCALAPPDATA, 'Programs', 'Bungee') };
   };
@@ -499,7 +458,7 @@ describe.skipIf(process.platform === 'linux')('installing the Windows app', () =
     const { env, dir } = fresh('whole-user');
     const t = io(env, { answer: 'y' });
     expect(await main(['install', '--release', where], t)).toBe(EXIT.ok);
-    expect(t.text()).toMatch(/not been tested on Windows[\s\S]*for Windows \(x64\)[\s\S]*Installed Bungee 0\.1\.0 at .*Bungee\.exe\. Its checksum matched\./);
+    expect(t.text()).toMatch(/not been tried on a real Windows computer[\s\S]*for Windows \(x64\)[\s\S]*Installed Bungee 0\.1\.0 at .*Bungee\.exe\. Every checksum matched\./);
     expect(text(dir, 'resources', 'app.asar')).toBe('asar one');
     expect(readdirSync(dir).filter((n) => n.startsWith('.bungee-install-'))).toEqual([]);
     const o = io(env);
@@ -608,7 +567,7 @@ describe('installing the Linux app', () => {
       });
       const app = join(env.XDG_DATA_HOME, 'bungee', 'Bungee.AppImage');
       expect(await main(['install', '--release', release('one', 'first')], io())).toBe(EXIT.ok);
-      expect(text).toMatch(/not been tested on Linux[\s\S]*for Linux \(x64\)/);
+      expect(text).toMatch(/not been tried on a real Linux computer[\s\S]*for Linux \(x64\)/);
       expect(readFileSync(app, 'utf8')).toBe('first');
       if (process.platform !== 'win32') expect(lstatSync(app).mode & 0o111).toBe(0o111);
       expect(await main(['install', '--release', release('two', 'second'), '--yes'], io('arm64'))).toBe(EXIT.ok);

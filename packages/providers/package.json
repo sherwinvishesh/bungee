@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.22.0",
+    "@bungee/agents": "0.1.0",
     "@bungee/core": "0.1.0",
     "@google/genai": "3.11.1",
     "ollama": "0.6.4",
