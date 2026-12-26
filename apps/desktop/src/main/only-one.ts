@@ -23,7 +23,7 @@ export async function reach(name: AppName): Promise<Other | null> {
 }
 
 /** Tests run a development build beside the person's own Bungee on purpose, with input of their own. */
-const forTests = (env: NodeJS.ProcessEnv): boolean => Boolean(env.BUNGEE_HOME) || env.BUNGEE_GAUNTLET === '1' || env.BUNGEE_SKIP_ONBOARDING === '1';
+const forTests = (env: NodeJS.ProcessEnv): boolean => Boolean(env.BUNGEE_HOME) || env.BUNGEE_SKIP_ONBOARDING === '1';
 
 /** Whether this Bungee goes on starting. Call it before anything listens or shows. */
 export async function settleTwo(self: AppName, env: NodeJS.ProcessEnv = process.env, find: (name: AppName) => Promise<Other | null> = reach, waitMs = 5000): Promise<'stay' | 'leave'> {

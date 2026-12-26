@@ -31,7 +31,7 @@ describe('two Bungees at once', () => {
   });
   it('tests may run a development build beside the person’s own', async () => {
     const real = running('Bungee');
-    for (const env of [{ BUNGEE_HOME: '/tmp/x' }, { BUNGEE_GAUNTLET: '1' }, { BUNGEE_SKIP_ONBOARDING: '1' }]) expect(await settleTwo('Bungee Dev', env, real.find)).toBe('stay');
+    for (const env of [{ BUNGEE_HOME: '/tmp/x' }, { BUNGEE_SKIP_ONBOARDING: '1' }]) expect(await settleTwo('Bungee Dev', env, real.find)).toBe('stay');
   });
   it('does not wait for ever for one that will not go', async () => {
     const stuck = (n: AppName): Promise<Other | null> => Promise.resolve(n === 'Bungee Dev' ? { quit: () => Promise.reject(new Error('busy')), close: () => undefined } : null);
