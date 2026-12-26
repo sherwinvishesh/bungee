@@ -27,8 +27,10 @@ export interface Settings {
   excludedApps: string[];
   /** A task stops when its cost reaches this many US dollars. */
   maxCostUsd: number;
-  /** Set when the person finishes or skips the first-run guide. */
+  /** Set when the person finishes the set-up guide. */
   onboarded: boolean;
+  /** The step of the guide the person had got to. */
+  guideAt: number;
   /** Push-to-talk in the bar. It works once the speech model is downloaded. */
   talk: boolean;
   /** What spoken words do: run like pressing Enter, or wait in the bar to be checked. */
@@ -54,7 +56,7 @@ export type AfterSpeaking = 'run' | 'fill';
  */
 export const DEFAULT_SHORTCUT = 'CommandOrControl+Shift+Space';
 
-export const DEFAULTS: Settings = { version: SETTINGS_VERSION, shortcut: DEFAULT_SHORTCUT, mode: 'background', level: 'smart', screenshots: 'when-needed', model: DEFAULT_CHOICE, fileFolders: [], vaultDays: 7, vaultGb: 2, excludedApps: [], maxCostUsd: 1, onboarded: false, talk: true, afterSpeaking: 'run', spokenReplies: false, lockKeys: false, showPill: true };
+export const DEFAULTS: Settings = { version: SETTINGS_VERSION, shortcut: DEFAULT_SHORTCUT, mode: 'background', level: 'smart', screenshots: 'when-needed', model: DEFAULT_CHOICE, fileFolders: [], vaultDays: 7, vaultGb: 2, excludedApps: [], maxCostUsd: 1, onboarded: false, guideAt: 0, talk: true, afterSpeaking: 'run', spokenReplies: false, lockKeys: false, showPill: true };
 
 export const MAX_FILE_FOLDERS = 20;
 
@@ -126,6 +128,7 @@ export function parseSettings(raw: unknown): Settings {
     excludedApps: cleanAppList(o.excludedApps),
     maxCostUsd: Math.round(num(o.maxCostUsd, COST_CAP_RANGE.min, COST_CAP_RANGE.max, DEFAULTS.maxCostUsd) * 100) / 100,
     onboarded: o.onboarded === true,
+    guideAt: Math.round(num(o.guideAt, 0, 5, 0)),
     talk: typeof o.talk === 'boolean' ? o.talk : DEFAULTS.talk,
     afterSpeaking: o.afterSpeaking === 'fill' || o.afterSpeaking === 'run' ? o.afterSpeaking : DEFAULTS.afterSpeaking,
     spokenReplies: o.spokenReplies === true,

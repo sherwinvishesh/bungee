@@ -3,45 +3,71 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
-<title>Welcome to Bungee</title>
+<title>Set up Bungee</title>
 <link rel="stylesheet" href="../shared/theme.css">
 <link rel="stylesheet" href="style.css">
 </head>
-<body class="grid-ground">
+<body>
 <header class="top">
   <svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><defs><mask id="mk"><rect width="100" height="100" fill="#fff"/><path class="m-cut" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></mask></defs><circle class="m-ring" cx="50" cy="45" r="28" mask="url(#mk)"/><path class="m-arrow" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></svg>
-  <span class="brand">Bungee</span><span class="slash" aria-hidden="true">/</span><span class="tag">Setup</span>
+  <span class="brand">Bungee</span>
   <ol class="progress" aria-label="Setup steps">
-    <li data-for="0"><span class="idx">01</span><span class="sr">Welcome</span></li>
-    <li data-for="1"><span class="idx">02</span><span class="sr">Choose a brain</span></li>
-    <li data-for="2"><span class="idx">03</span><span class="sr">Permissions</span></li>
-    <li data-for="3"><span class="idx">04</span><span class="sr">Practice</span></li>
-    <li data-for="4"><span class="idx">05</span><span class="sr">First task</span></li>
+    <li data-for="1">Switches</li><li data-for="2">Brain</li><li data-for="3">Voice</li><li data-for="4">Practice</li><li data-for="5">Ready</li>
   </ol>
-  <button id="skip" class="btn quiet skip" type="button">Skip setup</button>
+  <button id="later" class="btn quiet later" type="button">Finish later</button>
 </header>
 
 <main class="stage">
-  <!-- 01: what Bungee is -->
   <section class="step" data-step="0" aria-labelledby="h0">
-    <svg class="mark hero-mark" viewBox="0 0 100 100" aria-hidden="true"><defs><mask id="mk2"><rect width="100" height="100" fill="#fff"/><path class="m-cut" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></mask></defs><circle class="m-ring" cx="50" cy="45" r="28" mask="url(#mk2)"/><path class="m-arrow" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></svg>
-    <h1 id="h0" tabindex="-1">Bungee uses your computer for you.</h1>
-    <p class="lead">Ask in plain words. Bungee reads what is on the screen, then clicks and types to get it done. You can watch it, change its course, or stop it at any time.</p>
-    <ul class="points">
-      <li><span class="tag">Ask</span><span>Press <kbd id="shortcut">⌘⇧Space</kbd> and say what you want.</span></li>
-      <li><span class="tag">Approve</span><span>Anything that sends, buys or deletes waits for your yes.</span></li>
-      <li><span class="tag">Snap back</span><span>Undo a whole task, or just its last step.</span></li>
-    </ul>
-    <p class="fine">Open source under the Apache-2.0 licence. Not affiliated with OpenAI, Anthropic or Google.</p>
+    <div class="hello" aria-hidden="true"><span class="ring r3"></span><span class="ring r2"></span><span class="ring r1"></span><svg class="mark hello-mark" viewBox="0 0 100 100" aria-hidden="true"><defs><mask id="mk2"><rect width="100" height="100" fill="#fff"/><path class="m-cut" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></mask></defs><circle class="m-ring" cx="50" cy="45" r="28" mask="url(#mk2)"/><path class="m-arrow" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></svg></div>
+    <h1 id="h0" tabindex="-1">Let’s get Bungee working.</h1>
+    <p class="lead">Say what you want, and Bungee does it in your own apps while you watch. Setting it up takes about three minutes, one small step at a time, and each step is tried out before you go on.</p>
+    <ol class="plan">
+      <li data-plan="1"><span class="plan-mark" aria-hidden="true"><svg class="tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><strong>Turn on two switches</strong><span>so it can see and press things</span></li>
+      <li data-plan="2"><span class="plan-mark" aria-hidden="true"><svg class="tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><strong>Give it a brain</strong><span>on this Mac, or with your own key</span></li>
+      <li data-plan="3"><span class="plan-mark" aria-hidden="true"><svg class="tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><strong>Talk to it</strong><span>hold one key and speak</span></li>
+      <li data-plan="4"><span class="plan-mark" aria-hidden="true"><svg class="tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><strong>Practice</strong><span>four tiny jobs where nothing can go wrong</span></li>
+    </ol>
   </section>
 
-  <!-- 02: choose a brain -->
   <section class="step" data-step="1" aria-labelledby="h1" hidden>
-    <h1 id="h1" tabindex="-1">Choose a brain</h1>
-    <p class="lead">The model that reads the screen and decides each step. You can change it later in Settings.</p>
+    <h1 id="h1" tabindex="-1">Turn on two switches</h1>
+    <p class="lead" id="perm-lead">Your Mac decides what an app may do. Bungee opens the right page, and you flip the switch. This page notices by itself.</p>
+    <div class="switches">
+      <article class="sw" id="sw-ax" aria-labelledby="sw-ax-h">
+        <span class="job-mark" aria-hidden="true"><span class="job-n">1</span><svg class="tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span>
+        <div class="sw-main">
+          <h2 id="sw-ax-h">Accessibility</h2>
+          <p class="help">Lets Bungee read the buttons and fields on your screen, and press them. Without it, it can’t do anything.</p>
+          <div class="sw-do"><button id="open-ax" class="btn primary" type="button">Open Accessibility</button><p class="sw-say" id="say-ax" role="status" aria-live="polite"></p></div>
+        </div>
+      </article>
+      <article class="sw" id="sw-sr" aria-labelledby="sw-sr-h">
+        <span class="job-mark" aria-hidden="true"><span class="job-n">2</span><svg class="tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span>
+        <div class="sw-main">
+          <h2 id="sw-sr-h">Screen Recording</h2>
+          <p class="help">Lets Bungee look at a picture of the window it works in, for maps, games and apps that don’t describe themselves. It never records. If your Mac asks to quit and reopen Bungee, say yes: this guide comes back here.</p>
+          <div class="sw-do"><button id="open-sr" class="btn primary" type="button">Open Screen Recording</button><button id="skip-sr" class="btn quiet" type="button">Go on without pictures</button><p class="sw-say" id="say-sr" role="status" aria-live="polite"></p></div>
+        </div>
+      </article>
+    </div>
+    <div class="how" id="perm-how" hidden>
+      <div class="mini" aria-hidden="true"><div class="mini-row"><i></i><span></span><b></b></div><div class="mini-row on"><svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><defs><mask id="mk3"><rect width="100" height="100" fill="#fff"/><path class="m-cut" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></mask></defs><circle class="m-ring" cx="50" cy="45" r="28" mask="url(#mk3)"/><path class="m-arrow" d="M50 45L50 81.1L59.2 73.2L65.8 87.2L71.6 84.6L65 70.5L77.3 70.5Z"/></svg><em>Bungee</em><b></b></div><div class="mini-row"><i></i><span></span><b></b></div></div>
+      <div>
+        <p><strong>In the list that opened, find Bungee and turn it on.</strong></p>
+        <p class="help">Not in the list? Press <strong>+</strong> under it and choose Bungee. <button id="reveal" class="link" type="button">Show me where Bungee is</button></p>
+        <p class="help" id="perm-stuck" hidden>On already, and nothing happens here? Your Mac may be remembering an older Bungee. <button id="reset-perms" class="link" type="button">Clear the old one</button>, then turn it on again.</p>
+      </div>
+    </div>
+    <p id="perm-none" class="help" hidden>Bungee can’t check these right now. If this stays, quit Bungee from the menu bar and open it again.</p>
+  </section>
+
+  <section class="step" data-step="2" aria-labelledby="h2" hidden>
+    <h1 id="h2" tabindex="-1">Give it a brain</h1>
+    <p class="lead">This is the model that works out each step. Bungee tries it before you go on, and you can change it later in Settings.</p>
     <div id="brains" class="brains" role="radiogroup" aria-labelledby="h1">
       <div class="brain" role="radio" aria-checked="false" tabindex="0" data-brain="local">
-        <strong>Keep it on this computer</strong>
+        <strong>On this computer</strong>
         <span>No account and no key. Nothing leaves this computer.</span>
         <span class="chip good">Private</span>
       </div>
@@ -50,13 +76,8 @@
         <span>OpenAI, Anthropic or Gemini. Faster and more able, billed to your key.</span>
         <span class="chip">Cloud</span>
       </div>
-      <div class="brain" role="radio" aria-checked="false" aria-disabled="true" tabindex="-1" data-brain="chatgpt">
-        <strong>Sign in with ChatGPT</strong>
-        <span>Not in this version yet. Use a key or a local model for now.</span>
-        <span class="chip">Later</span>
-      </div>
       <div class="brain" role="radio" aria-checked="false" tabindex="-1" data-brain="server">
-        <strong>Connect my own server</strong>
+        <strong>My own server</strong>
         <span>Any server that speaks the OpenAI chat format, here or on your network.</span>
         <span class="chip">Yours</span>
       </div>
@@ -111,54 +132,68 @@
       <p id="server-msg" class="help" role="status" aria-live="polite"></p>
     </form>
 
-    <div id="panel-chatgpt" class="panel" hidden>
-      <p class="help">Signing in with a ChatGPT plan is planned for a later version. For now, choose a local model or an API key.</p>
-    </div>
+    <p id="brain-ok" class="okline" role="status" aria-live="polite" hidden></p>
   </section>
 
-  <!-- 03: permissions -->
-  <section class="step" data-step="2" aria-labelledby="h2" hidden>
-    <h1 id="h2" tabindex="-1">Let Bungee see and act</h1>
-    <p class="lead">Your system decides these. Bungee opens the right page; you turn the switch. This page updates by itself.</p>
-    <div id="perms" class="perm-list">
-      <div class="perm"><div><strong>Accessibility</strong><p class="help">Read and use other apps. Bungee can’t act without it.</p></div><span id="perm-ax" class="chip">Checking</span><button id="open-ax" class="btn" type="button">Open settings</button></div>
-      <div class="perm"><div><strong>Screen Recording</strong><p class="help">See apps that don’t describe their contents. Optional. Your system may ask you to reopen Bungee.</p></div><span id="perm-sr" class="chip">Checking</span><button id="open-sr" class="btn" type="button">Open settings</button></div>
-    </div>
-    <div id="perm-stuck" class="perm-stuck" hidden><p class="help">Turned Bungee on, but it still says Off here? For Screen Recording, first quit Bungee from the menu bar and open it again. If that doesn’t help, macOS is remembering an older copy: Reset removes that old entry, then turn Bungee on again.</p><button id="reset-perms" class="btn" type="button">Reset</button></div>
-    <p id="perm-none" class="help" hidden>Bungee can’t check these right now. If this stays, quit Bungee from the menu bar and open it again.</p>
-    <p id="perm-msg" class="help" role="status" aria-live="polite"></p>
-  </section>
-
-  <!-- 04: the Playground -->
   <section class="step" data-step="3" aria-labelledby="h3" hidden>
-    <h1 id="h3" tabindex="-1">Practise in the Playground</h1>
-    <p class="lead">The Playground is Bungee’s own practice app. Nothing in it is real, so nothing you try there can go wrong.</p>
-    <div class="row-actions"><button id="playground" class="btn" type="button">Open the Playground</button></div>
-    <p class="help">Then press <kbd class="shortcut-copy">⌘⇧Space</kbd> and try:</p>
-    <ul class="tries">
-      <li><code>click Saffron</code><span>works at once, without the model</span></li>
-      <li><code>press Juniper, then Maple</code><span>uses the model you chose</span></li>
-      <li><code>snap back</code><span>undoes what it just did</span></li>
-    </ul>
+    <h1 id="h3" tabindex="-1">Talk to it</h1>
+    <p class="lead">Hold <kbd class="talk-key">⌥</kbd> in any app and speak. Your voice becomes text on this computer, and the recording is never saved or sent.</p>
+    <ol class="ladder">
+      <li id="v-model"><span class="job-mark" aria-hidden="true"><span class="job-n">1</span><svg class="tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><div><strong>Get the listener</strong><p class="help" id="v-model-help">A one-time download, so Bungee can understand you without the internet.</p><div id="v-bar" class="meter" role="progressbar" aria-label="Download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><span></span></div></div><button id="v-get" class="btn primary" type="button">Download</button></li>
+      <li id="v-mic"><span class="job-mark" aria-hidden="true"><span class="job-n">2</span><svg class="tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><div><strong>Allow the microphone</strong><p class="help" id="v-mic-help">It is on only while you hold the key.</p></div><button id="v-allow" class="btn primary" type="button">Allow</button></li>
+      <li id="v-try"><span class="job-mark" aria-hidden="true"><span class="job-n">3</span><svg class="tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><div><strong>Say something</strong><p class="help">Hold <kbd class="talk-key">⌥</kbd>, say <em>“hello Bungee”</em>, then let go. Nothing starts: this is only to see that it hears you.</p><p class="heard" id="v-heard" role="status" aria-live="polite"></p></div></li>
+    </ol>
+    <button id="v-skip" class="link" type="button">I’ll type instead for now</button>
   </section>
 
-  <!-- 05: a first real task -->
   <section class="step" data-step="4" aria-labelledby="h4" hidden>
-    <h1 id="h4" tabindex="-1">Your first real task</h1>
-    <p class="lead">Start small. Press <kbd class="shortcut-copy">⌘⇧Space</kbd> anywhere, then try one of these:</p>
-    <ul class="tries">
-      <li><code>open my Downloads folder</code><span>an instant command</span></li>
-      <li><code>open Calculator and work out 18% of 240</code><span>a short task with the model</span></li>
-    </ul>
-    <p id="summary" class="summary"></p>
-    <p class="help">Everything here can be changed later in Settings. To see this guide again, choose “Set up Bungee…” from the menu bar icon.</p>
+    <h1 id="h4" tabindex="-1">Practice</h1>
+    <p class="lead">These run in Bungee’s own practice app, where nothing is real. Watch the small pill at the bottom of your screen: it says what Bungee is doing.</p>
+    <ol class="jobs">
+      <li class="job" data-job="press">
+        <span class="job-mark" aria-hidden="true"><span class="job-n">1</span><svg class="tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span>
+        <div><strong>Press one thing</strong><p class="help">A simple command. It needs no brain at all, so it’s instant.</p><p class="job-say" role="status" aria-live="polite"></p></div>
+        <button class="btn" type="button" data-do="press">Click Saffron</button>
+      </li>
+      <li class="job" data-job="job">
+        <span class="job-mark" aria-hidden="true"><span class="job-n">2</span><svg class="tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span>
+        <div><strong>Do a whole job</strong><p class="help">Bungee fills in a sign-up form by itself, field by field.</p><p class="job-say" role="status" aria-live="polite"></p></div>
+        <button class="btn" type="button" data-do="job">Fill in the form</button>
+      </li>
+      <li class="job" data-job="back">
+        <span class="job-mark" aria-hidden="true"><span class="job-n">3</span><svg class="tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span>
+        <div><strong>Take it back</strong><p class="help">Every field goes back to how it was, newest first.</p><p class="job-say" role="status" aria-live="polite"></p></div>
+        <button class="btn" type="button" data-do="back">Snap back</button>
+      </li>
+      <li class="job" data-job="ask">
+        <span class="job-mark" aria-hidden="true"><span class="job-n">4</span><svg class="tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span>
+        <div><strong>Say no</strong><p class="help">Sending always asks you first. When Bungee asks, press N to say no. Y would allow it.</p><p class="job-say" role="status" aria-live="polite"></p></div>
+        <button class="btn" type="button" data-do="ask">Click Send</button>
+      </li>
+    </ol>
+  </section>
+
+  <section class="step" data-step="5" aria-labelledby="h5" hidden>
+    <h1 id="h5" tabindex="-1">You’re ready.</h1>
+    <p class="lead" id="ready-lead">Four things to remember. The pill at the bottom of your screen is always there.</p>
+    <dl class="keys">
+      <div id="k-talk"><dt><kbd class="talk-key">⌥</kbd></dt><dd><strong>Hold and speak</strong><span>from any app, then let go</span></dd></div>
+      <div><dt><kbd class="shortcut-copy">⌘⇧Space</kbd></dt><dd><strong>Type instead</strong><span>or click the pill</span></dd></div>
+      <div><dt><kbd>Y</kbd> <kbd>N</kbd></dt><dd><strong>Allow it, or say no</strong><span>when Bungee asks before something serious</span></dd></div>
+      <div><dt><kbd>Esc</kbd> <kbd>Esc</kbd></dt><dd><strong>Stop at once</strong><span>then say “snap back” to undo it all</span></dd></div>
+    </dl>
+    <fieldset class="modes"><legend>How should Bungee work?</legend>
+      <label><input type="radio" name="mode" value="background"><span><strong>Beside you</strong><span>It leaves your pointer alone, so you can keep working. Some things, like dragging and games, can’t be done this way.</span></span></label>
+      <label><input type="radio" name="mode" value="drive"><span><strong>With your pointer</strong><span>It can do more and is more reliable. Move the mouse and it waits.</span></span></label>
+    </fieldset>
+    <p class="help">Try: <em>“open Calculator and work out 18% of 240”</em>. To see this guide again, choose “Set up Bungee again…” from the menu-bar icon.</p>
   </section>
 </main>
 
 <footer class="nav">
   <button id="back" class="btn quiet" type="button">Back</button>
   <p id="nav-msg" class="nav-msg" role="status" aria-live="polite"></p>
-  <button id="next" class="btn primary" type="button">Get started</button>
+  <button id="next" class="btn primary" type="button">Start</button>
 </footer>
 <script src="main.js"></script>
 </body>

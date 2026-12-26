@@ -4,7 +4,8 @@
 
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { stat } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { app, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerSaveBlocker, safeStorage, shell, systemPreferences, Tray, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import {
   appReport,
@@ -31,10 +32,12 @@ import {
   type TaskStatus,
   type Timeline,
   type TaskResult,
+  takeSetupMark,
 } from '@bungee/core';
 import type { PermissionState, PermissionStatus } from '@bungee/driver';
 import type { EngineConfig, EngineModel, FilesConfig, SnapBackHow, SpeechStatus, SubmitOptions, SubmitOutcome, TaskReport, Transcript } from '../shared/engine-protocol';
-import { APPROVE, BAR, ONBOARD, REPORT, SETTINGS, type ApprovalView, type BarView, type PermissionView, type ReportSaved, type ReportView, type TimelineRow, type TimelineView, type VoiceResult, type VoiceStart, type VoiceView } from '../shared/ipc';
+import { APPROVE, BAR, ONBOARD, PRACTICE, REPORT, SETTINGS, type ApprovalView, type BarView, type GuideFor, type GuideState, type GuideTask, type PermissionView, type Practice, type ReportSaved, type ReportView, type TimelineRow, type TimelineView, type VoiceResult, type VoiceStart, type VoiceView } from '../shared/ipc';
+import { PRACTICE_JOBS } from '../shared/playground';
 import { plainAnswer } from '../shared/answer';
 import { beyond } from '../shared/measured';
 import { KINDS, choiceProblem, cleanUrl, kindInfo, pullable, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type KeyCheck, type LocalServerView, type KeyStatus, type ModelKind, type ModelStatus, type ProbeView, type SettingsView, type VoiceSettingsView } from '../shared/models';
@@ -51,6 +54,7 @@ import { registerScheme } from './pages';
 import { ORIGIN } from './page-path';
 import { ApprovalWindow, Bar, hardenSessions, OnboardingWindow, Overlays, ReportWindow, SettingsWindow } from './windows';
 import { ReportDesk } from './report-desk';
+import { settleTwo } from './only-one';
 import { runSelftest } from './selftest';
 import { SentRequests, type SentRequest } from './sent-requests';
 import { TalkKeyHold, type TalkKeyState } from './talk-key';
@@ -214,6 +218,12 @@ async function ready(): Promise<void> {
     app.exit(1);
     return;
   }
+  // Before anything listens or shows: two Bungees would both do every job.
+  if ((await settleTwo(appName)) === 'leave') {
+    console.log('Bungee is running already, so this development build makes way for it.');
+    app.exit(0);
+    return;
+  }
   hardenSessions(
     (wc, url) => listening && Date.now() < micUntil && Boolean(bar) && wc === bar.win.webContents && url.startsWith(`${ORIGIN}/bar/`),
   );
@@ -263,7 +273,10 @@ async function ready(): Promise<void> {
   makeTray();
   registerShortcut(s.shortcut);
   engine = new EngineHost(engineConfig, { onEvent, onApproval, onApprovalPicture, onApprovalClosed, onProblem, onPullProgress: (m, f, s) => pullListener?.(m, f, s),
-    onSpeechProgress: (doneBytes, totalBytes, fraction) => settingsWin?.send(SETTINGS.speechProgress, { doneBytes, totalBytes, fraction }),
+    onSpeechProgress: (doneBytes, totalBytes, fraction) => {
+      settingsWin?.send(SETTINGS.speechProgress, { doneBytes, totalBytes, fraction });
+      onboardWin?.send(SETTINGS.speechProgress, { doneBytes, totalBytes, fraction });
+    },
     onReady: () => {
       engineUpAt = Date.now();
       // A new helper knows nothing of what the last one was told, or of what was opened before it was up.
@@ -294,9 +307,13 @@ async function ready(): Promise<void> {
   } catch (e) {
     onProblem((e as Error).message);
   }
-  // The first-run guide covers what the bar would show about missing permissions.
-  const guiding = !settings.get().onboarded && process.env.BUNGEE_SKIP_ONBOARDING !== '1';
-  if (guiding) openOnboarding();
+  // The guide covers what the bar would show about missing permissions. After a new install it starts from
+  // the beginning, also when an earlier Bungee left its settings here. A new build of an app that was set up
+  // before only needs its switches again.
+  if (takeSetupMark(dataDir())) settings.update({ onboarded: false, guideAt: 0 });
+  const setUp = settings.get().onboarded;
+  const guiding = process.env.BUNGEE_SKIP_ONBOARDING !== '1' && (!setUp || view.permissions?.accessibility === 'denied');
+  if (guiding) openOnboarding(setUp ? 'switches' : 'setup');
   await bar.loaded.catch(() => undefined);
   mark('bar');
   startupMs = startup.bar ?? Math.round(process.uptime() * 1000);
@@ -372,6 +389,8 @@ function permissionWord(s: PermissionState): PermissionView['accessibility'] {
 }
 
 function setPermissions(p: PermissionStatus): void {
+  // Tests only: what the guide does once the switches are on. It changes what is shown, not what the system allows.
+  if (!isRelease && process.env.BUNGEE_TEST_PERMISSIONS === 'granted') p = { ...p, accessibility: 'granted', screenRecording: 'granted' };
   setView({ permissions: { accessibility: permissionWord(p.accessibility), screenRecording: permissionWord(p.screenRecording) } });
   pushSettings();
   // Allowed since the engine started: the talk key can now be heard in any app.
@@ -662,6 +681,11 @@ async function voiceEnd(raw: unknown): Promise<VoiceResult> {
   }
   if (!t.heard) return { kind: 'nothing', heard: '', text: '', corrected: false, message: 'Bungee didn’t catch that. Hold the key while you speak, or type instead.' };
   const said = { heard: t.heard, text: t.text, corrected: t.corrected };
+  // Trying out the voice in the guide: the words are shown there and start nothing.
+  if (guideHears && onboardWin?.alive) {
+    onboardWin.send(ONBOARD.heard, { text: t.text });
+    return { kind: 'ran', ...said, message: '' };
+  }
   if (answerInWords(t.text)) return { kind: 'ran', ...said, message: '' };
   if (t.run && settings.get().afterSpeaking === 'run') {
     submit(t.text, 'bar', { spoken: true }).catch((err: unknown) => setView({ message: (err as Error).message, tone: 'bad', busy: false }));
@@ -740,8 +764,31 @@ function tooLong(times: number): string {
   return beyond(kind, model, (view.timeline?.rows.length ?? 0) / times) ?? '';
 }
 
+/** What the guide shows of a task: the same events, in the few words it needs. */
+function guideTask(e: EngineEvent): GuideTask | null {
+  switch (e.type) {
+    case 'task-start':
+      return { type: 'start', request: e.request };
+    case 'acting':
+      return { type: 'doing', text: e.doing };
+    case 'step':
+      // No answer in time is not a no: the person has not tried it yet.
+      return e.status === 'declined' && e.reason === 'You said no.' ? { type: 'answered', yes: false } : null;
+    case 'task-end':
+      return { type: 'end', ok: e.result.status === 'done' || e.result.status === 'done-unconfirmed', text: e.result.summary };
+    case 'snap-end':
+      return { type: 'snapped', ok: e.result.ok, text: e.result.summary };
+    default:
+      return null;
+  }
+}
+
 function onEvent(e: EngineEvent): void {
   control?.broadcast({ ev: 'engine', e });
+  if (onboardWin?.alive) {
+    const t = guideTask(e);
+    if (t) onboardWin.send(ONBOARD.task, t);
+  }
   switch (e.type) {
     case 'task-start': {
       const by = sent.starter(e.request);
@@ -1157,22 +1204,31 @@ function pushSettings(): void {
   onboardWin?.send(SETTINGS.changed, v);
 }
 
-/** The first-run guide. Closing it counts as skipping it; the tray menu opens it again. */
-function openOnboarding(): void {
+/** What the guide is open for, and whether what the person says goes to it. */
+let guideFor: GuideFor = 'setup';
+let guideHears = false;
+
+/**
+ * The set-up guide. Closing it part-way is putting it off: Bungee works as far as it is set up, and
+ * the guide opens at the same step the next time Bungee starts. The menu-bar menu opens it too.
+ */
+function openOnboarding(why: GuideFor = 'setup'): void {
   if (onboardWin?.alive) {
     onboardWin.focus();
     return;
   }
+  guideFor = why;
   const w = new OnboardingWindow();
   onboardWin = w;
   w.win.on('focus', () => void backFromSettings());
   w.win.on('closed', () => {
     if (onboardWin === w) onboardWin = null;
-    // Quitting is not finishing. macOS itself offers "Quit & Reopen" half way through the guide.
+    guideHears = false;
+    // macOS itself offers "Quit & Reopen" half way through the guide.
     if (quitting) return;
-    if (!settings.get().onboarded) settings.update({ onboarded: true });
     void engine.call('cancel-pull', {}, 2000).catch(() => undefined);
-    // Set up: the pill takes its place at the bottom of the screen.
+    void engine.call('speech-cancel-download', {}, 3000).catch(() => undefined);
+    // The pill takes its place at the bottom of the screen.
     if (settings.get().showPill) void bar.show(false);
   });
   void refreshPermissions();
@@ -1292,9 +1348,35 @@ function registerSettingsIpc(): void {
     await refreshPermissions();
     return view.permissions;
   });
+  ipcMain.handle(ONBOARD.state, (e): GuideState | Promise<never> => (guide(e) ? { for: guideFor, at: settings.get().guideAt } : refuse()));
+  ipcMain.on(ONBOARD.at, (e, raw: unknown) => {
+    const at = (raw as { at?: unknown } | null)?.at;
+    if (guide(e) && guideFor === 'setup' && typeof at === 'number' && Number.isInteger(at) && at >= 0 && at <= 5) settings.update({ guideAt: at });
+  });
+  ipcMain.on(ONBOARD.reveal, (e) => {
+    // The app itself: three folders up from the program inside it.
+    if (guide(e)) shell.showItemInFolder(process.platform === 'darwin' ? resolve(process.execPath, '..', '..', '..') : process.execPath);
+  });
+  ipcMain.on(ONBOARD.listen, (e, raw: unknown) => {
+    const on = (raw as { on?: unknown } | null)?.on;
+    if (guide(e) && typeof on === 'boolean') guideHears = on;
+  });
+  ipcMain.handle(ONBOARD.microphone, async (e) => {
+    if (!guide(e)) return refuse();
+    const mic = microphoneAccess();
+    if (mic === 'not-determined' && process.platform === 'darwin') await systemPreferences.askForMediaAccess('microphone').catch(() => false);
+    else if (mic === 'denied') openMicrophoneSettings();
+    await refreshSpeech();
+    return settingsView();
+  });
+  ipcMain.handle(ONBOARD.practice, async (e, raw: unknown) => {
+    const what = (raw as { what?: unknown } | null)?.what;
+    if (!guide(e) || !PRACTICE.includes(what as Practice)) return refuse();
+    return practise(what as Practice);
+  });
   ipcMain.handle(ONBOARD.finish, async (e, raw: unknown) => {
     if (!guide(e)) return refuse();
-    settings.update({ onboarded: true });
+    settings.update({ onboarded: true, guideAt: 0 });
     onboardWin?.win.close();
     if ((raw as { show?: unknown } | null)?.show === true) await showBar(true);
     return true;
@@ -1604,7 +1686,7 @@ function updateTray(): void {
       { type: 'separator' },
       { label: 'Settings…', accelerator: 'CommandOrControl+,', registerAccelerator: false, click: () => openSettingsWindow() },
       { label: 'Open the Playground', click: () => void launchPlayground() },
-      { label: 'Set up Bungee…', click: () => openOnboarding() },
+      { label: settings.get().onboarded ? 'Set up Bungee again…' : 'Finish setting up Bungee…', click: () => openOnboarding('setup') },
       {
         label: 'Permissions',
         submenu: [
@@ -1621,12 +1703,53 @@ function updateTray(): void {
 // ---------------------------------------------------------------------------
 // The Playground: Bungee's own binary with a flag, as a separate process.
 
+let practiceScene: string | null = null;
+
+/** Opens the practice app at a scene, and waits until the scene is up. */
+async function openPractice(scene: string): Promise<number> {
+  const up = playground?.pid && playground.exitCode === null && playground.signalCode === null ? playground.pid : null;
+  if (up && practiceScene === scene) return up;
+  if (up) await playgroundGone();
+  const since = Date.now();
+  const { pid, stateLog } = launchPlayground(scene);
+  practiceScene = scene;
+  // The practice app writes down which scene it shows as soon as it shows it.
+  while (Date.now() - since < 10_000) {
+    const shown = await stat(stateLog).then((s) => s.mtimeMs >= since - 50, () => false);
+    if (shown) {
+      await new Promise((r) => setTimeout(r, 500));
+      return pid;
+    }
+    if (playground?.pid !== pid) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  practiceScene = null;
+  throw new Error('The practice app did not open.');
+}
+
+/** One practice job. The guide hears how it goes through the task's own events. */
+async function practise(what: Practice): Promise<{ ok: boolean; message: string }> {
+  if (view.busy) return { ok: false, message: 'Bungee is still busy with the last one.' };
+  try {
+    if (what === 'back') {
+      const out = await snapBackNow({ how: 'task' }, 'bar');
+      return out.kind === 'refused' ? { ok: false, message: out.message } : { ok: true, message: '' };
+    }
+    const { scene, words } = PRACTICE_JOBS[what];
+    const pid = await openPractice(scene);
+    const out = await submit(words, 'bar', { app: `pid:${pid}`, alone: true });
+    return out.kind === 'refused' ? { ok: false, message: out.message } : { ok: true, message: '' };
+  } catch (err) {
+    return { ok: false, message: (err as Error).message };
+  }
+}
+
 function launchPlayground(scene?: string, page?: string): { pid: number; stateLog: string } {
   const stateLog = join(playgroundDataDir(), 'state.jsonl');
   if (playground?.pid && playground.exitCode === null && playground.signalCode === null) return { pid: playground.pid, stateLog };
   // Where Linux does not let Chromium build its sandbox, the AppImage starts Bungee without one. A second process without the switch would not start at all.
   const same = process.platform === 'linux' && process.argv.includes('--no-sandbox') ? ['--no-sandbox'] : [];
-  const args = [...(process.defaultApp && process.argv[1] ? [process.argv[1]] : []), ...same, '--playground', `--state-log=${stateLog}`, ...(scene ? [`--scene=${scene}`] : []), ...(page ? [`--page=${page}`] : [])];
+  const args = [...(process.defaultApp ? [app.getAppPath()] : []), ...same, '--playground', `--state-log=${stateLog}`, ...(scene ? [`--scene=${scene}`] : []), ...(page ? [`--page=${page}`] : [])];
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
   const child = spawn(process.execPath, args, { stdio: 'ignore', env });

@@ -6,7 +6,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { release as osRelease } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
-import { appDataDir, ControlClient, ControlError, controlEndpoint, doctor, doctorText, osKind, probeLmStudio, probeOllama, readToken, saveReport, tokenPath, type AppName, type DoctorProbes } from '@bungee/core';
+import { appDataDir, ControlClient, ControlError, controlEndpoint, doctor, doctorText, leaveSetupMark, osKind, probeLmStudio, probeOllama, readToken, saveReport, tokenPath, type AppName, type DoctorProbes } from '@bungee/core';
 import { serveMcp } from '@bungee/mcp';
 import { AGENT_IDS, AGENT_NAMES, AgentError, agentPlace, agentState, connectAgent, connectPlan, disconnectAgent, serveCommand, type AgentPlace } from './agents';
 import { EXIT, exitForStatus, HELP, parseArgs, UsageError, type Command, type Parsed } from './args';
@@ -322,7 +322,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
   if (c0.cmd === 'models') {
     const servers = (await Promise.all([probeOllama(), probeLmStudio()])).filter((x) => x !== null);
     const lines = servers.map((s) => `${s.name ?? 'Ollama'} ${s.version} is running here.\n${s.models.map((m) => `  ${m}${s.seeing.includes(m) ? '  (can see)' : ''}`).join('\n') || '  No models yet.'}`);
-    print(p, io, { servers }, lines.join('\n') || 'No local model server is running here. Install Ollama or LM Studio, or pull a model from Bungee’s first-run window.');
+    print(p, io, { servers }, lines.join('\n') || 'No local model server is running here. Install Ollama or LM Studio, or pull a model from Bungee’s set-up guide.');
     return EXIT.ok;
   }
   if (c0.cmd === 'connect' || c0.cmd === 'disconnect') return connection(c0, p, io);
@@ -617,6 +617,8 @@ async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall
       run,
     });
     if (!result) return EXIT.stopped;
+    // No Bungee was here before, so the person is new to it or starts over: the app opens its set-up guide.
+    if (!result.replaced && isMainCopy(here)) leaveSetupMark(appDataDir('Bungee', io.env));
     // The old build's switches would show "on" and mean nothing for this one.
     const privacy = result.newBuild && ownsPrivacy(here) ? await forget(result.app) : null;
     // With no Bungee there before, there is nothing to explain: the entries are cleared quietly in case one was deleted by hand.

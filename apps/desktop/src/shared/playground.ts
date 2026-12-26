@@ -14,6 +14,16 @@ export const GRID_NAMES = [
   'Kelp', 'Lilac', 'Maple', 'Nutmeg', 'Olive', 'Pepper', 'Quince', 'Rosemary', 'Saffron', 'Thyme',
 ] as const;
 
+/**
+ * The practice jobs of the set-up guide: where each happens and what Bungee is asked. The words
+ * are Bungee's own, and name only what is on that page.
+ */
+export const PRACTICE_JOBS: Record<'press' | 'job' | 'ask', { scene: SceneName; words: string; uses: readonly string[] }> = {
+  press: { scene: 'grid', words: 'click Saffron', uses: ['Saffron'] },
+  job: { scene: 'form', words: 'Fill in the sign-up form: full name Ada Lovelace, email ada@example.com, country Norway. Do not press Create account.', uses: ['Full name', 'Email', 'Country', 'Norway', 'Create account'] },
+  ask: { scene: 'actions', words: 'click Send', uses: ['Send'] },
+};
+
 /** Only a short event name and a small flat object of plain values are logged. */
 export function checkLog(raw: unknown): { event: string; data: Record<string, unknown> } | null {
   if (typeof raw !== 'object' || raw === null) return null;

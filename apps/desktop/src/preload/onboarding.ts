@@ -1,8 +1,8 @@
-// The first-run guide's bridge: the Settings channels it needs, and its own few.
+// The set-up guide's bridge: the Settings channels it needs, and its own few.
 // A key passes through here once, on its way to be encrypted, and is never sent back.
 
 import { contextBridge, ipcRenderer } from 'electron';
-import { ONBOARD, SETTINGS, type PermissionView } from '../shared/ipc';
+import { ONBOARD, SETTINGS, type GuideState, type GuideTask, type ModeName, type PermissionView, type Practice } from '../shared/ipc';
 import type { KeyCheck, LocalServerView, ModelChoice, ProbeView, PullProgress, SettingsView } from '../shared/models';
 
 contextBridge.exposeInMainWorld('bungee', {
@@ -18,8 +18,26 @@ contextBridge.exposeInMainWorld('bungee', {
   permissions: (): Promise<PermissionView | null> => ipcRenderer.invoke(ONBOARD.permissions),
   openPermission: (pane: string) => ipcRenderer.send(SETTINGS.openPermission, { pane: String(pane) }),
   resetPermissions: (): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke(SETTINGS.resetPermissions),
-  openPlayground: () => ipcRenderer.send(SETTINGS.openPlayground),
+  state: (): Promise<GuideState> => ipcRenderer.invoke(ONBOARD.state),
+  at: (step: number) => ipcRenderer.send(ONBOARD.at, { at: Number(step) }),
+  reveal: () => ipcRenderer.send(ONBOARD.reveal),
+  speechDownload: (): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke(SETTINGS.speechDownload),
+  speechCancel: () => ipcRenderer.send(SETTINGS.speechCancel),
+  microphone: (): Promise<SettingsView> => ipcRenderer.invoke(ONBOARD.microphone),
+  listen: (on: boolean) => ipcRenderer.send(ONBOARD.listen, { on: on === true }),
+  practice: (what: Practice): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke(ONBOARD.practice, { what: String(what) }),
+  setMode: (mode: ModeName): Promise<SettingsView> => ipcRenderer.invoke(SETTINGS.setBehaviour, { mode: String(mode) }),
   finish: (show: boolean): Promise<boolean> => ipcRenderer.invoke(ONBOARD.finish, { show: show === true }),
+  later: () => window.close(),
+  onHeard: (cb: (text: string) => void) => {
+    ipcRenderer.on(ONBOARD.heard, (_e, v: { text: string }) => cb(v.text));
+  },
+  onTask: (cb: (t: GuideTask) => void) => {
+    ipcRenderer.on(ONBOARD.task, (_e, t: GuideTask) => cb(t));
+  },
+  onSpeechProgress: (cb: (p: { fraction: number }) => void) => {
+    ipcRenderer.on(SETTINGS.speechProgress, (_e, p: { fraction: number }) => cb(p));
+  },
   onProgress: (cb: (p: PullProgress) => void) => {
     ipcRenderer.on(ONBOARD.progress, (_e, p: PullProgress) => cb(p));
   },

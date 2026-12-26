@@ -91,8 +91,8 @@ export class Bungee {
     readonly home: string,
   ) {}
 
-  /** `testEnv` passes Bungee's own test switches, which are otherwise kept from the app; `args` are extra command-line arguments. */
-  static async launch(home: string, o: { testEnv?: Record<string, string>; args?: string[] } = {}): Promise<Bungee> {
+  /** `testEnv` passes Bungee's own test switches, which are otherwise kept from the app; `args` are extra command-line arguments. `guide` lets the set-up guide open by itself. */
+  static async launch(home: string, o: { testEnv?: Record<string, string>; args?: string[]; guide?: boolean } = {}): Promise<Bungee> {
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) {
       // No real keys, none of the caller's Bungee switches, and nothing that would make Electron run as plain Node.
@@ -101,6 +101,8 @@ export class Bungee {
     }
     env.BUNGEE_HOME = home;
     env.BUNGEE_TEST_NETWORK_GUARD = '1';
+    // This Electron has no permissions, which opens the guide. Only the guide's own tests want it.
+    if (!o.guide) env.BUNGEE_SKIP_ONBOARDING = '1';
     // The real keyboard is never listened to: the bar hears the talk key itself, or a test plays it (BUNGEE_TEST_TALK_KEY=1).
     env.BUNGEE_TEST_TALK_KEY = '0';
     for (const [k, v] of Object.entries(o.testEnv ?? {})) if (k.startsWith('BUNGEE_TEST_')) env[k] = v;

@@ -1,31 +1,47 @@
-// The first-run guide: what Bungee is, a brain, permissions, practice, then a first real task.
-// Every step works from the keyboard. A key typed here goes to the main process once and is never shown again.
+// The set-up guide: the two switches, a brain, the voice, four practice jobs, and what to remember.
+// One small step at a time, and each has to work before the next: a switch is on, the brain has
+// answered, the voice was heard, a job was done. It works from the keyboard alone. A key typed here
+// goes to the main process once and is never shown again.
 
-import type { PermissionView } from '../../shared/ipc';
-import { kindInfo, typedUrl, type KeyCheck, type LocalServerView, type ModelChoice, type ModelKind, type ProbeView, type PullProgress, type SettingsView } from '../../shared/models';
+import type { GuideState, GuideTask, ModeName, PermissionView, Practice } from '../../shared/ipc';
+import { kindInfo, typedUrl, type KeyCheck, type LocalServerView, type ModelChoice, type ModelKind, type PullProgress, type SettingsView } from '../../shared/models';
 
 interface Bridge {
   get(): Promise<SettingsView>;
+  state(): Promise<GuideState>;
+  at(step: number): void;
   local(): Promise<LocalServerView>;
   setModel(choice: ModelChoice): Promise<SettingsView>;
   setKey(kind: string, key: string, session: boolean): Promise<{ ok: boolean; message: string; view: SettingsView }>;
-  test(): Promise<ProbeView>;
   check(): Promise<KeyCheck>;
   pull(model: string): Promise<{ ok: boolean; message: string }>;
   cancelPull(): void;
   permissions(): Promise<PermissionView | null>;
   openPermission(pane: 'accessibility' | 'screenRecording'): void;
   resetPermissions(): Promise<{ ok: boolean; message: string }>;
-  openPlayground(): void;
+  reveal(): void;
+  speechDownload(): Promise<{ ok: boolean; message: string }>;
+  speechCancel(): void;
+  microphone(): Promise<SettingsView>;
+  listen(on: boolean): void;
+  practice(what: Practice): Promise<{ ok: boolean; message: string }>;
+  setMode(mode: ModeName): Promise<SettingsView>;
   finish(show: boolean): Promise<boolean>;
+  later(): void;
   onProgress(cb: (p: PullProgress) => void): void;
+  onSpeechProgress(cb: (p: { fraction: number }) => void): void;
   onChanged(cb: (v: SettingsView) => void): void;
+  onHeard(cb: (text: string) => void): void;
+  onTask(cb: (t: GuideTask) => void): void;
 }
 
-type Brain = 'local' | 'key' | 'chatgpt' | 'server';
+type Brain = 'local' | 'key' | 'server';
+type Tone = '' | 'good' | 'warn' | 'bad';
 
 const bungee = (window as unknown as { bungee: Bridge }).bungee;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+const HELLO = 0, SWITCHES = 1, BRAIN = 2, VOICE = 3, PRACTISE = 4, READY = 5;
 
 const steps = [...document.querySelectorAll<HTMLElement>('.step')];
 const marks = [...document.querySelectorAll<HTMLElement>('.progress li')];
@@ -33,7 +49,7 @@ const back = $<HTMLButtonElement>('back');
 const next = $<HTMLButtonElement>('next');
 const navMsg = $('nav-msg');
 const brainEls = [...document.querySelectorAll<HTMLElement>('.brain')];
-const panels: Record<Brain, HTMLElement> = { local: $('panel-local'), key: $('panel-key'), chatgpt: $('panel-chatgpt'), server: $('panel-server') };
+const panels: Record<Brain, HTMLElement> = { local: $('panel-local'), key: $('panel-key'), server: $('panel-server') };
 
 const localStatus = $('local-status');
 const localMissing = $('local-missing');
@@ -59,16 +75,20 @@ const serverKey = $<HTMLInputElement>('server-key');
 const serverSave = $<HTMLButtonElement>('server-save');
 const serverMsg = $('server-msg');
 
-let step = 0;
+let step = HELLO;
+let guide: GuideState = { for: 'setup', at: 0 };
 let view: SettingsView | null = null;
 let brain: Brain | null = null;
 let local: LocalServerView | null = null;
 let pulling = false;
-/** The brain that was set up on step two, in words, for the last step. */
-let chosen = '';
-/** Set when the person has been told once that Bungee can't act without Accessibility. */
-let warnedAx = false;
-let permTimer: ReturnType<typeof setInterval> | null = null;
+/** The chosen brain has answered. */
+let works = false;
+let perms: PermissionView | null = null;
+/** The person chose to go on without pictures, or without the voice. */
+let noPictures = false;
+let noVoice = false;
+let heard = false;
+const practised = new Set<Practice>();
 
 /** The text of an error from the main process, without Electron's wrapper. */
 function plain(err: unknown): string {
@@ -76,56 +96,125 @@ function plain(err: unknown): string {
   return m.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 }
 
-function say(el: HTMLElement, text: string, tone: '' | 'good' | 'warn' | 'bad' = ''): void {
+function say(el: HTMLElement, text: string, tone: Tone = ''): void {
   el.textContent = text;
   el.className = `${el.className.replace(/\b(good|warn|bad)\b/g, '').trim()} ${tone}`.trim();
 }
 
 // ---- Steps ----
 
-const NEXT_LABEL = ['Get started', 'Continue', 'Continue', 'Continue', 'Finish'];
+const JOBS: readonly Practice[] = ['press', 'job', 'back', 'ask'];
+const canAct = () => perms?.accessibility === 'granted';
+const canSee = () => perms?.screenRecording === 'granted';
 
-function show(n: number): void {
-  step = Math.max(0, Math.min(steps.length - 1, n));
-  steps.forEach((s, i) => (s.hidden = i !== step));
-  marks.forEach((m, i) => {
-    m.classList.toggle('done', i < step);
-    if (i === step) m.setAttribute('aria-current', 'step');
+/** Whether a step is done, going by what works now and not by what was pressed. */
+function isDone(n: number): boolean {
+  switch (n) {
+    case SWITCHES:
+      return canAct() && (canSee() || noPictures);
+    case BRAIN:
+      return works;
+    case VOICE:
+      return heard || noVoice;
+    case PRACTISE:
+      return JOBS.every((j) => practised.has(j));
+    default:
+      return true;
+  }
+}
+
+/** What is still to do on this step, in a few words. Shown beside the button that waits for it. */
+function left(): string {
+  if (step === SWITCHES) return canAct() ? 'One more: Screen Recording.' : 'Waiting for Accessibility.';
+  if (step === VOICE) return speechReady() ? (micOk() ? 'Say something, so you know it hears you.' : 'Allow the microphone.') : 'Get the listener first.';
+  if (step === PRACTISE) return `${JOBS.filter((j) => practised.has(j)).length} of ${JOBS.length} done.`;
+  return '';
+}
+
+/** Everything that depends on what is done: the ticks, the steps on top and the button. */
+function paint(): void {
+  marks.forEach((m) => {
+    const n = Number(m.dataset.for);
+    m.classList.toggle('done', n < READY && isDone(n));
+    if (n === step) m.setAttribute('aria-current', 'step');
     else m.removeAttribute('aria-current');
   });
-  back.hidden = step === 0;
-  next.textContent = NEXT_LABEL[step] ?? 'Continue';
+  for (const li of document.querySelectorAll<HTMLElement>('.plan li')) li.classList.toggle('done', isDone(Number(li.dataset.plan)));
+  back.hidden = step === HELLO || guide.for === 'switches';
+  // The brain is tried when Continue is pressed; the other steps show for themselves whether they are done.
+  const ok = step === BRAIN ? brain !== null : isDone(step);
+  next.disabled = busy || !ok;
+  next.textContent = step === HELLO ? (guide.at > 0 ? 'Carry on' : 'Start') : step === READY || guide.for === 'switches' ? 'Done' : 'Continue';
+  if (step !== BRAIN && step !== READY) say(navMsg, ok ? '' : left());
+}
+
+let busy = false;
+
+function show(n: number): void {
+  step = Math.max(HELLO, Math.min(READY, n));
+  steps.forEach((s, i) => (s.hidden = i !== step));
   say(navMsg, '');
-  if (step === 1 && brain === 'local') void checkLocal();
-  if (step === 2) startPermissions();
-  else stopPermissions();
-  if (step === 4) renderSummary();
+  if (guide.for === 'setup') bungee.at(step);
+  if (step === SWITCHES) startPermissions();
+  else if (step !== HELLO) stopPermissions();
+  if (step === BRAIN) void enterBrain();
+  bungee.listen(step === VOICE);
+  if (step === VOICE) renderVoice();
+  if (step === PRACTISE) renderJobs();
+  if (step === READY) renderReady();
+  paint();
+  document.querySelector('.stage')!.scrollTop = 0;
   steps[step]?.querySelector<HTMLElement>('h1')?.focus();
 }
 
 back.addEventListener('click', () => show(step - 1));
 next.addEventListener('click', () => void advance());
-$('skip').addEventListener('click', () => void bungee.finish(false));
+$('later').addEventListener('click', () => bungee.later());
 
 async function advance(): Promise<void> {
   if (next.disabled) return;
+  busy = true;
   next.disabled = true;
   try {
-    if (step === 1 && !(await setUpBrain())) return;
-    if (step === 2 && !permissionsOk()) return;
-    if (step === steps.length - 1) {
-      await bungee.finish(true);
+    if (step === BRAIN && !(await setUpBrain())) return;
+    if (step === READY || guide.for === 'switches') {
+      await bungee.finish(step === READY);
       return;
     }
-    show(step + 1);
+    // A guide taken up again goes on where the person was. What already works is still shown, and is quick to pass.
+    show(step === HELLO && guide.at > HELLO && guide.at < READY ? (canAct() ? guide.at : SWITCHES) : step + 1);
   } catch (err) {
     say(navMsg, plain(err), 'bad');
   } finally {
-    next.disabled = false;
+    busy = false;
+    if (step !== BRAIN) paint();
+    else next.disabled = brain === null;
   }
 }
 
-// ---- Step two: the brain ----
+/** A brain set up before is chosen again and tried at once, so a person who starts over only has to press Continue. */
+async function enterBrain(): Promise<void> {
+  if (brain || !view) return;
+  const kind = view.choice.kind;
+  const b: Brain | null = kind === 'ollama' ? null : kind === 'openai-compatible' ? 'server' : view.keys[kind]?.saved ? 'key' : null;
+  if (!b) return;
+  if (b === 'key') for (const r of keyForm.querySelectorAll<HTMLInputElement>('input[name="provider"]')) r.checked = r.value === kind;
+  if (b === 'server') {
+    serverUrl.value = view.choice.baseUrl ?? '';
+    serverModel.value = view.choice.model;
+    serverSave.disabled = !serverUrl.value || !serverModel.value;
+  }
+  choose(b);
+  busy = true;
+  try {
+    await tried();
+  } finally {
+    busy = false;
+    if (step === BRAIN) next.disabled = false;
+  }
+}
+
+// ---- The brain ----
 
 function choose(b: Brain, focus = false): void {
   brain = b;
@@ -136,6 +225,7 @@ function choose(b: Brain, focus = false): void {
     if (on && focus) el.focus();
   }
   for (const [k, p] of Object.entries(panels)) p.hidden = k !== b;
+  brainWorks('');
   say(navMsg, '');
   if (b === 'local') void checkLocal();
   if (b === 'key') renderKeyHelp();
@@ -180,10 +270,6 @@ async function setUpBrain(): Promise<boolean> {
     (brainEls[0] as HTMLElement).focus();
     return false;
   }
-  if (brain === 'chatgpt') {
-    say(navMsg, 'ChatGPT sign-in isn’t in this version yet. Choose another option.', 'warn');
-    return false;
-  }
   if (brain === 'local') {
     if (!local?.running || !localModel.value || pulling) {
       say(navMsg, pulling ? 'Wait for the download to finish.' : 'Bungee needs a local model that can see pictures first.', 'warn');
@@ -192,7 +278,7 @@ async function setUpBrain(): Promise<boolean> {
     const v = await bungee.setModel(
       local.server === 'lmstudio' && local.baseUrl ? { kind: 'openai-compatible', model: localModel.value, baseUrl: local.baseUrl } : { kind: 'ollama', model: localModel.value },
     );
-    return accept(v, navMsg);
+    return accept(v, navMsg) && tried();
   }
   if (brain === 'key') {
     const kind = provider();
@@ -202,29 +288,44 @@ async function setUpBrain(): Promise<boolean> {
       keyInput.focus();
       return false;
     }
-    const v = await bungee.setModel({ kind, model: kindInfo(kind).defaultModel });
-    // It failed its check before. The account may have been put right since, so it is tried again rather than turned away.
-    if (badKeys.has(kind)) {
-      say(navMsg, 'Checking the key…');
-      const c = await bungee.check();
-      if (!c.ok) {
-        say(navMsg, `${c.message} ${c.paste ? 'Paste the key again' : 'Put that right and press Continue again'}, or choose a different brain.`, 'warn');
-        keyInput.focus();
-        return false;
-      }
-      badKeys.delete(kind);
-    }
-    return accept(v, navMsg);
+    const v = await bungee.setModel({ kind, model: view.choice.kind === kind && view.choice.model ? view.choice.model : kindInfo(kind).defaultModel });
+    if (!accept(v, navMsg)) return false;
+    return tried();
   }
-  return connectServer();
+  return (await connectServer()) && tried();
 }
 
-/** Takes the new settings. A brain with a problem still counts as chosen, with the problem shown. */
+/** Asks the chosen brain for one tiny answer. Only one that answers lets the person go on. */
+async function tried(): Promise<boolean> {
+  if (works) return true;
+  say(navMsg, 'Trying it out…');
+  const c = await bungee.check();
+  if (!c.ok) {
+    const kind = brain === 'key' ? provider() : null;
+    if (kind) badKeys.add(kind);
+    say(navMsg, `${c.message} ${kind && c.paste ? 'Paste the key again' : 'Put that right and press Continue again'}, or choose another brain.`, 'warn');
+    if (kind) keyInput.focus();
+    return false;
+  }
+  brainWorks(view?.model.label ?? '');
+  say(navMsg, '');
+  return true;
+}
+
+/** Whether the chosen brain has answered, and which it is. Empty takes it back. */
+function brainWorks(label: string): void {
+  works = label !== '';
+  const line = $('brain-ok');
+  line.hidden = !works;
+  line.textContent = works ? `${label} answered. That’s all it needs.` : '';
+  paint();
+}
+
+/** Takes the new settings. */
 function accept(v: SettingsView, where: HTMLElement): boolean {
   view = v;
-  chosen = v.model.label;
   if (v.model.problem) say(where, v.model.problem, 'warn');
-  return true;
+  return !v.model.problem;
 }
 
 // Keep it on this computer
@@ -391,6 +492,7 @@ async function saveKey(): Promise<boolean> {
         return false;
       }
       badKeys.delete(kind);
+      brainWorks(v.model.label);
       if (c.checked) say(keyMsg, `${r.message} It works: Bungee will use ${v.model.label}.`, 'good');
       else say(keyMsg, `${r.message} Bungee will use ${v.model.label}, but couldn’t check the key just now: ${c.message} It’s tried again with the first task.`, 'warn');
     }
@@ -443,32 +545,40 @@ async function connectServer(): Promise<boolean> {
   }
 }
 
-// ---- Step three: permissions ----
+// ---- The two switches ----
 
-const PERM_WORDS: Record<string, [string, 'good' | 'warn' | 'bad' | '']> = {
-  granted: ['On', 'good'],
-  denied: ['Off', 'bad'],
-  unknown: ['Unknown', ''],
-};
-let perms: PermissionView | null = null;
+/** The pane the person has open, and since when, so help shows only when it can apply. */
+let opened: { pane: 'accessibility' | 'screenRecording'; at: number } | null = null;
+let permTimer: ReturnType<typeof setInterval> | null = null;
 
 function renderPermissions(p: PermissionView | null): void {
-  const had = perms;
+  const couldAct = canAct();
+  const couldSee = canSee();
   perms = p;
-  $('perms').hidden = p === null;
   $('perm-none').hidden = p !== null;
-  if (!p) return;
-  for (const [id, state] of [['perm-ax', p.accessibility], ['perm-sr', p.screenRecording]] as const) {
-    const [word, tone] = PERM_WORDS[state] ?? ['Unknown', ''];
-    const chip = $(id);
-    chip.textContent = word;
-    chip.className = `chip ${id === 'perm-sr' && tone === 'bad' ? 'warn' : tone}`.trim();
+  const ax = $('sw-ax');
+  const sr = $('sw-sr');
+  ax.classList.toggle('done', canAct());
+  sr.classList.toggle('done', canSee());
+  // One at a time: the second switch is not offered while the first is off.
+  ax.classList.toggle('now', !canAct());
+  sr.classList.toggle('now', canAct() && !canSee());
+  $('open-ax').hidden = canAct();
+  $('open-sr').hidden = !canAct() || canSee();
+  $('skip-sr').hidden = !canAct() || canSee() || noPictures;
+  say($('say-ax'), canAct() ? 'On. Bungee can press and type.' : opened?.pane === 'accessibility' ? 'Waiting for the switch…' : '', canAct() ? 'good' : '');
+  say($('say-sr'), canSee() ? 'On.' : noPictures ? 'Left off. You can turn it on later in Settings.' : opened?.pane === 'screenRecording' ? 'Waiting for the switch…' : '', canSee() ? 'good' : '');
+  if (opened && (opened.pane === 'accessibility' ? canAct() : canSee())) opened = null;
+  $('perm-how').hidden = !opened;
+  $('perm-stuck').hidden = !opened || Date.now() - opened.at < 12_000;
+  if (step !== SWITCHES) {
+    if (step === HELLO) paint();
+    return;
   }
-  $('perm-stuck').hidden = !openedPane || (p.accessibility === 'granted' && p.screenRecording === 'granted');
-  if (had && had.accessibility !== 'granted' && p.accessibility === 'granted') {
-    say($('perm-msg'), 'Accessibility is on. Bungee can act now.', 'good');
-    if (warnedAx) say(navMsg, '');
-  }
+  // The switch the person just turned on hands over to the next thing by itself.
+  if (!couldAct && canAct() && !canSee()) $('open-sr').focus();
+  paint();
+  if ((!couldAct || !couldSee) && canAct() && canSee()) next.focus();
 }
 
 async function pollPermissions(): Promise<void> {
@@ -481,67 +591,224 @@ async function pollPermissions(): Promise<void> {
 
 function startPermissions(): void {
   void pollPermissions();
-  if (!permTimer) permTimer = setInterval(() => void pollPermissions(), 1500);
+  if (!permTimer) permTimer = setInterval(() => void pollPermissions(), 1000);
 }
 function stopPermissions(): void {
   if (permTimer) clearInterval(permTimer);
   permTimer = null;
 }
 
-/** Continuing without Accessibility is allowed, after one plain warning. */
-function permissionsOk(): boolean {
-  if (perms?.accessibility === 'granted' || warnedAx) return true;
-  warnedAx = true;
-  if (!perms) say(navMsg, 'Bungee can’t check its permissions right now. Press Continue again to go on; you can turn them on later in Settings.', 'warn');
-  else say(navMsg, 'Bungee can’t click or type until Accessibility is on. You can turn it on later. Press Continue again to go on.', 'warn');
-  return false;
-}
-
-/** Set once the person has opened a pane, so the stale-entry help shows only when it can apply. */
-let openedPane = false;
 function openPane(pane: 'accessibility' | 'screenRecording'): void {
-  openedPane = true;
+  opened = { pane, at: Date.now() };
   bungee.openPermission(pane);
+  renderPermissions(perms);
 }
 $('open-ax').addEventListener('click', () => openPane('accessibility'));
 $('open-sr').addEventListener('click', () => openPane('screenRecording'));
+$('skip-sr').addEventListener('click', () => {
+  noPictures = true;
+  opened = null;
+  renderPermissions(perms);
+  next.focus();
+});
+$('reveal').addEventListener('click', () => bungee.reveal());
 $('reset-perms').addEventListener('click', () => {
   const btn = $('reset-perms') as HTMLButtonElement;
   btn.disabled = true;
   void bungee
     .resetPermissions()
-    .then((r) => say($('perm-msg'), r.message, r.ok ? '' : 'warn'))
-    .catch(() => say($('perm-msg'), 'Could not reset. Remove Bungee from the list with the minus button instead.', 'warn'))
+    .then((r) => say(navMsg, r.message, r.ok ? '' : 'warn'))
+    .catch(() => say(navMsg, 'That did not work. Remove Bungee from the list with the minus button instead.', 'warn'))
     .finally(() => (btn.disabled = false));
 });
 
-// ---- Steps four and five ----
+// ---- The voice ----
 
-$('playground').addEventListener('click', () => bungee.openPlayground());
+const speechReady = () => view?.voice.speech?.installed === true && !view.voice.speech.problem;
+const micOk = () => view?.voice.microphone === 'granted' || view?.voice.microphone === 'not-needed';
+let fetching = false;
 
-function renderSummary(): void {
-  const parts = [chosen ? `Brain: ${chosen}.` : view ? `Brain: ${view.model.label}.` : ''];
-  if (perms) parts.push(perms.accessibility === 'granted' ? 'Accessibility is on.' : 'Accessibility is still off, so Bungee can only answer, not act.');
-  $('summary').textContent = parts.filter(Boolean).join(' ');
+function rung(id: string, state: 'done' | 'now' | 'wait'): void {
+  $(id).classList.toggle('done', state === 'done');
+  $(id).classList.toggle('now', state === 'now');
 }
 
-function renderShortcut(v: SettingsView): void {
-  $('shortcut').textContent = v.shortcut;
+function renderVoice(): void {
+  if (!view) return;
+  const sp = view.voice.speech;
+  const size = sp ? `${Math.round(sp.bytes / 1e6)} MB` : '';
+  const loading = fetching || sp?.downloading === true;
+  rung('v-model', speechReady() ? 'done' : 'now');
+  rung('v-mic', !speechReady() ? 'wait' : micOk() ? 'done' : 'now');
+  rung('v-try', heard ? 'done' : speechReady() && micOk() ? 'now' : 'wait');
+  $('v-get').hidden = speechReady() || Boolean(sp?.problem);
+  $('v-get').textContent = loading ? 'Stop' : size ? `Download (${size})` : 'Download';
+  $('v-bar').hidden = !loading;
+  if (!loading && !speechReady()) say($('v-model-help'), sp?.problem ?? 'A one-time download, so Bungee can understand you without the internet.', sp?.problem ? 'warn' : '');
+  if (speechReady()) say($('v-model-help'), 'Here. It works without the internet.', 'good');
+  $('v-allow').hidden = !speechReady() || micOk();
+  $('v-allow').textContent = view.voice.microphone === 'denied' ? 'Open the microphone settings' : 'Allow';
+  say($('v-mic-help'), micOk() ? 'Allowed. It is on only while you hold the key.' : view.voice.microphone === 'denied' ? 'It was turned down before. Turn Bungee on in the list that opens.' : 'It is on only while you hold the key.', micOk() ? 'good' : '');
+  $('v-skip').hidden = heard || noVoice;
+  if (step === VOICE) paint();
+}
+
+$('v-get').addEventListener('click', () => {
+  if (fetching || view?.voice.speech?.downloading) return bungee.speechCancel();
+  fetching = true;
+  setSpeechBar(0);
+  say($('v-model-help'), 'Starting the download…');
+  renderVoice();
+  void bungee
+    .speechDownload()
+    .then((r) => {
+      fetching = false;
+      renderVoice();
+      if (!r.ok) say($('v-model-help'), r.message, 'warn');
+    })
+    .catch((err: unknown) => {
+      fetching = false;
+      renderVoice();
+      say($('v-model-help'), plain(err), 'bad');
+    });
+});
+function setSpeechBar(fraction: number): void {
+  const pct = Math.round(Math.max(0, Math.min(1, fraction)) * 100);
+  $('v-bar').setAttribute('aria-valuenow', String(pct));
+  ($('v-bar').firstElementChild as HTMLElement).style.width = `${pct}%`;
+}
+bungee.onSpeechProgress((p) => {
+  if (step !== VOICE) return;
+  setSpeechBar(p.fraction);
+  if (fetching) say($('v-model-help'), p.fraction < 1 ? `Downloading… ${Math.round(p.fraction * 100)}%. You can leave this open and do something else.` : 'Checking it…');
+});
+$('v-allow').addEventListener('click', () => {
+  void bungee.microphone().then((v) => {
+    view = v;
+    renderVoice();
+  }).catch((err: unknown) => say(navMsg, plain(err), 'bad'));
+});
+bungee.onHeard((text) => {
+  heard = true;
+  noVoice = false;
+  say($('v-heard'), `It heard “${text}”.`, 'good');
+  renderVoice();
+  next.focus();
+});
+$('v-skip').addEventListener('click', () => {
+  noVoice = true;
+  if (fetching) bungee.speechCancel();
+  renderVoice();
+  next.focus();
+});
+
+// ---- Practice ----
+
+/** The job that is running, by its name here. Only its own ending ticks it off. */
+let running: Practice | null = null;
+let answered: boolean | null = null;
+const jobEl = (j: Practice) => document.querySelector<HTMLElement>(`.job[data-job="${j}"]`)!;
+const jobSay = (j: Practice, text: string, tone: Tone = '') => say(jobEl(j).querySelector<HTMLElement>('.job-say')!, text, tone);
+
+function renderJobs(): void {
+  const now = JOBS.find((j) => !practised.has(j)) ?? null;
+  // Snap back takes back the newest job, so until then the form has to stay the newest.
+  const again = (j: Practice) => practised.has(j) && j !== 'back' && !(now === 'back' && j === 'press');
+  for (const j of JOBS) {
+    const el = jobEl(j);
+    const done = practised.has(j);
+    el.classList.toggle('done', done);
+    el.classList.toggle('now', j === now || j === running);
+    const b = el.querySelector<HTMLButtonElement>('button')!;
+    // One at a time, in order. A job that is done can be done again, except that there is nothing left to take back.
+    b.disabled = running !== null || !(j === now || again(j));
+    b.classList.toggle('primary', j === now);
+  }
+  if (step === PRACTISE) paint();
+}
+
+for (const b of document.querySelectorAll<HTMLButtonElement>('[data-do]')) {
+  b.addEventListener('click', () => void doJob(b.dataset.do as Practice));
+}
+
+async function doJob(j: Practice): Promise<void> {
+  if (running) return;
+  running = j;
+  answered = null;
+  jobSay(j, j === 'back' ? 'Putting everything back…' : 'Opening the practice app…');
+  renderJobs();
+  try {
+    const r = await bungee.practice(j);
+    // The task's own events tell how it went. This only hears that it could not start.
+    if (!r.ok) finishJob(j, false, r.message);
+  } catch (err) {
+    finishJob(j, false, plain(err));
+  }
+}
+
+function finishJob(j: Practice, ok: boolean, text: string): void {
+  if (running !== j) return;
+  running = null;
+  if (ok) practised.add(j);
+  jobSay(j, ok ? text : `${text} Press the button to try again.`, ok ? 'good' : 'warn');
+  renderJobs();
+  if (step !== PRACTISE) return;
+  const then = JOBS.find((x) => !practised.has(x));
+  (then ? jobEl(then).querySelector<HTMLButtonElement>('button')! : next).focus();
+}
+
+bungee.onTask((t) => {
+  if (!running) return;
+  const j = running;
+  if (t.type === 'start') jobSay(j, j === 'ask' ? 'Watch for Bungee’s question, then press N.' : 'Bungee is on it…');
+  else if (t.type === 'doing' && j !== 'ask') jobSay(j, t.text);
+  else if (t.type === 'answered') answered = t.yes;
+  else if (t.type === 'snapped' && j === 'back') finishJob(j, t.ok, t.ok ? 'All back to how it was.' : t.text);
+  else if (t.type === 'end' && j === 'ask') finishJob(j, answered === false || t.ok, answered === false ? 'You said no, so nothing was sent.' : t.ok ? 'You said yes, so it was pressed. N would have stopped it.' : t.text);
+  else if (t.type === 'end' && j !== 'back') finishJob(j, t.ok, t.ok ? (j === 'press' ? 'Done, at once.' : 'Done. Look at the form.') : t.text);
+});
+
+// ---- Ready ----
+
+function renderReady(): void {
+  if (!view) return;
+  $('k-talk').hidden = noVoice && !heard;
+  for (const r of document.querySelectorAll<HTMLInputElement>('input[name="mode"]')) r.checked = r.value === (view.mode === 'drive' ? 'drive' : 'background');
+}
+for (const r of document.querySelectorAll<HTMLInputElement>('input[name="mode"]')) {
+  r.addEventListener('change', () => void bungee.setMode(r.value as ModeName).then((v) => (view = v)).catch((err: unknown) => say(navMsg, plain(err), 'bad')));
+}
+
+function renderKeys(v: SettingsView): void {
   for (const k of document.querySelectorAll('.shortcut-copy')) k.textContent = v.shortcut;
+  for (const k of document.querySelectorAll('.talk-key')) k.textContent = v.voice.talkKey;
 }
 
 // ---- Start ----
 
 bungee.onChanged((v) => {
   view = v;
-  renderShortcut(v);
+  renderKeys(v);
   if (brain === 'key') renderKeyHelp();
+  if (step === VOICE) renderVoice();
+  if (v.permissions) renderPermissions(v.permissions as PermissionView);
 });
 
 if (/Mac/.test(navigator.userAgent)) document.body.classList.add('mac');
-void bungee.get().then((v) => {
+void Promise.all([bungee.get(), bungee.state()]).then(([v, g]) => {
   view = v;
-  renderShortcut(v);
+  guide = g;
+  renderKeys(v);
+  document.body.classList.toggle('only-switches', g.for === 'switches');
+  if (g.for === 'switches') {
+    $('h1').textContent = 'Bungee needs its switches again';
+    $('perm-lead').textContent = 'This is a new version of Bungee, and your Mac asks again for each one. Everything else is still set up.';
+  }
   renderPermissions(v.permissions as PermissionView | null);
+  if (g.for === 'switches') show(SWITCHES);
+  else {
+    // The ticks on the first page are live while it is open.
+    show(HELLO);
+    startPermissions();
+  }
 });
-show(0);

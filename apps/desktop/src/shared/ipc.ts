@@ -208,7 +208,7 @@ export const APPROVE = {
   answer: 'approve:answer',
 } as const;
 
-/** The first-run guide. It also uses the Settings channels for the model, keys and permissions. */
+/** The set-up guide. It also uses the Settings channels for the model, keys and permissions. */
 export const ONBOARD = {
   /** The local model server, as found on this computer. */
   local: 'onboard:local',
@@ -218,9 +218,44 @@ export const ONBOARD = {
   progress: 'onboard:progress',
   /** Reads the permissions again, for live status while the person flips the switches. */
   permissions: 'onboard:permissions',
-  /** Done or skipped: the guide is not shown again on start. */
+  /** Why the guide is open, and where the person had got to. */
+  state: 'onboard:state',
+  /** The step the person is on, so the guide opens there again after a restart half way through. */
+  at: 'onboard:at',
+  /** Shows Bungee itself in the Finder, for a privacy list that does not have it yet. */
+  reveal: 'onboard:reveal',
+  /** Asks the system for the microphone, or opens its page when it was refused before. */
+  microphone: 'onboard:microphone',
+  /** While on, what the person says goes to the guide and starts nothing. `heard` brings the words. */
+  listen: 'onboard:listen',
+  heard: 'onboard:heard',
+  /** Does one of the practice jobs in Bungee's own practice app. */
+  practice: 'onboard:practice',
+  /** Main to the guide: what the task that is running is doing, and how it ended. */
+  task: 'onboard:task',
+  /** Everything was done: the guide is not shown again on start. */
   finish: 'onboard:finish',
 } as const;
+
+/** `setup` is the whole guide. `switches` is only the permissions, which a new build needs turned on again. */
+export type GuideFor = 'setup' | 'switches';
+
+export interface GuideState {
+  for: GuideFor;
+  at: number;
+}
+
+export const PRACTICE = ['press', 'job', 'back', 'ask'] as const;
+export type Practice = (typeof PRACTICE)[number];
+
+/** What a task does, as the guide needs it. */
+export type GuideTask =
+  | { type: 'start'; request: string }
+  | { type: 'doing'; text: string }
+  /** The person answered Bungee's question about a step. */
+  | { type: 'answered'; yes: boolean }
+  | { type: 'end'; ok: boolean; text: string }
+  | { type: 'snapped'; ok: boolean; text: string };
 
 export const SETTINGS = {
   get: 'settings:get',

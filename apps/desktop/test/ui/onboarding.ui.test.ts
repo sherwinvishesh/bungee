@@ -1,16 +1,18 @@
-// The first-run guide, in the real app.
+// The set-up guide, in the real app.
 // Each test starts Bungee with an empty data folder of its own, so it sees the
 // guide as a new person would, and quits it afterwards.
 
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type * as Electron from 'electron';
 import type { Page } from 'playwright-core';
 import { afterAll, describe, expect, it } from 'vitest';
+import { leaveSetupMark } from '@bungee/core';
 import { Bungee, ENABLED, filesUnder, paste, projectHelpers, readSettings, shot, tabTo, waitFor } from './harness';
 
+const [HELLO, SWITCHES, BRAIN, VOICE, PRACTISE] = [0, 1, 2, 3, 4];
 const shotFailures: string[] = [];
 const homes: string[] = [];
 
@@ -35,7 +37,7 @@ async function next(page: Page): Promise<void> {
   await page.keyboard.press('Enter');
 }
 
-describe.skipIf(!ENABLED)('first-run guide, in Bungee itself', () => {
+describe.skipIf(!ENABLED)('the set-up guide, in Bungee itself', () => {
   const helpersBefore = projectHelpers();
 
   afterAll(() => {
@@ -46,91 +48,99 @@ describe.skipIf(!ENABLED)('first-run guide, in Bungee itself', () => {
     if (shotFailures.length) console.warn(`Screenshots that could not be taken:\n${shotFailures.join('\n')}`);
   });
 
-  it('completes on the local path using only the keyboard, with nothing leaving this computer, and shows once', async (ctx) => {
+  const setPrompts = { BUNGEE_TEST_PERMISSIONS: 'granted' };
+
+  it('does not let anyone past the switches while Accessibility is off, and comes back the next time', async () => {
     const home = freshHome();
-    let model: string;
-    const b = await Bungee.launch(home);
-    try {
-      await b.theme('light');
-      const page = await b.window('/onboarding/');
-      await onStep(page, 0);
-      await shot(page, 'light-0-welcome', shotFailures);
-      expect(await page.textContent('#next')).toBe('Get started');
-      await next(page);
-
-      await onStep(page, 1);
-      await tabTo(page, '.brain[data-brain="local"]');
-      await page.keyboard.press('Space');
-      const state = await waitFor('the local model check', async () => {
-        for (const id of ['local-pick', 'local-get', 'local-missing']) if (await page.isVisible(`#${id}`)) return id;
-        return null;
-      });
-      // What shows depends on this computer's Ollama; the guide's other states are covered in the browser preview.
-      if (state !== 'local-pick') ctx.skip(`Ollama here has no model that can see pictures (${state}).`);
-      model = await page.inputValue('#local-model');
-      expect(model).toMatch(/^qwen3-vl:/);
-      await shot(page, 'light-1-local', shotFailures);
-      await next(page);
-
-      await onStep(page, 2);
-      const ax = await waitFor('the Accessibility state', async () => {
-        if (await page.isVisible('#perm-none')) return 'none';
-        const t = (await page.textContent('#perm-ax'))?.trim();
-        return t && t !== 'Checking' ? t : null;
-      });
-      console.log(`Accessibility, as the guide shows it for this Electron: ${ax}`);
-      expect(['On', 'Off', 'Unknown']).toContain(ax);
-      await shot(page, `light-2-permissions-${ax.toLowerCase()}`, shotFailures);
-      await next(page);
-      if (ax !== 'On') {
-        // Not granted: one plain warning, and the person can still go on.
-        await waitFor('the warning', async () => /can’t click or type until Accessibility is on/.test((await page.textContent('#nav-msg')) ?? ''));
-        expect(await page.isVisible('section.step[data-step="2"]')).toBe(true);
-        await shot(page, 'light-2-not-granted-warning', shotFailures);
+    for (const round of [1, 2]) {
+      const b = await Bungee.launch(home, { guide: true });
+      try {
+        const page = await b.window('/onboarding/');
+        await onStep(page, HELLO);
+        expect(await page.textContent('#next')).toBe(round === 1 ? 'Start' : 'Carry on');
+        await shot(page, `guide-hello-${round}`, shotFailures);
         await next(page);
+        await onStep(page, SWITCHES);
+        await waitFor('the button to wait for the switch', () => page.isDisabled('#next'));
+        expect(await page.textContent('#nav-msg')).toBe('Waiting for Accessibility.');
+        expect(await page.isVisible('#open-sr')).toBe(false);
+        await shot(page, 'guide-switches', shotFailures);
+        // Putting it off closes the guide and leaves it unfinished.
+        await tabTo(page, '#later', true);
+        await enterAndClose(page);
+        await waitFor('the step to be kept', () => (readSettings(home) as { guideAt?: number }).guideAt === SWITCHES);
+        expect(readSettings(home)).toMatchObject({ onboarded: false });
+      } finally {
+        await b.close();
       }
-
-      await onStep(page, 3);
-      await shot(page, 'light-3-playground', shotFailures);
-      await next(page);
-      await onStep(page, 4);
-      expect(await page.textContent('#summary')).toContain(`Brain: ${model} · Ollama on this computer.`);
-      expect(await page.textContent('#next')).toBe('Finish');
-      await shot(page, 'light-4-first-task', shotFailures);
-
-      const s = await b.status();
-      expect(s.model).toMatchObject({ label: `${model} · Ollama on this computer`, where: 'this-computer', problem: null });
-      // Outbound connections from the main and engine processes go through the guard; pages can only load Bungee's own.
-      expect(s.networkGuard).not.toBeNull();
-      expect(s.networkGuard?.refused).toEqual([]);
-      expect(s.networkGuard?.allowedHere).toContain('http://127.0.0.1:11434');
-
-      await tabTo(page, '#next');
-      await enterAndClose(page);
-      expect(readSettings(home)).toMatchObject({ onboarded: true, model: { kind: 'ollama', model } });
-    } finally {
-      await b.close();
     }
     expect(projectHelpers()).toEqual(helpersBefore);
+  });
 
-    const again = await Bungee.launch(home);
+  it('is only the switches for a new build of a Bungee that was set up, and the whole guide after a new install', async () => {
+    const home = freshHome();
+    writeFileSync(join(home, 'settings.json'), JSON.stringify({ version: 1, onboarded: true }));
+    const build = await Bungee.launch(home, { guide: true });
     try {
-      await again.status();
-      await new Promise((r) => setTimeout(r, 1500));
-      expect(again.hasWindow('/onboarding/')).toBe(false);
+      const page = await build.window('/onboarding/');
+      await onStep(page, SWITCHES);
+      expect(await page.textContent('#h1')).toBe('Bungee needs its switches again');
     } finally {
-      await again.close();
+      await build.close();
+    }
+    leaveSetupMark(home);
+    const install = await Bungee.launch(home, { guide: true });
+    try {
+      await onStep(await install.window('/onboarding/'), HELLO);
+      await waitFor('it to count as not set up', () => (readSettings(home) as { onboarded?: boolean }).onboarded === false);
+    } finally {
+      await install.close();
+    }
+    // Set up, with its switches on: nothing opens.
+    writeFileSync(join(home, 'settings.json'), JSON.stringify({ version: 1, onboarded: true }));
+    const ready = await Bungee.launch(home, { guide: true, testEnv: setPrompts });
+    try {
+      await ready.status();
+      await new Promise((r) => setTimeout(r, 1500));
+      expect(ready.hasWindow('/onboarding/')).toBe(false);
+    } finally {
+      await ready.close();
+    }
+  });
+
+  it('opens the practice app at the right place for each job, and says plainly when a job could not be done', async () => {
+    const home = freshHome();
+    writeFileSync(join(home, 'settings.json'), JSON.stringify({ version: 1, onboarded: false, guideAt: PRACTISE }));
+    const b = await Bungee.launch(home, { guide: true, testEnv: setPrompts });
+    try {
+      const page = await b.window('/onboarding/');
+      await onStep(page, HELLO);
+      await waitFor('the switches to be read', () => page.evaluate(() => document.querySelector('.plan li')!.classList.contains('done')));
+      await next(page);
+      await onStep(page, PRACTISE);
+      expect(await page.isDisabled('#next')).toBe(true);
+      expect(await page.isDisabled('[data-do="job"]')).toBe(true);
+      await page.click('[data-do="press"]');
+      // This Electron may not touch other apps, so the job itself fails. What it says, and where it was tried, are what is checked.
+      const said = await waitFor('the job to end', async () => { const t = (await page.textContent('.job[data-job="press"] .job-say')) ?? ''; return /Press the button to try again/.test(t) ? t : null; }, 25_000);
+      console.log(`What the guide says when a practice job can't run: ${said}`);
+      expect(readFileSync(join(`${home} Playground`, 'state.jsonl'), 'utf8')).toMatch(/"scene":"grid"/);
+      expect(await page.isDisabled('[data-do="press"]')).toBe(false);
+      expect(await page.isDisabled('#next')).toBe(true);
+      await shot(page, 'guide-practice', shotFailures);
+    } finally {
+      await b.close();
     }
   });
 
   it('takes a pasted key, keeps it off the disk when asked, and sends it nowhere', async () => {
     const home = freshHome();
     const key = `sk-test-FAKE-${randomBytes(16).toString('hex')}`;
-    const b = await Bungee.launch(home);
+    const b = await Bungee.launch(home, { guide: true, testEnv: setPrompts });
     try {
       await b.theme('dark');
       const page = await b.window('/onboarding/');
-      await onStep(page, 0);
+      await onStep(page, HELLO);
       await shot(page, 'dark-0-welcome', shotFailures);
 
       // ⌘V needs an Edit menu; the default one would also bring reload and developer tools.
@@ -150,7 +160,10 @@ describe.skipIf(!ENABLED)('first-run guide, in Bungee itself', () => {
       expect(roles).not.toContain('toggledevtools');
 
       await next(page);
-      await onStep(page, 1);
+      await onStep(page, SWITCHES);
+      await waitFor('the switches to be read', async () => !(await page.isDisabled('#next')));
+      await next(page);
+      await onStep(page, BRAIN);
       await tabTo(page, '.brain[data-brain="local"]');
       await page.keyboard.press('ArrowRight');
       await waitFor('the key panel', () => page.isVisible('#panel-key'));
@@ -188,12 +201,16 @@ describe.skipIf(!ENABLED)('first-run guide, in Bungee itself', () => {
       expect(s.networkGuard?.refused).toEqual(['api.openai.com:443']);
 
       await next(page);
-      await onStep(page, 2);
-      await shot(page, 'dark-2-permissions', shotFailures);
+      await onStep(page, VOICE);
+      await waitFor('the voice step to wait', () => page.isDisabled('#next'));
+      await shot(page, 'dark-3-voice', shotFailures);
+      await tabTo(page, '#v-skip', true);
+      await page.keyboard.press('Enter');
+      await waitFor('typing instead to count', async () => !(await page.isDisabled('#next')));
 
-      await tabTo(page, '#skip', true);
+      await tabTo(page, '#later', true);
       await enterAndClose(page);
-      expect(readSettings(home)).toMatchObject({ onboarded: true, model: { kind: 'openai', model: 'gpt-6-luna' } });
+      expect(readSettings(home)).toMatchObject({ onboarded: false, guideAt: VOICE, model: { kind: 'openai', model: 'gpt-6-luna' } });
     } finally {
       await b.close();
     }

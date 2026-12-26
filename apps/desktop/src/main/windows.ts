@@ -462,9 +462,9 @@ export class ReportWindow extends PageWindow {
   }
 }
 
-/** The first-run guide: what Bungee is, a brain, permissions, the Playground, a first task. */
+/** The set-up guide: the two switches, a brain, the voice, four practice jobs, and what to remember. */
 export class OnboardingWindow extends PageWindow {
   constructor() {
-    super('onboarding', { title: 'Welcome to Bungee', width: 760, height: 620, minWidth: 640, minHeight: 560 });
+    super('onboarding', { title: 'Set up Bungee', width: 780, height: 680, minWidth: 640, minHeight: 560 });
   }
 }
