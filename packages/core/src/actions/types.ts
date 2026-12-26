@@ -8,7 +8,7 @@ import { plain } from '../plain';
 export const RISK_FLAGS = ['send', 'pay', 'delete', 'publish', 'share', 'account', 'install', 'permission', 'other'] as const;
 export type RiskFlag = (typeof RISK_FLAGS)[number];
 
-export const ACTION_VERBS = ['click', 'fill', 'type', 'check', 'select', 'set', 'drag', 'key', 'scroll', 'open', 'go', 'switch', 'wait', 'ask', 'done', 'fail', 'list', 'rename', 'move', 'copy', 'bin'] as const;
+export const ACTION_VERBS = ['click', 'fill', 'type', 'check', 'select', 'set', 'drag', 'key', 'scroll', 'open', 'go', 'switch', 'wait', 'look', 'ask', 'done', 'fail', 'list', 'rename', 'move', 'copy', 'bin'] as const;
 export type ActionVerb = (typeof ACTION_VERBS)[number];
 
 interface Base {
@@ -38,6 +38,8 @@ export type ModelAction =
   | (Base & { do: 'go'; url: string; app?: string })
   | (Base & { do: 'switch'; app: string })
   | (Base & { do: 'wait'; ms: number })
+  /** See a picture of the window, when the list does not say enough. */
+  | (Base & { do: 'look' })
   | (Base & { do: 'ask'; question: string })
   /** Finished. Evidence names the references that show it worked. */
   | (Base & { do: 'done'; summary: string; evidence?: string[]; count?: number })
@@ -56,13 +58,13 @@ export type ActionOf<V extends ActionVerb> = Extract<ModelAction, { do: V }>;
 
 /** Actions that change something on screen, as opposed to talking or waiting. */
 export function changesSomething(a: ModelAction): boolean {
-  return !(a.do === 'wait' || a.do === 'ask' || a.do === 'done' || a.do === 'fail' || a.do === 'list');
+  return !(a.do === 'wait' || a.do === 'look' || a.do === 'ask' || a.do === 'done' || a.do === 'fail' || a.do === 'list');
 }
 
 /** Actions that end a turn's batch: after them the engine must look again or stop. */
 export function endsBatch(a: ModelAction): boolean {
   // A drag moves things, so every reference after it may point somewhere else.
-  return a.do === 'ask' || a.do === 'done' || a.do === 'fail' || a.do === 'open' || a.do === 'go' || a.do === 'switch' || a.do === 'list' || a.do === 'drag';
+  return a.do === 'look' || a.do === 'ask' || a.do === 'done' || a.do === 'fail' || a.do === 'open' || a.do === 'go' || a.do === 'switch' || a.do === 'list' || a.do === 'drag';
 }
 
 export function describeAction(a: ModelAction): string {
@@ -93,6 +95,8 @@ export function describeAction(a: ModelAction): string {
       return `switch to ${plain(a.app)}`;
     case 'wait':
       return `wait ${a.ms} ms`;
+    case 'look':
+      return 'look at a picture of the window';
     case 'ask':
       return 'ask a question';
     case 'done':

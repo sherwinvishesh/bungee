@@ -1652,7 +1652,7 @@ describe('engine: switches and clicks that change nothing', () => {
     // The first click moved the page on; the second changed nothing, and the model is told so.
     expect(steps.map((s) => s.confirmed)).toEqual([true, false]);
     expect(told(r.model.requests[1])).not.toContain('Nothing seemed to change');
-    expect(told(r.model.requests[2])).toContain('Nothing seemed to change after');
+    expect(told(r.model.requests[2])).toContain('no other page has opened yet');
   });
 });
 

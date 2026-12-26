@@ -146,6 +146,7 @@ export function planUndo(c: UndoContext): UndoPlan {
     case 'switch':
       return { undo: c.frontmostAppId ? [{ kind: 'activate-app', appId: c.frontmostAppId }] : [], reversibility: 'can' };
     case 'wait':
+    case 'look':
     case 'ask':
     case 'done':
     case 'fail':

@@ -25,7 +25,7 @@ import { screenSoundsLike, soundsLike } from './sounds';
 import { recheckApproval } from './recheck';
 import { asksOnlyToPress } from './press-words';
 import { caretGoal, keepBreaks, movingKey, numberReadings, opensSomething, ownSeparators } from './text-care';
-import { decideFrame, DEFAULT_SIGHT, frameNote, type SightOptions } from './sight';
+import { decideFrame, DEFAULT_SIGHT, frameNote, undescribed, type SightOptions } from './sight';
 import { resolveTarget } from './targeting';
 import { isWindowKey, planUndo } from './undo-plan';
 import { sayAction, sayAsked, sayDoing, snapBack, timeline, type SnapBackOptions, type SnapBackResult, type StepResult, type Timeline } from './snapback';
@@ -266,6 +266,10 @@ const MEDIA_KEYS: Record<string, string> = { volumeup: 'volume up', volumedown: 
 const mediaKey = (a: ModelAction): string | undefined => (a.do === 'key' ? MEDIA_KEYS[a.keys.toLowerCase()] : undefined);
 /** Pauses before each extra look when a step announced no change: about 400 ms in all. */
 const LOOK_AGAIN_MS = [0, 120, 250];
+/** How long a page gets to open after a click on a link, looking every PAGE_LOOK_MS. */
+const PAGE_OPENS_MS = 2400;
+/** This many turns in a row on screens that were all there before, and the model is told it goes round in circles. */
+const ROUND_TURNS = 5;
 /** How long a greyed-out control gets to come alive: many apps check a form a moment after its last field. */
 const ENABLE_WAIT_MS = 1500;
 /** How often a wait looks whether what it waits for is there. */
@@ -360,6 +364,8 @@ interface Running {
   stuck: number;
   /** The model wanted to click something with no name: show it a picture next turn. */
   wantsPicture: boolean;
+  /** `name-grew`: the last step that was tried again because its control's name had only gained an ending. */
+  grew: string | null;
   /** A click on something with no name was turned down once, until a picture has been sent. */
   warnedNoName: boolean;
   /** `line-end`: the text box, and the length of its text, where an Enter on the empty last line was held back. */
@@ -780,6 +786,7 @@ export class Engine {
       settled: null,
       stuck: 0,
       wantsPicture: false,
+      grew: null,
       warnedNoName: false,
       lineEnd: null,
       blind: new Set(),
@@ -887,6 +894,9 @@ export class Engine {
     const seenLook = new Map<string, string>();
     // The screen the last steps were chosen on, while one of them did something.
     let actedOn: Snapshot | null = null;
+    // Every screen of this task so far, and for how many turns nothing new has shown.
+    const screens = new Set<string>();
+    let round = 0;
     r.hears = true;
 
     for (;;) {
@@ -909,7 +919,7 @@ export class Engine {
       this.d.journal.timing(r.task, 'look', this.now() - lookFrom);
       // The person clicked or typed during the look, so it may be out of date already.
       if (r.paused && r.pressedKeys) continue;
-      if (!history.length) history.push({ role: 'user', text: [`Task: ${r.request}`, r.o.spoken ? await this.spokenNote(r, snap) : '', pastBlock(r.past), !r.before ? '' : r.o.retry ? retryBlock(r.before, r.o.retry) : beforeBlock(r.before), await this.taskContext(r.o, snap)].filter(Boolean).join('\n\n') });
+      if (!history.length) history.push({ role: 'user', text: [`Task: ${r.request}`, r.o.spoken ? await this.spokenNote(r, snap) : '', pastBlock(r.past), !r.before ? '' : r.o.retry ? retryBlock(r.before, r.o.retry) : beforeBlock(r.before, r.o.flags['heard-wrong'] === true), await this.taskContext(r.o, snap)].filter(Boolean).join('\n\n') });
       if (r.steering.length) {
         const words = r.steering.splice(0);
         for (const w of words) this.d.journal.words(r.task, w.text, w.from);
@@ -925,6 +935,17 @@ export class Engine {
         r.barred = null;
         repeats.clear();
         seenLook.clear();
+        screens.clear();
+        round = 0;
+      }
+      if (r.o.flags['going-round']) {
+        const here = look(snap).split('/')[0]!;
+        round = screens.has(here) ? round + 1 : 0;
+        screens.add(here);
+        if (round > 0 && round % ROUND_TURNS === 0) {
+          r.wantsPicture = true;
+          notes.push(`For ${round} turns now the screen has shown nothing you had not seen before, so these steps lead nowhere. Do not press the same controls again. Look at the whole window: what has to be in place before the step you keep trying can work? Do that first. If you cannot see what it is, say fail and tell the person what stops you.`);
+        }
       }
       if (reacted && look(snap) === reacted.look) {
         // A save or a copy shows nothing when it works. Calling that a failure sends the model looking for another way to do what is done.
@@ -946,7 +967,7 @@ export class Engine {
       // What the last steps changed. Nothing is named from inside a window Bungee does not look into.
       const changed = actedOn && r.o.flags['what-changed'] && !this.hidden(snap, r.o) && !this.hidden(actedOn, r.o) ? whatChanged(actedOn, snap) : undefined;
       actedOn = null;
-      const screen = frame ? `${this.screenFor(snap, r.o, changed)}\n${frameNote(frame.geometry, r.points)}` : this.screenFor(snap, r.o, changed);
+      const screen = frame ? `${this.screenFor(snap, r.o, changed)}\n${frameNote(frame.geometry, r.points, r.o.flags['see-surfaces'] && !this.hidden(snap, r.o) ? (undescribed(snap)?.name ?? null) : null)}` : this.screenFor(snap, r.o, changed);
 
       // 2. Ask the model.
       this.setState(r.task, 'thinking');
@@ -1051,6 +1072,12 @@ export class Engine {
           }
           if (a.do === 'ask') {
             endTurn = { ...this.result(r, 'needs-person', a.question), question: a.question };
+            break;
+          }
+          if (a.do === 'look') {
+            if (frame) notes.push('A screenshot of the window was attached to that screen already. Work from what it shows.');
+            else if (r.wantsPicture || r.o.sight.policy === 'never' || !this.d.model.describe().receives.screenshots || r.canCapture === false || this.hidden(snap, r.o)) notes.push('Bungee can not show a picture of this window here. Work from the list, or tell the person what you could not see.');
+            else r.wantsPicture = true;
             break;
           }
           if (a.do === 'wait') {
@@ -1373,6 +1400,15 @@ export class Engine {
         : failureNote(described, receipt);
       this.emit({ type: 'step', task: r.task, step, described, label, status: 'failed', reason: note, target: targetInfo });
       if (receipt.reason === 'screen-locked') return { kind: 'stop', result: this.lockedResult(r) };
+      // `name-grew`: the same control with a price, a count or another ending filled in since. It is judged again from the start, under its new name.
+      if (receipt.reason === 'target-changed' && r.o.flags['name-grew'] && el?.name && 'ref' in a && a.do !== 'drag' && r.grew !== described) {
+        const now = await this.lookAgain(r, snap);
+        const same = now?.elements.filter((e) => e.role === el.role && nameGrew(el.name, e.name) && sameSpot(e, el)) ?? [];
+        if (now && same.length === 1 && gen === this.generation && !r.ac.signal.aborted) {
+          r.grew = described;
+          return this.step(r, { ...a, ref: same[0]!.ref, ...('name' in a ? { name: same[0]!.name } : {}) }, now, gen, keysGo);
+        }
+      }
       // Without the helper's own detail, which is for the model. A step the person interrupted was not a try.
       if (receipt.reason !== 'paused') didNotWork(r, doing, failureReason(receipt.reason === 'target-gone' ? receipt : { ...receipt, detail: undefined }));
       if (receipt.reason === 'background-not-possible') {
@@ -1776,6 +1812,9 @@ export class Engine {
         }
         const media = mediaKey(a);
         if (media) return { confirmed: false, after, note: `Pressed the ${media} key. Its effect does not show on the screen.` };
+        // `page-opens`: a link was pressed. The app says something happened long before the next page is there.
+        const link = a.do === 'click' && 'ref' in a && !a.right && r.o.flags['page-opens'] ? snap.elements.find((e) => e.ref === a.ref && e.role === 'link') : undefined;
+        if (link) return this.checkOpened(r, snap, link, after);
         if (receipt.delivered === 'accessibility' && receipt.detail && a.do === 'click') return { confirmed: true, after, note: receipt.detail };
         if (events > 0) return { confirmed: true, after };
         // Keys reach an app in the background through accessibility only as its own menu command, which it ran.
@@ -1799,6 +1838,40 @@ export class Engine {
         return { confirmed: false, after, note: `Nothing seemed to change after: ${describeAction(a)}. Do not repeat it blindly.`, ...(now ? { look: now } : {}) };
       }
     }
+  }
+
+  /** After a click on a link: waits until another page is there, or this one has plainly answered in another way. */
+  private async checkOpened(r: Running, snap: Snapshot, link: SnapshotElement, after: ElementState | null): Promise<{ confirmed: boolean; after: ElementState | null; note?: string; look?: string }> {
+    const pageOf = (s: Snapshot) => JSON.stringify([s.window?.id, s.window?.title, s.elements.find((e) => e.role === 'webarea')?.name]);
+    const was = pageOf(snap);
+    const from = this.now();
+    const until = from + PAGE_OPENS_MS;
+    const first = look(snap).split('/')[0];
+    const names = new Set(snap.elements.filter((e) => e.name).map((e) => `${e.role}|${e.name}`));
+    let last: Snapshot | null = null;
+    let seen = '';
+    for (;;) {
+      const now = await this.lookAgain(r, snap);
+      if (r.ac.signal.aborted) return { confirmed: false, after };
+      if (now) {
+        last = now;
+        if (pageOf(now) !== was) return { confirmed: true, after, note: `The page that is open now is ${JSON.stringify(clipTitle(now.window?.title ?? ''))}.`, look: look(now) };
+        // It answered on the same page: the link went away, or a dialog came up.
+        const dialog = (s: Snapshot) => s.elements.some((e) => e.inDialog);
+        if (!now.elements.some((e) => e.role === link.role && e.name === link.name) || (dialog(now) && !dialog(snap))) return { confirmed: true, after, look: look(now) };
+        // A page can turn over under the same title. It has when it looks different and has stopped changing:
+        // at once when most of it is new, and a little later when only a part is, which could be a hint or a preview.
+        const here = look(now).split('/')[0]!;
+        const kept = now.elements.filter((e) => e.name && names.has(`${e.role}|${e.name}`)).length;
+        if (here !== first && here === seen && (kept < 0.6 * names.size || this.now() - from >= PAGE_OPENS_MS / 2)) return { confirmed: true, after, look: look(now) };
+        seen = here;
+      } else if (this.now() >= until) return { confirmed: true, after }; // the window itself is gone, which is said elsewhere
+      if (this.now() >= until) break;
+      await this.sleep(PAGE_LOOK_MS, r.ac.signal);
+    }
+    const changed = last && look(last).split('/')[0] !== look(snap).split('/')[0];
+    if (changed) return { confirmed: true, after, look: look(last!) };
+    return { confirmed: false, after, note: `Pressed ${JSON.stringify(plain(link.name, 80))}, but no other page has opened yet. It may still be loading: wait and look once more before anything else. Do not search for it or take another way to it, and do not say it is open until the screen shows it.`, ...(last ? { look: look(last) } : {}) };
   }
 
   /** Records where a minimised or full-screen window ended up, so snap back can tell if the person moved it since. */
@@ -1925,7 +1998,7 @@ export class Engine {
     const apps = await this.d.driver.apps().catch(() => [] as AppInfo[]);
     const names = apps.filter((x) => !x.isOwn && !this.isExcluded(x, r.o) && x.name !== hide).map((x) => x.name);
     const labels = this.hidden(first, r.o) ? [] : first.elements.filter((e) => !e.secure).map((e) => e.name);
-    return spokenBlock(soundsLike(r.asked, names), screenSoundsLike(r.asked, [...labels, ...names]));
+    return spokenBlock(soundsLike(r.asked, names), screenSoundsLike(r.asked, [...labels, ...names]), r.o.flags['heard-wrong'] === true);
   }
 
   /**
@@ -2032,7 +2105,7 @@ export class Engine {
     if (r.o.sight.policy === 'never' || !model.receives.screenshots) return null;
     r.points = model.points ?? 'frame-pixels';
     if (r.canCapture === null) r.canCapture = await this.d.driver.capabilities().then((c) => c.screenshots, () => false);
-    const decision = decideFrame({ snap, options: r.o.sight, modelSees: true, canCapture: r.canCapture, hidden: this.hidden(snap, r.o) !== null, wanted: r.wantsPicture });
+    const decision = decideFrame({ snap, options: r.o.sight, modelSees: true, canCapture: r.canCapture, hidden: this.hidden(snap, r.o) !== null, wanted: r.wantsPicture, surfaces: r.o.flags['see-surfaces'] === true });
     if (!decision.send || !snap.window) return null;
     let f;
     try {
@@ -2270,6 +2343,31 @@ function clipTitle(s: string): string {
 }
 
 /** What the screen shows, compressed: used to tell whether anything changed. */
+/**
+ * Whether `now` is `was` with its ending filled in: a price or a count where there was nothing yet, or
+ * only dots. The part they share must be long and end between words. Two different figures are never
+ * the same control: the fifth and the sixth of a month share all the rest of their names.
+ */
+export function nameGrew(was: string, now: string): boolean {
+  if (was === now) return true;
+  let n = 0;
+  while (n < was.length && n < now.length && was[n] === now[n]) n += 1;
+  while (n > 0 && /[\p{L}\p{N}]/u.test(was[n - 1]!) && (/[\p{L}\p{N}]/u.test(was[n] ?? '') || /[\p{L}\p{N}]/u.test(now[n] ?? ''))) n -= 1;
+  const core = (s: string) => s.replace(/[^\p{L}\p{N}]+$/u, '');
+  const shared = core(was.slice(0, n));
+  if (shared.length < 12 || shared.length < 0.5 * Math.min(core(was).length, core(now).length)) return false;
+  const [from, to] = [was.slice(n), now.slice(n)];
+  const empty = (s: string) => !/[\p{L}\p{N}]/u.test(s);
+  // What came must hold a figure. Words alone could change what the control does.
+  return empty(from) && (empty(to) || /\p{N}/u.test(to));
+}
+
+/** The same place, give or take: a control whose text grew may be a little wider. */
+function sameSpot(a: SnapshotElement, b: SnapshotElement): boolean {
+  if (!a.bounds || !b.bounds) return false;
+  return Math.abs(a.bounds.x - b.bounds.x) <= 12 && Math.abs(a.bounds.y - b.bounds.y) <= 12;
+}
+
 function fingerprint(snap: Snapshot, withFocus = true): string {
   let h = 0x811c9dc5;
   const add = (s: string) => {

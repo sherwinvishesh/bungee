@@ -442,6 +442,8 @@ export function sayDoing(a: ModelAction, targetName: string | null, ontoName: st
       return `Looking in ${clip(leaf(a.path))}`;
     case 'wait':
       return 'Waiting for the app';
+    case 'look':
+      return 'Looking at the window';
     default:
       return 'Working';
   }

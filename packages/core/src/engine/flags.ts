@@ -144,6 +144,30 @@ export const FLAGS = {
     says: 'Teach with made-up examples, so that no real app or site is the expected one.',
     on: true, since: 'Round 1',
   },
+  'see-surfaces': {
+    says: 'A large part of the window that the list says nothing about is looked at, whatever kind of thing it is.',
+    on: true, since: 'Round 3',
+  },
+  'ask-to-look': {
+    says: 'The model may ask to see a picture of the window.',
+    on: true, since: 'Round 3',
+  },
+  'page-opens': {
+    says: 'After a click on a link, wait for the page to open before going by the screen.',
+    on: true, since: 'Round 3',
+  },
+  'going-round': {
+    says: 'A screen that keeps coming back means the steps in between lead nowhere, so say it.',
+    on: true, since: 'Round 3',
+  },
+  'name-grew': {
+    says: 'A control whose name only gained or changed an ending is the same control, and is judged again before it is pressed.',
+    on: true, since: 'Round 3',
+  },
+  'heard-wrong': {
+    says: 'When the person corrects what was heard, the last reading was wrong and is not given again.',
+    on: true, since: 'Round 3',
+  },
 } as const satisfies Record<string, FlagInfo>;
 
 export type Flags = Readonly<Record<string, boolean>>;

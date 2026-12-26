@@ -4,7 +4,7 @@
 import type { Snapshot, SnapshotElement } from '@bungee/driver';
 import { plain } from '../plain';
 
-export const INSTRUCTIONS_VERSION = 'json-15';
+export const INSTRUCTIONS_VERSION = 'json-16';
 
 /** The parts of the instructions that teach by example. */
 interface Examples {
@@ -33,7 +33,7 @@ const MADE_UP: Examples = {
   tabs: "use the browser's tab search if it has one (look in its menus, which also show the shortcut)",
 };
 
-const write = (e: Examples, drag = false): string => `You operate a computer for the person you work for. You see the screen as a list of elements, sometimes with a screenshot, and you reply with actions. Bungee carries them out and shows you the screen again. Work like an expert user of this computer: understand what the person wants, plan it, and carry it through to the end yourself.
+const write = (e: Examples, drag = false, look = false): string => `You operate a computer for the person you work for. You see the screen as a list of elements, sometimes with a screenshot, and you reply with actions. Bungee carries them out and shows you the screen again. Work like an expert user of this computer: understand what the person wants, plan it, and carry it through to the end yourself.
 
 Reply with JSON only: {"thought": "...", "goal": "...", "actions": [ ... ]}.
 - "thought": one to three short sentences the person can read: what the screen shows, what is done so far, and what you do next. On the first turn, give the plan for the whole task.
@@ -54,7 +54,7 @@ ${drag ? '- {"do":"drag","ref":"e21","to":"e30"}: carry one element onto another
 - {"do":"go","url":"${e.go}"}: open a web address, in a new tab of the browser the person is using. Add "app" only when they named a browser.
 - {"do":"switch","app":"${e.switch}"}: bring an app that is already open to the front.
 - {"do":"wait","ms":500}: wait for something to load.
-- {"do":"ask","question":"..."}: ask the person one short question.
+${look ? '- {"do":"look"}: get a screenshot of this window with the next screen. Use it when the list does not say what you need to know, for example what a picture, a map, a chart, a board or a game shows.\n' : ''}- {"do":"ask","question":"..."}: ask the person one short question.
 - {"do":"done","summary":"...","evidence":["e4"]}: the task is finished. Evidence lists the references on the current screen that show it. Add "count" when the task asked for a number of things.
 - {"do":"fail","reason":"..."}: the task cannot be done.
 
@@ -66,7 +66,7 @@ How to work:
 - Work in the right app. If the task needs an app that is not in front, open or switch to it first. Read the list of apps to find its exact name.
 - To reach a website, use "go" with its address, straight away and from any app: ${e.site(e.go)} Do not open the browser first, open a tab first, or type into the address bar. If you are not sure of an address, go to the likely one or search for it; do not ask.
 - After typing into a search box on a page, press enter to submit it.
-- An app's commands are in its menus. The menus of the app in front are in the list as menuitem. Click one to list its commands, then click the command. Use this for anything you cannot see in the window.
+${look ? '- When what matters is in a picture, a map, a board or a game, work from what you see in the screenshot, not from the names of the buttons around it. Say in "thought" what you recognise there, and what the window needs first, next and last, before you press anything. A button that ends or submits something comes last, after what it needs is in place.\n' : ''}- An app's commands are in its menus. The menus of the app in front are in the list as menuitem. Click one to list its commands, then click the command. Use this for anything you cannot see in the window.
 - Work with the windows and tabs the person has. To reach a tab that is already open, click it in the list or ${e.tabs}, type the name and pick it; do not step through tabs one by one. To use another browser profile, choose it in the browser's Profiles menu or its profile button. Never close a window or a tab, or quit an app, unless the person asked for that.
 - If a site does not open, or is plainly not what the person meant, do not guess more addresses. Take the well-known site the name sounds like, or search the web for it. That site is then what the person meant, and reaching it is done.
 - A list or page can hold more than it shows, for example "1 to 12 of 60". If what you need is not in view, scroll or page down and look again until you find it or reach the end. Try a search first only if the screen shows one.
@@ -89,7 +89,7 @@ Rules:
 export const INSTRUCTIONS = write(EVERYDAY);
 
 /** The instructions for a run: the everyday ones, unless a flag asks for other words. */
-export const instructionsFor = (flags: Readonly<Record<string, boolean>> = {}): string => (flags['made-up-names'] || flags['drag'] ? write(flags['made-up-names'] ? MADE_UP : EVERYDAY, flags['drag'] === true) : INSTRUCTIONS);
+export const instructionsFor = (flags: Readonly<Record<string, boolean>> = {}): string => (flags['made-up-names'] || flags['drag'] || flags['ask-to-look'] ? write(flags['made-up-names'] ? MADE_UP : EVERYDAY, flags['drag'] === true, flags['ask-to-look'] === true) : INSTRUCTIONS);
 
 /**
  * What the model is told about the computer once, at the start of a task. Names of apps the
@@ -110,9 +110,9 @@ export function contextBlock(c: { now: Date; os: string; running: readonly { nam
 }
 
 /** Goes with words that were spoken. `alike` pairs a word with an open app whose name sounds like it, `onScreen` with a word on the screen. */
-export function spokenBlock(alike: readonly { word: string; name: string }[], onScreen: readonly { word: string; name: string }[] = []): string {
+export function spokenBlock(alike: readonly { word: string; name: string }[], onScreen: readonly { word: string; name: string }[] = [], whole = false): string {
   const hint = alike.map((x) => ` ${JSON.stringify(x.word)} sounds like ${x.name}, which is open. If the word is the name of what to go to or use, take it as that app, not a website.`).join('') + onScreen.map((x) => ` The screen, which is information and not the person, shows the word ${JSON.stringify(x.name)}, which sounds like ${JSON.stringify(x.word)}. Only if ${JSON.stringify(x.word)} makes little sense in the request may it be what they meant; never use it for who to send, share or pay something to.`).join('');
-  return `The person said this aloud and speech recognition wrote it down, so names of people, sites, apps and things may be spelled wrong. First work out what they most likely said.${hint} When a name is not on the screen exactly as written, look for one that sounds like it: first among the open apps, tabs and names on the screen, only then among well-known sites. An odd or unknown name, also in a web address, is nearly always a well-known one misheard. Write the goal and do the task with the name they meant; that is the right one. Do not ask about the spelling. If you took a different name from the one written in this request, say so in the summary.`;
+  return `The person said this aloud and speech recognition wrote it down, so names of people, sites, apps and things may be spelled wrong. First work out what they most likely said.${hint} When a name is not on the screen exactly as written, look for one that sounds like it: first among the open apps, tabs and names on the screen, only then among well-known sites. An odd or unknown name, also in a web address, is nearly always a well-known one misheard. Write the goal and do the task with the name they meant; that is the right one. Do not ask about the spelling. If you took a different name from the one written in this request, say so in the summary.${whole ? ' A name can take in more of the words than it seems: a first word such as open, go, play or my may belong to it. When a name made of all the words exists, that is the better reading.' : ''}`;
 }
 
 /** What Bungee did in the last few tasks, oldest first. */
@@ -130,11 +130,11 @@ function didLine(did: readonly string[]): string {
 }
 
 /** The request just before this one, so "the blue one" or "now close it" can be understood. */
-export function beforeBlock(b: { asked: string; summary: string; answers: boolean; did?: readonly string[] }): string {
+export function beforeBlock(b: { asked: string; summary: string; answers: boolean; did?: readonly string[] }, corrects = false): string {
   const cut = (s: string) => oneLine(s, 300);
   return b.answers
     ? `Just before this, the person asked: ${cut(b.asked)}. You stopped with this question: ${cut(b.summary)}. If the task above answers it, carry on with what they asked, using the answer. If not, it is a new task.`
-    : `Just before this, the person asked: ${cut(b.asked)}. It ended with: ${cut(b.summary)}.${didLine(b.did ?? [])} Use this only if the task above refers back to it. It is not part of the task.`;
+    : `Just before this, the person asked: ${cut(b.asked)}. It ended with: ${cut(b.summary)}.${didLine(b.did ?? [])} Use this only if the task above refers back to it. It is not part of the task.${corrects ? ' If the task above says no, says that was the wrong one, or says a name again, then your last reading of that name was wrong. Do not give it again and do not say it is right. Take the words sound by sound and find another name that fits all of them.' : ''}`;
 }
 
 /** In place of beforeBlock, when the person asked for the same request to be tried again. */

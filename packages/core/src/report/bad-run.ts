@@ -145,6 +145,8 @@ function given(a: ModelAction, told: (s: string) => string): string | undefined 
       return hideSecrets(siteOf(a.url));
     case 'wait':
       return `${a.ms} ms`;
+    case 'look':
+      return '';
     case 'ask':
       return told(a.question);
     case 'done':

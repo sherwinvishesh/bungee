@@ -100,6 +100,10 @@ const VERB_ALIASES: Record<string, string> = {
   activate: 'switch',
   focus_app: 'switch',
   sleep: 'wait',
+  screenshot: 'look',
+  see: 'look',
+  take_screenshot: 'look',
+  view: 'look',
   question: 'ask',
   clarify: 'ask',
   finish: 'done',
@@ -314,6 +318,8 @@ export function validateAction(raw: unknown): Validated {
       const ms = num(o.ms) ?? 500;
       return { ok: true, action: { do: 'wait', ms: Math.min(Math.max(Math.round(ms), 0), 10_000) }, repaired };
     }
+    case 'look':
+      return { ok: true, action: { do: 'look' }, repaired };
     case 'ask': {
       const question = str(o.question) ?? str(o.text) ?? str(o.summary);
       if (!question) return { ok: false, error: 'ask needs "question"' };
