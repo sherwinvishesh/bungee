@@ -77,6 +77,6 @@ The first version. What works, and how well it was checked, is in the README's s
 
 ### Not in this version
 
-- Windows and Linux. The Windows app is written and builds, and has never been run on a Windows computer, so no release has it (`docs/setup/windows.md`). There is no Linux driver.
+- Windows and Linux. Both apps are written and build, and have never been run on a Windows or Linux computer, so no release has them (`docs/setup/windows.md`, `docs/setup/linux.md`).
 - Signing in with a ChatGPT plan, and the Claude Agent option. Both are off and say "not in this version".
 - A managed local model download. Bungee finds Ollama or LM Studio if they are installed.

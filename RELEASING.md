@@ -20,7 +20,7 @@ This is the maintainer's checklist for the first release and for those after it.
 2. Turn on private vulnerability reporting (Settings › Security) once it is public. `SECURITY.md` points people there.
 3. The branch that is released follows the repository's `main`, whatever it is called on your computer. Push with `git push origin HEAD:main`, and never force it.
 4. Watch the CI workflow (`.github/workflows/ci.yml`). It runs typecheck, lint, the fast suite and the build on macOS 15, then packages the Mac app. The same checks run on Ubuntu 24.04 and Windows Server 2025, which are not supported systems yet: they show what still breaks there and don't hold anything back. A job each builds and tests the Windows and the Linux app, on the same terms. Its actions are pinned to commits.
-5. When it is green, update the README's status table: CI moves from "Not run" to "Verified in CI" for what it ran. **Windows stays at "Builds only"** until it has been tested on a Windows machine.
+5. When it is green, update the README's status table: CI moves from "Not run" to "Verified in CI" for what it ran. **Windows and Linux stay at "Builds only"** until each has been tested on such a machine.
 
 ## 3. The first app release
 

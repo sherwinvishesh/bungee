@@ -4,7 +4,7 @@ Bungee is an open-source desktop agent: you type or say what you want, and it re
 
 It runs with a model on your own computer (nothing leaves it) or with a cloud model you choose. It is an independent, Apache-2.0-licensed alternative to OpenAI's Skydive. Bungee is an independent project and is not affiliated with OpenAI, Anthropic or Google.
 
-> **Status: 0.1.0, the first release.** It is early: the macOS app has been built and tested on one Mac (Apple silicon, macOS 26.3). The Windows app is built and has not been run on a Windows computer. Linux is not built yet. See [the status table](#status) before you rely on anything here.
+> **Status: 0.1.0, the first release.** It is early: the macOS app has been built and tested on one Mac (Apple silicon, macOS 26.3). The Windows and Linux apps are built and have not been run on such a computer. See [the status table](#status) before you rely on anything here.
 
 ![Bungee's pill at rest and at work, its panel after a finished task with every step and a Snap back button, and the prompt it shows before it presses Send](docs/screenshots/bungee.png)
 
@@ -193,8 +193,8 @@ Status words: **Verified here** (tested on the maintainer's Mac in this build), 
 | macOS packaged app (`Bungee.app`, unsigned) | Builds only: packages (also from a fresh clone), starts and quits here; installs from a local release server and from a local Homebrew tap; no task watched in it yet |
 | Homebrew cask | Builds only: installs from a local tap. Releases go out on npm, so it isn't offered |
 | Windows app | Builds only: packaged and unit-tested on a Mac. It has not been run on a Windows computer, so it is in no release and there is no download. [What is missing](docs/setup/windows.md) |
-| Linux app | Not built (no desktop driver yet) |
-| CI workflow | Written; no run has finished yet. macOS is the supported system; the Linux and Windows runs only show what still breaks there, and one job packages the Windows app |
+| Linux app | Builds only: packaged for x64 and arm64, and the arm64 one run in a container with a screen in memory. It has not been run on a Linux computer, so it is in no release and there is no download. [What is missing](docs/setup/linux.md) |
+| CI workflow | Written; no run has finished yet. macOS is the supported system; the Linux and Windows runs only show what still breaks there, and two jobs package the Windows and the Linux app |
 | Instant commands (31 checked in the Playground, none called a model) | Verified here |
 | Click by name, type with read-back | Verified here |
 | Background mode leaves the front app and pointer alone | Verified here |
@@ -257,7 +257,7 @@ As described at launch, Skydive runs inside the ChatGPT Mac app and streams live
 | | Skydive (as described at launch, December 2026) | Bungee |
 |---|---|---|
 | Source | Closed | Open source, Apache-2.0 |
-| Systems | macOS | macOS now. The Windows app is built and not tested on Windows; Linux is planned, not built |
+| Systems | macOS | macOS now. The Windows and Linux apps are built and not tested there |
 | Model | OpenAI's | Yours: local (Ollama, LM Studio) or OpenAI, Anthropic, Gemini, any compatible server |
 | What it sees | Live video of the whole desktop | The accessibility tree of one window, plus a picture of that window when needed |
 | Cost | Paid ChatGPT plans | Free; you pay your cloud provider, or nothing with a local model |

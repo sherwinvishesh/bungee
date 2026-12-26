@@ -2,8 +2,8 @@
 
 The command line for [Bungee](#what-bungee-is), an open-source desktop agent
 that can snap back what it did. Today there is a download for macOS 14 or later
-on Apple silicon only. The Windows app builds only: it has not been run on a
-Windows computer, so no release has it yet. There is no Linux build.
+on Apple silicon only. The Windows and Linux apps build only: they have not been
+run on such a computer, so no release has them yet.
 
 This package is a small launcher. It has no dependencies, runs nothing when it
 is installed and never downloads anything without asking you first.

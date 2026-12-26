@@ -2,7 +2,7 @@
 
 Bungee runs on your computer. It has no account, no server of its own, no analytics and no telemetry. The only thing it sends anywhere is what a task needs, and only to the model provider you chose. If you choose a model on this computer, nothing leaves at all.
 
-Bungee runs on macOS today. What is said here about Windows describes an app that is built, has never been run on a Windows computer and is not released; what is said about Linux describes code that is not built.
+Bungee runs on macOS today. What is said here about Windows and Linux describes apps that are built, have never been run on such a computer and are not released.
 
 ## What leaves your computer
 
