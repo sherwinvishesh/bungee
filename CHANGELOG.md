@@ -23,8 +23,11 @@ The first version. What works, and how well it was checked, is in the README's s
 - "Report a bad run" saves a file you can read first, without the text you wrote, pictures or anything sent.
 - File tools, only inside folders you approve, with replaced files kept in a vault.
 - Push-to-talk with speech turned into text on this computer (Parakeet TDT 0.6B v2 through sherpa-onnx), downloaded from Settings.
-- A set-up guide opens after every new install: two switches, a model, your voice, four practice jobs and what to remember. Each step has to work before the next, it picks up where you left it, and "Set up Bungee again…" in the menu bar opens it any time. After an update it shows only the switches macOS turned off.
+- A set-up guide opens after every new install: two switches, a model, your voice, four practice jobs you can skip, and what to remember. The switches, the model and the voice have to work before the next step, it picks up where you left it, and "Set up Bungee again…" in the menu bar opens it any time. After an update it shows only the switches macOS turned off.
 - Only one Bungee runs at a time. A development build makes way for the installed app, so one spoken request is never done twice.
+- A press on a place in a map, a game or a drawing goes to that very place. Before, it went to the middle of whatever carried the name. Bungee then looks at where it landed before it presses the button that submits it, and after a few corrections it goes on.
+- Two pictures in one window are told apart by where they are, so a street photo called "Map" is not taken for the map beside it. Adverts that load late no longer make Bungee think the page is well described, and one picture that can't be taken no longer ends pictures for the task.
+- Y and N answer everything Bungee waits for: a yes-or-no question, an offer to try another way or use the real pointer, and a pause. The first letter of a word you type is still a word.
 - A picture for what has no list: maps, games and drawings are looked at, and the model can ask to look. After the same few steps go round without getting anywhere, Bungee says so to the model and shows it the screen.
 - After a click on a link, Bungee waits for the page and says which one opened, so it doesn't search for something it has just clicked.
 - A button whose name fills in while it is being pressed (a price that loads) is recognised as the same button.

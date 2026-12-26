@@ -20,7 +20,7 @@ The pill shows what it heard, then what it is doing.
 | fill in the sign-up form in the Playground | A task for the model: look, act, check, repeat |
 | snap back | Puts back everything the last task changed |
 
-The Playground is Bungee's own practice app. Open it from the menu-bar icon or with `bungee playground`. Nothing in it is real, so it is a good place to start.
+The Playground is Bungee's own practice app. Open it from Settings › About or with `bungee playground`. Nothing in it is real, so it is a good place to start.
 
 ## Background, Drive and Preview
 
@@ -39,5 +39,5 @@ Press **Esc twice**, press Stop, or run `bungee stop`. Bungee lets go of everyth
 ## When it asks you something
 
 - **Before a risky step** it opens a prompt. Press **Y** to allow it once or **N** to say no. [When Bungee asks you](approvals.md) has the details.
-- **When it needs a detail** it asks a question in the bar. Answer by voice or by typing.
+- **When it needs a detail** it asks a question in the bar. Press **Y** or **N** when a yes or a no answers it, or answer by voice or by typing.
 - **When it can't finish** it says what was done, what it tried and what is left. You can say "yes" to try again, snap back, or take it from there.

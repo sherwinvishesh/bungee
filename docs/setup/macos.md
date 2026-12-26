@@ -57,7 +57,7 @@ Onboarding asks where the model runs:
 
 ## 5. A first task
 
-Open the Playground from onboarding or the tray (`bungee playground --scene form`), press ⌘⇧Space, and type:
+Open the Playground from Settings › About (or `bungee playground --scene form`), press ⌘⇧Space, and type:
 
 > fill in the sign-up form in the Playground
 

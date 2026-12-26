@@ -19,12 +19,12 @@ The same command opens Bungee once it is installed.
 
 ## The set-up guide
 
-A guide opens after a new install. It takes about three minutes and goes one step at a time. Each step has to work before the next.
+A guide opens after a new install. It takes about three minutes and goes one step at a time. The first three have to work before the next.
 
 1. **Switches.** Bungee opens the right settings page, you turn the switch on, and the guide notices by itself.
 2. **Brain.** Choose where the model runs. Bungee asks it for one tiny answer before you go on.
 3. **Voice.** Download the listener, allow the microphone, and say something. You see what it heard. You can choose to type instead.
-4. **Practice.** Four tiny jobs in Bungee's own practice app: press a button, fill in a form, take it all back, and say no.
+4. **Practice.** Four tiny jobs in Bungee's own practice app: press a button, fill in a form, take it all back, and say no. Press **Skip practice** to leave it out.
 5. **Ready.** The keys to remember, and whether Bungee works beside you or with your pointer.
 
 You can use it with the keyboard alone. **Finish later** closes it, and it carries on where you were the next time Bungee opens. To see it again, choose **Set up Bungee again…** from the menu-bar icon.
