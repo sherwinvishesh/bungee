@@ -221,6 +221,9 @@ async function ready(): Promise<void> {
     app.dock?.hide();
     // A small menu, so copy, paste and select all work in Bungee's fields. The default one would add reload and developer tools.
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]));
+  } else {
+    // Elsewhere copy and paste work without a menu, and the default one would open on Alt.
+    Menu.setApplicationMenu(null);
   }
   settings = new SettingsStore(dataDir(), (why) => {
     if (bar) setView({ message: `Couldn’t save your settings: ${why}. They count until Bungee quits.`, tone: 'warn' });
@@ -282,6 +285,8 @@ async function ready(): Promise<void> {
     });
     mark('engine');
     if (r.helper) setPermissions(r.helper.permissions);
+    // Said before the first task: on some desktops Esc can't stop Bungee, and a person has to know that.
+    if (r.helper?.limits.length) setView({ message: r.helper.limits.join(' '), tone: 'warn' });
     void refreshModelStatus();
     void refreshSpeech();
     // The last task is read back from the journal, so it can still be snapped back after a restart.
@@ -1574,8 +1579,10 @@ function setShowPill(on: boolean): void {
 }
 
 function makeTray(): void {
-  const img = nativeImage.createFromPath(asset('trayTemplate.png'));
-  img.setTemplateImage(true);
+  const mac = process.platform === 'darwin';
+  // macOS tints its icon to suit the menu bar. Other systems show it as it is, so theirs has colours.
+  const img = nativeImage.createFromPath(asset(mac ? 'trayTemplate.png' : 'tray.png'));
+  if (mac) img.setTemplateImage(true);
   tray = new Tray(img);
   tray.setToolTip(appName);
   updateTray();
@@ -1617,7 +1624,9 @@ function updateTray(): void {
 function launchPlayground(scene?: string, page?: string): { pid: number; stateLog: string } {
   const stateLog = join(playgroundDataDir(), 'state.jsonl');
   if (playground?.pid && playground.exitCode === null && playground.signalCode === null) return { pid: playground.pid, stateLog };
-  const args = [...(process.defaultApp && process.argv[1] ? [process.argv[1]] : []), '--playground', `--state-log=${stateLog}`, ...(scene ? [`--scene=${scene}`] : []), ...(page ? [`--page=${page}`] : [])];
+  // Where Linux does not let Chromium build its sandbox, the AppImage starts Bungee without one. A second process without the switch would not start at all.
+  const same = process.platform === 'linux' && process.argv.includes('--no-sandbox') ? ['--no-sandbox'] : [];
+  const args = [...(process.defaultApp && process.argv[1] ? [process.argv[1]] : []), ...same, '--playground', `--state-log=${stateLog}`, ...(scene ? [`--scene=${scene}`] : []), ...(page ? [`--page=${page}`] : [])];
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
   const child = spawn(process.execPath, args, { stdio: 'ignore', env });

@@ -21,15 +21,15 @@ This file explains how Bungee is put together: which processes there are, what e
  └──────────────────────┬──────────────────────────────────┬─────────────┘
                         │ JSON lines over stdio            │ HTTPS, or 127.0.0.1 for local
  ┌──────────────────────▼─────────┐               ┌────────▼──────────────┐
- │ desktop helper (Swift, macOS)  │               │ the model you chose   │
- │ accessibility tree, input,     │               │ (Ollama, LM Studio,   │
- │ screenshots, listen-only tap   │               │ OpenAI, Anthropic …)  │
+ │ desktop helper (Swift on macOS,│               │ the model you chose   │
+ │ Go elsewhere): controls, input,│               │ (Ollama, LM Studio,   │
+ │ pictures, listen-only taps     │               │ OpenAI, Anthropic …)  │
  └────────────────────────────────┘               └───────────────────────┘
 ```
 
 - **Main process** (`apps/desktop/src/main/`). It draws Bungee's windows and owns the tray, the global shortcut, settings and keys. It also hosts the control channel. Approvals are answered here and only here: the approval window checks that the click or key press was a trusted event in its own frame, after the arming delay, with the window focused (`validate.ts`), and `shared/answer.ts` decides when a Y counts.
 - **Engine** (`apps/desktop/src/engine/engine-main.ts`, logic in `packages/core`). It runs in an Electron utility process, so a slow model or a hung accessibility call cannot freeze the windows. It owns the model provider, the desktop helper, the journal, the vault, the file tools and push-to-talk speech. If it dies, the person is told, the next request starts it again, and the journal on disk lets snap back carry on.
-- **Desktop helper** (`apps/desktop/native/macos/`, driven by `packages/driver/src/helper/`). This is a small Swift program that speaks JSON lines over stdio. It reads the accessibility tree, presses and sets values through accessibility, posts tagged keyboard and mouse events, takes screenshots of a window with ScreenCaptureKit (never Bungee's own windows), and listens for the person's real input with a listen-only event tap. Every call has a time limit. See ADR 0001.
+- **Desktop helper** (`apps/desktop/native/macos/`, driven by `packages/driver/src/helper/`). This is a small Swift program that speaks JSON lines over stdio. It reads the accessibility tree, presses and sets values through accessibility, posts tagged keyboard and mouse events, takes screenshots of a window with ScreenCaptureKit (never Bungee's own windows), and listens for the person's real input with a listen-only event tap. Every call has a time limit. See ADR 0001. The helper for Windows and Linux (`apps/desktop/native/helper/`) is a Go program that speaks the same messages and keeps the same rules. It is built, and has never been run on a Windows or Linux computer: see ADR 0009 and ADR 0010.
 - **Command line and MCP** (`packages/cli`, `packages/mcp`). Both talk to the running app through the control channel. On macOS and Linux that is a Unix socket in the private app-data folder (`0700`); on Windows it is a named pipe. Each connection must present a random token kept in that folder. There is no TCP port. The channel has no approve call, and it refuses one even if a handler is added.
 
 ## One task, step by step
@@ -62,7 +62,7 @@ Esc twice within 400 ms, the Stop button, the tray and `bungee stop` all end in 
 | `packages/cli` | The `bungee` command and the `bungee-irci` launcher (find, download, check, install, open, uninstall) |
 | `packages/mcp` | `bungee mcp`: Bungee's tools for another agent over stdio, through the same gate |
 | `packages/bench` | The benchmark task set and runner |
-| `apps/desktop` | The Electron app: main process, engine process, preload scripts, windows, the Playground, the Swift helper |
+| `apps/desktop` | The Electron app: main process, engine process, preload scripts, windows, the Playground, the Swift helper, and the Go helper for Windows and Linux |
 | `npm/bungee-irci` | The published package's template and README |
 | `scripts/` | Build, packaging, release list, checks, notices, clean-room check |
 

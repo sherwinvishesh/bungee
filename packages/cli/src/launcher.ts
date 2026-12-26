@@ -6,9 +6,9 @@
 
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, closeSync, createReadStream, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
+import { chmodSync, closeSync, createReadStream, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** The list of files in a release, next to them at the release location. */
@@ -252,9 +252,18 @@ export function realArch(os: Os, arch: string, hasAppleSilicon: () => boolean): 
   return arch === 'arm64' || (os === 'darwin' && hasAppleSilicon()) ? 'arm64' : 'x64';
 }
 
+/** The build of Windows 10 that has everything the app and its installer use: version 1803. */
+const OLDEST_WINDOWS = 17134;
+
 /** Why this system is too old for the build, or null. The Mac app needs macOS 14, whose kernel is Darwin 23. */
 export function tooOld(p: Place): string | null {
-  if (p.os !== 'darwin' || !p.osRelease) return null;
+  if (!p.osRelease) return null;
+  if (p.os === 'win32') {
+    const [major, , build] = p.osRelease.split('.').map(Number);
+    const old = Number.isInteger(major) && (major! < 10 || (major === 10 && Number.isInteger(build) && build! < OLDEST_WINDOWS));
+    return old ? 'Bungee needs Windows 10, version 1803 or later, and this computer runs an older Windows. Nothing was downloaded.' : null;
+  }
+  if (p.os !== 'darwin') return null;
   const major = Number(p.osRelease.split('.')[0]);
   return Number.isInteger(major) && major < 23 ? 'Bungee needs macOS 14 (Sonoma) or later, and this Mac runs an older macOS. Nothing was downloaded.' : null;
 }
@@ -329,6 +338,68 @@ export async function findApp(p: Place, run: Exec = exec): Promise<string | null
 }
 
 /**
+ * On Windows the install folder is the app, and a person may have chosen a folder with other things in it.
+ * So what an install puts there is written down, and only that is ever replaced or removed.
+ */
+const WINDOWS_FILES = 'bungee-files.json';
+
+/** What an earlier install put in a folder: plain names in that folder. Null when there is no list, or one this launcher did not write. */
+function installedNames(dir: string): string[] | null {
+  try {
+    const { files } = JSON.parse(readFileSync(join(dir, WINDOWS_FILES), 'utf8')) as { files: unknown };
+    if (!Array.isArray(files) || files.length === 0 || files.length > 500) return null;
+    const plain = (n: unknown): n is string => typeof n === 'string' && /^[A-Za-z0-9_][A-Za-z0-9_. -]{0,127}$/.test(n) && !n.includes('..');
+    return files.every(plain) && files.includes('Bungee.exe') ? files : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Puts an unpacked Windows app in its folder: the old one is moved aside whole, and back again if anything goes wrong. */
+function swapWindowsApp(built: string, dir: string, staging: string): void {
+  const names = readdirSync(built);
+  const before = installedNames(dir) ?? [];
+  const taken = names.filter((n) => existsSync(join(dir, n)) && !before.includes(n));
+  if (taken.length) {
+    throw new LauncherError('refused', `${dir} already holds ${taken.slice(0, 3).join(', ')}${taken.length > 3 ? ' and more' : ''}, which this command did not put there, so it is not Bungee’s to replace. Move it away, or choose an empty folder with BUNGEE_INSTALL_DIR. Nothing was changed.`);
+  }
+  const aside = join(staging, 'old');
+  mkdirSync(aside);
+  const done: [from: string, to: string][] = [];
+  const move = (from: string, to: string) => {
+    renameSync(from, to);
+    done.push([from, to]);
+  };
+  try {
+    for (const n of before) if (existsSync(join(dir, n))) move(join(dir, n), join(aside, n));
+    if (existsSync(join(dir, WINDOWS_FILES))) move(join(dir, WINDOWS_FILES), join(aside, WINDOWS_FILES));
+    for (const n of names) move(join(built, n), join(dir, n));
+    writeFileSync(join(dir, WINDOWS_FILES), JSON.stringify({ files: names.sort() }, null, 2) + '\n');
+  } catch (e) {
+    for (const [from, to] of done.reverse()) renameSync(to, from);
+    throw new LauncherError('failed', `Bungee could not be put in place: ${reasonOf(e)}. If Bungee is open, quit it from its tray icon and run this again. The Bungee that was there is unchanged.`);
+  }
+}
+
+/** Removes an installed app. On Windows that is what the install put in the folder, and the folder itself once it is empty. */
+export function removeApp(app: string, os: Os): void {
+  if (os !== 'win32') {
+    rmSync(app, { recursive: true, force: true });
+    return;
+  }
+  const dir = dirname(app);
+  const names = installedNames(dir);
+  if (!names) throw new LauncherError('refused', `The Bungee in ${dir} was not installed by this command, so it can't tell which files are Bungee's. Quit Bungee and delete that folder yourself.`);
+  // The program first: if it is still running, Windows refuses here, with everything else in place.
+  try {
+    for (const n of ['Bungee.exe', ...names.filter((x) => x !== 'Bungee.exe'), WINDOWS_FILES]) rmSync(join(dir, n), { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+  } catch (e) {
+    throw new LauncherError('failed', `Bungee could not be removed: ${reasonOf(e)}. If it is open, quit it from its tray icon and run this again.`);
+  }
+  if (readdirSync(dir).length === 0) rmSync(dir, { recursive: true, force: true });
+}
+
+/**
  * Unpacks a checked download into the install folder. The new app is put
  * together beside the old one and swapped in only when it is complete.
  */
@@ -352,16 +423,11 @@ export async function installFrom(archive: string, file: ReleaseFile, p: Place, 
   } else {
     // Windows 10 and later ship bsdtar, which reads zip archives. It is named by its full path:
     // a bare 'tar' would be looked for in the current folder first, where anyone could plant one.
-    const tar = join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'tar.exe');
+    const tar = join(p.env.SystemRoot ?? process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'tar.exe');
     if (!existsSync(tar)) throw new LauncherError('failed', `Windows' own tar.exe was not found at ${tar}, so the download cannot be unpacked.`);
     await run(tar, ['-xf', archive, '-C', unpacked]);
-    if (!existsSync(join(unpacked, 'Bungee.exe'))) throw new LauncherError('refused', `${file.name} has no Bungee.exe. Refused.`);
-    built = unpacked;
-  }
-  if (p.os === 'win32') {
-    // On Windows the folder is the app: clear out an old Bungee, never anything else.
-    if (existsSync(target)) for (const n of readdirSync(dir)) if (!n.startsWith(STAGING)) rmSync(join(dir, n), { recursive: true, force: true });
-    for (const n of readdirSync(built)) renameSync(join(built, n), join(dir, n));
+    for (const part of ['Bungee.exe', join('resources', 'app.asar')]) if (!existsSync(join(unpacked, part))) throw new LauncherError('refused', `${file.name} does not hold ${part}, so it is not Bungee. Refused.`);
+    swapWindowsApp(unpacked, dir, staging);
     return target;
   }
   const old = `${target}.old-${process.pid}`;
@@ -435,6 +501,20 @@ export function ownsPrivacy(p: Place): boolean {
   return p.os === 'darwin' && !p.env.BUNGEE_INSTALL_DIR;
 }
 
+/** Whether this is the copy a running Bungee comes from, which has to quit before it is replaced. */
+export function isMainCopy(p: Place): boolean {
+  return p.os !== 'linux' && !p.env.BUNGEE_INSTALL_DIR;
+}
+
+/** Windows keeps a file that something still has open. What stays now, the next install clears away. */
+function clearLater(staging: string): void {
+  try {
+    rmSync(staging, { recursive: true, force: true });
+  } catch {
+    return;
+  }
+}
+
 /** The whole path: read the list, pick this system's build, check it, install it. */
 export async function install(
   l: Location,
@@ -488,7 +568,8 @@ export async function install(
     return { app, release, file, newBuild: !known, replaced };
   } finally {
     process.removeListener('SIGINT', interrupted);
-    rmSync(staging, { recursive: true, force: true });
+    if (p.os === 'win32') clearLater(staging);
+    else rmSync(staging, { recursive: true, force: true });
   }
 }
 
@@ -514,7 +595,7 @@ export function progressBar(done: number, total: number, width = 24): string {
 }
 
 export const FROM_SOURCE = `To build Bungee yourself you need Node 22.12 or later, git, and on macOS the
-Xcode command line tools. In a copy of the Bungee repository:
+Xcode command line tools, on Windows Go. In a copy of the Bungee repository:
 
   npm ci
   npm run setup
@@ -522,5 +603,6 @@ Xcode command line tools. In a copy of the Bungee repository:
   node packages/cli/dist/bungee.cjs install --release ./release
 
 The last step checks the build against the list package.mjs writes, installs it
-for you only and leaves your system settings alone.
+for you only and leaves your system settings alone. On Windows the build is in
+./release/windows, and it has not been tested there yet.
 `;

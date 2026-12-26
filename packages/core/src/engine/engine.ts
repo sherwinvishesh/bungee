@@ -1239,7 +1239,7 @@ export class Engine {
       ...(r.unseenWords ? { unseenWords: true } : {}),
       snapshot: a.do === 'go' ? null : snap,
       ...(a.do === 'go' ? { shown: [...r.codes, ...codeTexts(snap)] } : {}),
-      app: app ? { appId: app.appId, name: app.name, isOwn: app.isOwn } : null,
+      app: app ? { appId: app.appId, name: app.name, isOwn: app.isOwn, ...('aliases' in app && app.aliases ? { aliases: app.aliases } : {}) } : null,
       window: a.do === 'go' ? null : snap.window,
       os: this.d.os,
       // Only words the person typed or said. Never Bungee's own step descriptions, which contain names the model chose.

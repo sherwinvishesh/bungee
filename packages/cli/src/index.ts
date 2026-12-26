@@ -12,7 +12,7 @@ import { AGENT_IDS, AGENT_NAMES, AgentError, agentPlace, agentState, connectAgen
 import { EXIT, exitForStatus, HELP, parseArgs, UsageError, type Command, type Parsed } from './args';
 import { nodeProbes } from './doctor';
 import { modelNameOk, pullOllama, PullError } from './models';
-import { ASK_RECORD, clearPrivacy, DEFAULT_RELEASE, DEFAULT_RELEASE_SHA256, describeLocation, exec, findApp, FROM_SOURCE, install, LauncherError, openApp, osWords, ownsPrivacy, progressBar, realArch, releaseLocation, sizeWords, type Exec, type Place } from './launcher';
+import { ASK_RECORD, clearPrivacy, DEFAULT_RELEASE, DEFAULT_RELEASE_SHA256, describeLocation, exec, findApp, FROM_SOURCE, install, LauncherError, openApp, osWords, isMainCopy, ownsPrivacy, progressBar, realArch, releaseLocation, removeApp, sizeWords, type Exec, type Place } from './launcher';
 
 export * from './args';
 
@@ -531,7 +531,12 @@ async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall
       privacy = await forget(app);
       if (!c.data) rmSync(join(data, ASK_RECORD), { force: true });
     }
-    for (const x of what) rmSync(x, { recursive: true, force: true });
+    try {
+      if (app) removeApp(app, here.os);
+    } catch (e) {
+      return fail(e);
+    }
+    for (const x of what) if (x !== app) rmSync(x, { recursive: true, force: true });
     const lists =
       privacy === true ? ' Bungee was taken off the lists in Privacy & Security.' : privacy === false ? ' Some of Bungee’s switches in Privacy & Security could not be cleared; remove Bungee there with the minus button.' : '';
     say({ removed: what, ...(privacy !== null ? { privacyCleared: privacy } : {}) }, `Removed ${what.join(' and ')}.${lists}${c.data ? '' : ' Your settings are kept; add --data to remove them too.'}`);
@@ -586,7 +591,7 @@ async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall
       // A running Bungee is asked to quit first, so it is not replaced while it runs. A chosen install
       // folder is a test or a second copy, and the Bungee that is running is not it.
       beforeReplace: async () => {
-        if (!ownsPrivacy(here)) return;
+        if (!isMainCopy(here)) return;
         const client = await connect({ ...p, timeoutMs: 3000 }, io).catch(() => null);
         if (!client) return;
         await client.call('quit').catch(() => undefined);
@@ -595,7 +600,8 @@ async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall
         await new Promise((r) => setTimeout(r, 1500));
       },
       confirm: async (r, f) => {
-        const ok = await yes(p, io, `Download Bungee ${r.version} for ${osWords(here.os)} (${here.arch}), ${sizeWords(f.size)}, from ${describeLocation(l)}, and install it for you only?`);
+        const untested = here.os === 'darwin' ? '' : `The ${osWords(here.os)} app is built, and has not been tested on ${osWords(here.os)}.\n`;
+        const ok = await yes(p, io, `${untested}Download Bungee ${r.version} for ${osWords(here.os)} (${here.arch}), ${sizeWords(f.size)}, from ${describeLocation(l)}, and install it for you only?`);
         if (ok === null) throw new LauncherError('needs-yes', 'Nobody is here to say yes. Add --yes to download and install without a question.');
         return ok;
       },

@@ -716,6 +716,24 @@ describe('engine: targets', () => {
     });
   });
 
+  it('knows an app by every name the system has for it, whatever a menu entry calls it', async () => {
+    const form = { ...scenes.signUpApp(), appId: 'my-notes', name: 'My notes' };
+    const type = (ref: string) => [{ actions: [{ do: 'type' as const, ref, text: 'ls' }] }, { actions: [{ do: 'fail' as const, reason: 'enough' }] }];
+    const field = (await rig([form], [])).ref('Full name');
+    // The program behind it is a terminal: typing there is asked about.
+    const plain = await rig([form], type(field));
+    await plain.engine.run('type ls', FAST);
+    const terminal = await rig([{ ...form, aliases: ['xterm'] }], type(field));
+    await terminal.engine.run('type ls', FAST);
+    expect(plain.approver.asked.map((a) => a.verdict.category)).not.toContain('terminal');
+    expect(terminal.approver.asked.map((a) => a.verdict.category)).toContain('terminal');
+    // It is a password manager: nothing of it goes to the model.
+    const vault = await rig([{ ...form, aliases: ['1password'] }], type(field), { after: 'repeat-last' });
+    await vault.engine.run('type ls', FAST);
+    expect(vault.model.requests.map(told).join('\n')).not.toContain('Full name');
+    expect(vault.approver.asked).toEqual([]);
+  });
+
   it('remembers what the last tasks did, and that words were spoken', async () => {
     const click = (ref: string) => ({ actions: [{ do: 'click' as const, ref }] });
     const r0 = await rig([scenes.calculatorApp()].map((a) => ({ ...a, windows: a.launchWindows ?? a.windows })), []);

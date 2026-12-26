@@ -1,9 +1,11 @@
 # Checks every push and pull request: install, typecheck, lint, unit tests and
-# bundles on all three systems, then the Mac app package.
+# bundles on all three systems, then the Mac, Windows and Linux app packages.
 #
 # Nothing here signs, publishes or uploads anywhere except this run's own
-# artifacts. Desktop tests that drive a real screen do not run in CI; they need
-# permissions granted by a person on a real machine.
+# artifacts. Desktop tests that drive a real Mac screen do not run in CI; they need
+# permissions granted by a person on a real machine. The Windows helper has one small
+# test on the runner's own desktop, with a window the test makes itself, and the Linux one
+# runs on an X server in memory.
 #
 # Actions are pinned to commits. Tags in the comments are for reading only.
 
@@ -31,7 +33,7 @@ jobs:
         os: [ubuntu-24.04, macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
     # Bungee runs on macOS. The other two are here to show what still breaks on them, and do not
-    # hold back a change until their drivers are built.
+    # hold back a change until Bungee has been tested there.
     continue-on-error: ${{ matrix.os != 'macos-15' }}
     timeout-minutes: 20
     steps:
@@ -71,5 +73,88 @@ jobs:
         with:
           name: bungee-mac-arm64
           path: release/*.zip
+          retention-days: 7
+          if-no-files-found: error
+
+  # Not held to `check`: what breaks elsewhere on Windows should not hide whether the app builds.
+  windows-app:
+    name: Windows app package, not a supported system yet
+    runs-on: windows-2025
+    # Until Bungee has been tested on a Windows computer, this shows what breaks and holds nothing back.
+    continue-on-error: true
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/desktop/native/helper/go.mod
+          cache: false
+      - name: Helper, unit tests
+        working-directory: apps/desktop/native/helper
+        run: |
+          go vet .
+          go test -tags fake ./...
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      # Fetches Electron's own binary, checked against its published checksums.
+      - run: node node_modules/electron/install.js
+      - run: node scripts/package.mjs --windows
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bungee-windows-x64
+          path: release/windows/*.zip
+          retention-days: 7
+          if-no-files-found: error
+      # Last, because it is the first time any of this touches a real Windows desktop: read, press, type,
+      # picture, and the password left alone.
+      - name: Helper, on the runner's own desktop
+        if: always()
+        working-directory: apps/desktop/native/helper
+        env:
+          BUNGEE_LIVE: '1'
+        run: go test -run Live -v .
+
+  linux-app:
+    name: Linux app package, not a supported system yet
+    runs-on: ubuntu-24.04
+    # The same terms as Windows: it shows what breaks and holds nothing back.
+    continue-on-error: true
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/desktop/native/helper/go.mod
+          cache: false
+      - name: Helper, unit tests
+        working-directory: apps/desktop/native/helper
+        run: |
+          go vet .
+          go test -tags fake ./...
+      # A real X server that draws into memory. The app and the window manager are played by the test.
+      - name: Helper, on an X server of its own
+        working-directory: apps/desktop/native/helper
+        env:
+          BUNGEE_X_TEST: '1'
+        run: xvfb-run -a go test -tags fake -run X11 -v .
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      # Fetches Electron's own binary, checked against its published checksums.
+      - run: node node_modules/electron/install.js
+      - run: node scripts/package.mjs --linux
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bungee-linux-x64
+          path: release/linux/*.AppImage
           retention-days: 7
           if-no-files-found: error

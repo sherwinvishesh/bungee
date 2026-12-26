@@ -2,7 +2,7 @@
 
 Bungee reads your screen and clicks and types for you. That makes it worth attacking, and it means a mistake can cost you something real. This file says what Bungee protects, who might attack it, what Bungee does about each, and what it does not try to handle. Where something is planned but not built, it says so.
 
-Bungee runs on macOS today; anything here about Windows or Linux describes code that is written but not yet built or released.
+Bungee runs on macOS today. What is said here about Windows describes an app that is built, has never been run on a Windows computer and is not released; what is said about Linux describes code that is not built.
 
 ## Reporting a problem
 

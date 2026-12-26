@@ -413,3 +413,205 @@ describe.skipIf(process.platform !== 'darwin')('installing from a release server
     expect(await install('sg-3', a, '# designated => cdhash H"0123456789abcdef0123456789abcdef01234567"\n')).toBe(1);
   });
 });
+
+// The install steps are the same on every system but for the unpacker. macOS and Windows both have bsdtar,
+// so a Mac can go through the whole Windows install with its own tar standing in for tar.exe.
+describe.skipIf(process.platform === 'linux')('installing the Windows app', () => {
+  let tmp: string;
+  let root: string;
+  beforeAll(() => {
+    tmp = mkdtempSync(join(tmpdir(), 'bungee-launcher-win-'));
+    root = process.env.SystemRoot ?? join(tmp, 'Windows');
+    if (process.platform === 'darwin') {
+      mkdirSync(join(root, 'System32'), { recursive: true });
+      symlinkSync('/usr/bin/tar', join(root, 'System32', 'tar.exe'));
+    }
+  });
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+
+  /** A release folder with a stand-in Windows app in it: the right shape and no real code. */
+  function release(name: string, files: Record<string, string>, version = '0.1.0'): string {
+    const app = join(tmp, name, 'app');
+    for (const [f, text] of Object.entries(files)) {
+      mkdirSync(join(app, f, '..'), { recursive: true });
+      writeFileSync(join(app, f), text);
+    }
+    const dir = join(tmp, name, 'release');
+    mkdirSync(dir);
+    const zip = `Bungee-${version}-win-x64.zip`;
+    execFileSync(join(root, 'System32', 'tar.exe'), ['--format', 'zip', '-cf', join(dir, zip), '-C', app, ...readdirSync(app)]);
+    const body = readFileSync(join(dir, zip));
+    writeFileSync(join(dir, MANIFEST), JSON.stringify({ version, files: [
+      { os: 'darwin', arch: 'arm64', name: `Bungee-${version}-mac-arm64.zip`, sha256: 'a'.repeat(64), size: 10 },
+      { os: 'win32', arch: 'x64', name: zip, sha256: sha(body), size: body.length },
+    ] }));
+    return dir;
+  }
+  const APP = { 'Bungee.exe': 'one', 'resources/app.asar': 'asar one', 'resources/helper/bungee-helper.exe': 'helper', 'locales/en-US.pak': 'en', 'old.dll': 'gone in the next one' };
+
+  function io(env: NodeJS.ProcessEnv, o: { answer?: string; place?: Partial<Place>; run?: typeof exec } = {}): Io & { text: () => string; opened: string[] } {
+    let text = '';
+    const opened: string[] = [];
+    return {
+      out: (s) => (text += s), err: (s) => (text += s), env, version: 'test', text: () => text, opened,
+      ...(o.answer !== undefined ? { ask: async (q: string) => { text += q; return o.answer!; } } : {}),
+      launcher: { place: { os: 'win32', arch: 'x64', env, osRelease: '10.0.26100', ...o.place }, open: (a) => opened.push(a), ...(o.run ? { run: o.run } : {}) },
+    };
+  }
+  const fresh = (name: string) => {
+    const env = { BUNGEE_HOME: join(tmp, name, 'home'), LOCALAPPDATA: join(tmp, name, 'local'), SystemRoot: root };
+    mkdirSync(env.BUNGEE_HOME, { recursive: true });
+    return { env, dir: join(env.LOCALAPPDATA, 'Programs', 'Bungee') };
+  };
+  const text = (...p: string[]) => readFileSync(join(...p), 'utf8');
+
+  it('picks the Windows build from a list with both, installs it for this user, opens it and removes it', async () => {
+    const where = release('whole', APP);
+    const { env, dir } = fresh('whole-user');
+    const t = io(env, { answer: 'y' });
+    expect(await main(['install', '--release', where], t)).toBe(EXIT.ok);
+    expect(t.text()).toMatch(/not been tested on Windows[\s\S]*for Windows \(x64\)[\s\S]*Installed Bungee 0\.1\.0 at .*Bungee\.exe\. Its checksum matched\./);
+    expect(text(dir, 'resources', 'app.asar')).toBe('asar one');
+    expect(readdirSync(dir).filter((n) => n.startsWith('.bungee-install-'))).toEqual([]);
+    const o = io(env);
+    expect(await main([], o)).toBe(EXIT.ok);
+    expect(o.opened).toEqual([join(dir, 'Bungee.exe')]);
+    expect(await main(['uninstall', '--yes'], io(env))).toBe(EXIT.ok);
+    // Nothing of it stays, the empty folder included.
+    expect(existsSync(dir)).toBe(false);
+    expect(existsSync(env.BUNGEE_HOME)).toBe(true);
+  });
+
+  it('replaces an older Bungee whole and leaves the person’s own files in the folder alone', async () => {
+    const { env } = fresh('mixed-user');
+    const dir = join(tmp, 'mixed-user', 'tools');
+    const chosen = { ...env, BUNGEE_INSTALL_DIR: dir };
+    expect(await main(['install', '--release', release('mixed-1', APP), '--yes'], io(chosen))).toBe(EXIT.ok);
+    writeFileSync(join(dir, 'my notes.txt'), 'mine');
+    mkdirSync(join(dir, 'other tool'));
+    const next = release('mixed-2', { 'Bungee.exe': 'two', 'resources/app.asar': 'asar two', 'new.dll': 'new' });
+    expect(await main(['install', '--release', next, '--yes'], io(chosen))).toBe(EXIT.ok);
+    expect(text(dir, 'Bungee.exe')).toBe('two');
+    expect(existsSync(join(dir, 'resources', 'helper'))).toBe(false);
+    expect(existsSync(join(dir, 'old.dll'))).toBe(false);
+    expect(text(dir, 'my notes.txt')).toBe('mine');
+    expect(await main(['uninstall', '--yes'], io(chosen))).toBe(EXIT.ok);
+    expect(readdirSync(dir).sort()).toEqual(['my notes.txt', 'other tool']);
+  });
+
+  it('does not write over files that are not Bungee’s', async () => {
+    const { env } = fresh('taken-user');
+    const dir = join(tmp, 'taken-user', 'game');
+    mkdirSync(join(dir, 'resources'), { recursive: true });
+    writeFileSync(join(dir, 'resources', 'level.dat'), 'mine');
+    const t = io({ ...env, BUNGEE_INSTALL_DIR: dir });
+    expect(await main(['install', '--release', release('taken', APP), '--yes'], t)).toBe(EXIT.failed);
+    expect(t.text()).toMatch(/already holds .*resources.*not Bungee.*Nothing was changed/);
+    expect(readdirSync(dir)).toEqual(['resources']);
+    expect(text(dir, 'resources', 'level.dat')).toBe('mine');
+  });
+
+  it('puts the old Bungee back when a file of the new one can’t be put in place', async () => {
+    const { env, dir } = fresh('back-user');
+    expect(await main(['install', '--release', release('back-1', APP), '--yes'], io(env))).toBe(EXIT.ok);
+    // The next build has a name the person has taken in the meantime.
+    writeFileSync(join(dir, 'new.dll'), 'mine');
+    const t = io(env);
+    expect(await main(['install', '--release', release('back-2', { ...APP, 'Bungee.exe': 'two', 'new.dll': 'new' }), '--yes'], t)).toBe(EXIT.failed);
+    expect(text(dir, 'Bungee.exe')).toBe('one');
+    expect(text(dir, 'resources', 'app.asar')).toBe('asar one');
+    expect(text(dir, 'new.dll')).toBe('mine');
+    expect(readdirSync(dir).filter((n) => n.startsWith('.bungee-install-'))).toEqual([]);
+  });
+
+  it('refuses a zip that is not Bungee, a list of files that points elsewhere, and a Windows that is too old', async () => {
+    const { env, dir } = fresh('odd-user');
+    const t = io(env);
+    expect(await main(['install', '--release', release('odd', { 'Bungee.exe': 'x' }), '--yes'], t)).toBe(EXIT.failed);
+    expect(t.text()).toMatch(/not Bungee|does not hold/);
+    expect(readdirSync(dir)).toEqual([]);
+
+    const good = release('odd-good', APP);
+    expect(await main(['install', '--release', good, '--yes'], io(env))).toBe(EXIT.ok);
+    const outside = join(tmp, 'odd-user', 'precious');
+    writeFileSync(outside, 'mine');
+    writeFileSync(join(dir, 'bungee-files.json'), JSON.stringify({ files: ['Bungee.exe', '../../../precious', '..', 'a/b', 'C:\\Users', ''] }));
+    expect(await main(['uninstall', '--yes'], io(env))).toBe(EXIT.failed);
+    expect(readFileSync(outside, 'utf8')).toBe('mine');
+
+    const old = io(env, { place: { osRelease: '10.0.16299' } });
+    expect(await main(['install', '--release', good, '--yes'], old)).toBe(EXIT.failed);
+    expect(old.text()).toMatch(/needs Windows 10, version 1803/);
+  });
+
+  it('does not take apart a Bungee it did not put there', async () => {
+    const { env, dir } = fresh('byhand-user');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'Bungee.exe'), 'by hand');
+    const t = io(env);
+    expect(await main(['uninstall', '--yes'], t)).toBe(EXIT.failed);
+    expect(t.text()).toMatch(/not installed by this command/);
+    expect(text(dir, 'Bungee.exe')).toBe('by hand');
+  });
+});
+
+describe('installing the Linux app', () => {
+  it('puts the AppImage in place as a program, replaces it whole, and removes it', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'bungee-launcher-linux-'));
+    try {
+      const release = (name: string, body: string): string => {
+        const dir = join(tmp, name);
+        mkdirSync(dir);
+        const file = (arch: 'x64' | 'arm64', text: string) => {
+          const n = `Bungee-0.1.0-linux-${arch}.AppImage`;
+          writeFileSync(join(dir, n), text);
+          return { os: 'linux', arch, name: n, sha256: sha(Buffer.from(text)), size: text.length };
+        };
+        writeFileSync(join(dir, MANIFEST), JSON.stringify({ version: '0.1.0', files: [file('x64', body), file('arm64', `${body} for arm`)] }));
+        return dir;
+      };
+      const env = { BUNGEE_HOME: join(tmp, 'home'), XDG_DATA_HOME: join(tmp, 'share') };
+      let text = '';
+      const opened: string[] = [];
+      const io = (arch: 'x64' | 'arm64' = 'x64'): Io => ({
+        out: (s) => (text += s), err: (s) => (text += s), env, version: 'test', ask: async (q) => { text += q; return 'y'; },
+        launcher: { place: { os: 'linux', arch, env, osRelease: '6.8.0' }, open: (a) => opened.push(a) },
+      });
+      const app = join(env.XDG_DATA_HOME, 'bungee', 'Bungee.AppImage');
+      expect(await main(['install', '--release', release('one', 'first')], io())).toBe(EXIT.ok);
+      expect(text).toMatch(/not been tested on Linux[\s\S]*for Linux \(x64\)/);
+      expect(readFileSync(app, 'utf8')).toBe('first');
+      if (process.platform !== 'win32') expect(lstatSync(app).mode & 0o111).toBe(0o111);
+      expect(await main(['install', '--release', release('two', 'second'), '--yes'], io('arm64'))).toBe(EXIT.ok);
+      expect(readFileSync(app, 'utf8')).toBe('second for arm');
+      expect(readdirSync(join(env.XDG_DATA_HOME, 'bungee'))).toEqual(['Bungee.AppImage']);
+      expect(await main([], io())).toBe(EXIT.ok);
+      expect(opened).toEqual([app]);
+      expect(await main(['uninstall', '--yes'], io())).toBe(EXIT.ok);
+      expect(existsSync(app)).toBe(false);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('the release list script', () => {
+  it('lists a Windows build beside a Mac one, in the words the launcher reads', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bungee-manifest-'));
+    try {
+      const repo = join(__dirname, '..', '..', '..');
+      const { version } = JSON.parse(readFileSync(join(repo, 'apps', 'desktop', 'package.json'), 'utf8')) as { version: string };
+      writeFileSync(join(dir, `Bungee-${version}-win-x64.zip`), 'windows');
+      writeFileSync(join(dir, `Bungee-${version}-mac-arm64.zip`), 'mac');
+      writeFileSync(join(dir, `Bungee-${version}-linux-arm64.AppImage`), 'linux');
+      writeFileSync(join(dir, `Bungee-9.9.9-win-x64.zip`), 'another version');
+      execFileSync(process.execPath, [join(repo, 'scripts', 'release-manifest.mjs'), dir], { stdio: 'pipe' });
+      const r = parseRelease(JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8')));
+      expect(r.files.map((f) => `${f.os} ${f.arch}`).sort()).toEqual(['darwin arm64', 'linux arm64', 'win32 x64']);
+      expect(pickFile(r, 'win32', 'x64')).toMatchObject({ name: `Bungee-${version}-win-x64.zip`, sha256: sha(Buffer.from('windows')), size: 7 });
+      expect(() => pickFile(r, 'win32', 'arm64')).toThrow(/no build for Windows on arm64/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

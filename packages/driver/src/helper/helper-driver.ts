@@ -1,5 +1,6 @@
 // A DesktopDriver backed by a native helper process that speaks JSON lines
-// (see apps/desktop/native/macos/Sources/Wire.swift for the wire format).
+// (see apps/desktop/native/macos/Sources/Wire.swift for the wire format). The
+// Windows and Linux helper (apps/desktop/native/helper) speaks the same lines.
 //
 // The helper owns every OS call. This side keeps request bookkeeping,
 // timeouts, and the rules that must hold whatever the helper does: a dead
@@ -65,6 +66,8 @@ interface HelperCaps {
   listening: boolean;
   accessibility: boolean;
   screenRecording: boolean;
+  /** What this desktop keeps from Bungee, in the helper's own words. The Mac helper leaves it out. */
+  notes?: string[];
 }
 
 export interface HelperHello {
@@ -141,7 +144,7 @@ export class HelperDriver implements DesktopDriver {
   start(): Promise<HelperHello> {
     if (this.ready) return this.ready;
     this.ready = new Promise<HelperHello>((resolve, reject) => {
-      const spawnFn = this.o.spawn ?? ((c: string, a: string[]) => nodeSpawn(c, a, { stdio: 'pipe' }));
+      const spawnFn = this.o.spawn ?? ((c: string, a: string[]) => nodeSpawn(c, a, { stdio: 'pipe', windowsHide: true }));
       let child: ChildProcessWithoutNullStreams;
       try {
         child = spawnFn(this.o.command, this.o.args ?? []);
@@ -267,9 +270,9 @@ export class HelperDriver implements DesktopDriver {
 
   async capabilities(): Promise<DriverCapabilities> {
     const c = await this.call<HelperCaps>('capabilities', {});
-    const notes: string[] = [];
+    const notes: string[] = [...(c.notes ?? [])];
     if (!c.accessibility) notes.push('Accessibility is off for Bungee, so it cannot read or use apps yet.');
-    if (!c.screenRecording) notes.push('Screen Recording is off for Bungee, so it works from the accessibility tree only.');
+    if (!c.screenRecording && !c.notes) notes.push('Screen Recording is off for Bungee, so it works from the accessibility tree only.');
     if (!c.listening && !this.listening) notes.push('Bungee is not listening for your keys yet, so double Esc works only from its own window.');
     return {
       platform: this.o.platform,
@@ -281,6 +284,11 @@ export class HelperDriver implements DesktopDriver {
       displays: c.displays,
       notes,
     };
+  }
+
+  /** What this desktop keeps from Bungee, in one sentence each for the person. Always empty on a Mac. */
+  async limits(): Promise<string[]> {
+    return (await this.call<HelperCaps>('capabilities', {})).notes ?? [];
   }
 
   permissions(): Promise<PermissionStatus> {
@@ -303,8 +311,12 @@ export class HelperDriver implements DesktopDriver {
     return this.call<BrowserInfo[]>('browsers', {});
   }
 
-  /** The apps in the usual folders, read here rather than in the helper; kept for a minute. */
+  /**
+   * Names of the apps that can be opened. On a Mac they are read here, from the usual folders, and
+   * kept for a minute. On Windows and Linux the helper reads the system's own list and keeps it.
+   */
   async installedApps(): Promise<string[]> {
+    if (this.o.platform === 'win32' || this.o.platform === 'linux') return this.call<string[]>('installed', {}, 10_000);
     if (this.o.platform !== 'darwin') return [];
     const now = Date.now();
     if (this.installedCache && now - this.installedCache.at < 60_000) return this.installedCache.names;
@@ -430,7 +442,7 @@ export class HelperDriver implements DesktopDriver {
     return this.talkArming;
   }
 
-  /** Moves an item to the system bin (macOS) and says where it went. Only Bungee's file tools call this. */
+  /** Moves an item to the system bin (macOS; the other helper refuses) and says where it went. Only Bungee's file tools call this. */
   async trash(path: string): Promise<{ binPath: string | null }> {
     const r = await this.call<{ binPath: string | null }>('trash', { path }, 30_000);
     return { binPath: typeof r?.binPath === 'string' ? r.binPath : null };
