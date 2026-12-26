@@ -24,6 +24,38 @@ describe('the Mac helper: pressing', () => {
     expect(uses[0]).toContain('func pressed(');
   });
 
+  it('counts a press as done when the control went away with it, so nothing that moves into its place is pressed', () => {
+    const line = read('Act.swift').split('\n').find((l) => l.startsWith('func pressed('))!;
+    expect(line.indexOf('axStr(el, "AXRole") != nil')).toBeGreaterThan(0);
+    expect(line.indexOf('axStr(el, "AXRole") != nil')).toBeLessThan(line.indexOf('perform(el, "AXPress")'));
+    expect(line).toContain('(there && e == .invalidUIElement)');
+  });
+
+  it('looks at whose window is under the point before every click, the second one too', () => {
+    const act = read('Act.swift');
+    for (const at of [...act.matchAll(/\bclickAt\(/g)].map((m) => m.index)) expect(act.slice(Math.max(act.lastIndexOf('    case "', at), act.lastIndexOf('\nfunc ', at)), at)).toMatch(/pointBelongs\(/);
+    expect(read('Input.swift')).toContain('if i > 1, let covered = pointBelongs(p, to: pid) { return covered }');
+  });
+
+  it('counts a stop as it is read, before the action it has to reach, and typing listens for it', () => {
+    const main = read('main.swift');
+    const handle = main.slice(main.indexOf('func handle('));
+    expect(handle.indexOf('stops.add()')).toBeGreaterThan(0);
+    expect(handle.indexOf('stops.add()')).toBeLessThan(handle.indexOf('queue.async'));
+    expect(handle.indexOf('params[STOPS_AT_READ] = stops.count')).toBeLessThan(handle.indexOf('queue.async'));
+    expect(read('Input.swift')).toContain('if stops.count != since { return .stopped }');
+  });
+
+  it('types and presses text keys only after looking for a password field', () => {
+    const act = read('Act.swift');
+    const key = act.slice(act.indexOf('    case "key":'), act.indexOf('    case "scroll":'));
+    expect(key.indexOf('entersText(combo), typingBlocked(')).toBeGreaterThan(0);
+    expect(key.indexOf('entersText(combo), typingBlocked(')).toBeLessThan(key.indexOf('pressKey('));
+    // Every way of sending text goes through the one function that looks before each piece.
+    const sends = readdirSync(dir).flatMap((f) => read(f).split('\n').filter((l) => l.includes('keyboardSetUnicodeString')));
+    expect(sends).toHaveLength(1);
+  });
+
   // Round 1 switches. Each is off until a sweep has shown what it is worth.
   it('reads the switches afresh for every look and every action, so one request cannot leak into the next', () => {
     expect(read('AX.swift')).toMatch(/func snapshot\(_ p: Params\)[^\n]*\n\s+takeTrying\(p\)/);

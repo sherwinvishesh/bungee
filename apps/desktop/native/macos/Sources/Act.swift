@@ -82,7 +82,9 @@ func perform(_ el: AXUIElement, _ action: String) -> AXError { AXUIElementPerfor
 /// time although it took the press. Pressing again would do it twice, so no answer counts as pressed,
 /// and the next look at the screen shows what came of it.
 func pressReached(_ e: AXError) -> Bool { e == .success || e == .cannotComplete }
-func pressed(_ el: AXUIElement) -> Bool { pressReached(perform(el, "AXPress")) }
+/// A control that was there a moment ago and is gone at the press was taken away by it, like the Delete of a row.
+/// That counts as pressed too: looking for it again would find, and press, whatever moved into its place.
+func pressed(_ el: AXUIElement) -> Bool { let there = axStr(el, "AXRole") != nil, e = perform(el, "AXPress"); return pressReached(e) || (there && e == .invalidUIElement) }
 
 /// The app that has the keyboard right now, Bungee included. Unlike frontApp(), this never
 /// stands in the app the person was using for Bungee, so "already in front" means it.
@@ -119,6 +121,13 @@ func activate(pid: pid_t) -> Bool {
         }
     }
     return activePid() == pid
+}
+
+/// Keys that put something into a field or take it out, as typing does. Enter, Tab, Esc, the arrows and shortcuts do not.
+func entersText(_ c: Combo) -> Bool {
+    if c.flags.contains(.maskCommand) || c.flags.contains(.maskControl) { return false }
+    let key = c.canonical.split(separator: "+").last.map(String.init) ?? ""
+    return key.count == 1 || ["space", "backspace", "delete"].contains(key)
 }
 
 func typingBlocked(_ el: AXUIElement?) -> Bool {
@@ -187,8 +196,7 @@ func pointerPress(_ el: AXUIElement, pid: pid_t, drive: Bool) -> Receipt {
     _ = activate(pid: pid)
     // Nothing is clicked where another app's window lies on top.
     if let covered = pointBelongs(c, to: pid) { return covered }
-    clickAt(c, right: false, count: 1)
-    return .good("event-global")
+    return clickAt(c, right: false, count: 1, for: pid) ?? .good("event-global")
 }
 
 func act(_ p: Params) throws -> [String: Any] {
@@ -197,6 +205,9 @@ func act(_ p: Params) throws -> [String: Any] {
     guard AXIsProcessTrusted() else { return receiptJSON(.bad("permission-missing", "Accessibility permission is not granted."), started: started) }
     // Keys sent while the screen is locked would land in the password field. Checked here as well as in the engine.
     if screenLocked() { return receiptJSON(.bad("screen-locked", "The screen is locked."), started: started) }
+    // Stopped after this was asked for and before its turn came.
+    actionStops = p[STOPS_AT_READ] as? Int ?? stops.count
+    if stops.count != actionStops { return receiptJSON(.bad("paused", "Stopped before it was done."), started: started) }
     guard let a = p.obj("action"), let kind = a.str("kind") else { throw HelperError(code: "protocol", msg: "act needs an action") }
     let drive = p.str("mode") == "drive"
     armQuietWatch(pid: actionPid(a))
@@ -276,8 +287,8 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
                 guard let c = restingCenter(el) else { return .bad("target-gone", "The element has no position on screen.") }
                 if isOwnAt(c) { return .bad("own-window", "A Bungee window is in the way.") }
                 _ = activate(pid: pid)
-                clickAt(c, right: right, count: count)
-                return .good("event-global")
+                if let covered = pointBelongs(c, to: pid) { return covered }
+                return clickAt(c, right: right, count: count, for: pid) ?? .good("event-global")
             }
         }
         guard let pt = a.obj("point"), let x = pt.num("x"), let y = pt.num("y") else { return .bad("not-supported", "A click needs a target or a point.") }
@@ -299,8 +310,7 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
             }
             return .bad("background-not-possible", "Clicking at a point needs the real pointer.")
         }
-        clickAt(point, right: right, count: count)
-        return .good("event-global")
+        return clickAt(point, right: right, count: count, for: wantPid) ?? .good("event-global")
 
     case "focus":
         return withTarget(a) { el, _, _ in
@@ -319,16 +329,16 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
             if let r = setDate(el, to: value) { return r }
             let before = trying.contains("real-keys") ? axStr(el, "AXValue") : nil
             if axSettable(el, "AXValue") && AXUIElementSetAttributeValue(el, "AXValue" as CFString, value as CFString) == .success {
-                if drive, let before, ignoredValue(el, value, before: before), typeInstead(el, value, pid: pid) { return .good("event-global") }
+                if drive, let before, ignoredValue(el, value, before: before), let typed = typeInstead(el, value, pid: pid) { return typed }
                 return .good("accessibility")
             }
             guard drive else { return .bad("background-not-possible", "This field only takes typed keys.") }
             if typingBlocked(el) { return .bad("secure-field", "Secure typing is on. Bungee will not type now.") }
             _ = activate(pid: pid)
             _ = AXUIElementSetAttributeValue(el, "AXFocused" as CFString, kCFBooleanTrue)
+            guard activePid() == pid else { return .bad("target-changed", "The app did not come to the front, so nothing was typed.") }
             pressKey(parseKeys("cmd+a")!, pid: nil)
-            typeText(value, pid: nil)
-            return .good("event-global")
+            return typeText(value, pid: nil, into: pid) ?? .good("event-global")
         }
 
     case "type":
@@ -360,11 +370,9 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
             }
             if drive {
                 _ = activate(pid: pid)
-                typeText(text, pid: nil)
-                return .good("event-global")
+                return typeText(text, pid: nil, into: pid) ?? .good("event-global")
             }
-            typeText(text, pid: pid)
-            return .good("event-to-app")
+            return typeText(text, pid: pid, into: pid) ?? .good("event-to-app")
         }
         if a.obj("target") != nil {
             return withTarget(a) { el, pid, role in
@@ -387,8 +395,12 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
         guard let pid = implicitPid(a.str("appId")) else { return .bad("target-gone", "No app to send keys to.") }
         if ownPids.contains(pid) { return .bad("own-window", "Bungee does not send keys to its own windows.") }
         lastPostPid = pid
+        if entersText(combo), typingBlocked(axEl(AXUIElementCreateApplication(pid), "AXFocusedUIElement")) {
+            return .bad("secure-field", "Secure typing is on, or a password field has focus. Bungee will not press that key now.")
+        }
         if drive {
-            _ = activate(pid: pid)
+            // Sent to whatever has the keyboard, so the app it is for has to be in front.
+            guard activate(pid: pid) else { return .bad("target-changed", "The app did not come to the front, so no key was pressed.") }
             pressKey(combo, pid: nil)
             return .good("event-global")
         }
@@ -745,16 +757,15 @@ func ignoredValue(_ el: AXUIElement, _ value: String, before: String) -> Bool {
     return !valueChanged(el, from: before)
 }
 
-/// Types `value` over what the field holds, if the keys are sure to reach that field.
-func typeInstead(_ el: AXUIElement, _ value: String, pid: pid_t) -> Bool {
-    guard !typingBlocked(el) else { return false }
+/// Types `value` over what the field holds, if the keys are sure to reach that field. Nil when they are not, and nothing was typed.
+func typeInstead(_ el: AXUIElement, _ value: String, pid: pid_t) -> Receipt? {
+    guard !typingBlocked(el) else { return nil }
     _ = activate(pid: pid)
     _ = AXUIElementSetAttributeValue(el, "AXFocused" as CFString, kCFBooleanTrue)
     usleep(40_000)
-    guard axBoolean(el, "AXFocused") == true, frontApp()?.processIdentifier == pid else { return false }
+    guard axBoolean(el, "AXFocused") == true, frontApp()?.processIdentifier == pid else { return nil }
     pressKey(parseKeys("cmd+a")!, pid: nil)
-    typeText(value, pid: nil)
-    return true
+    return typeText(value, pid: nil, into: pid) ?? .good("event-global")
 }
 
 func valueChanged(_ el: AXUIElement, from before: String?) -> Bool {
@@ -958,7 +969,7 @@ func setRange(_ el: AXUIElement, pid: pid_t, to text: String, drive: Bool) -> Re
         if isOwnAt(p) { return .bad("own-window", "A Bungee window is in the way.") }
         _ = activate(pid: pid)
         if let refused = pointBelongs(p, to: pid) { return refused }
-        clickAt(p, right: false, count: 1)
+        if let refused = clickAt(p, right: false, count: 1, for: pid) { return refused }
         Thread.sleep(forTimeInterval: 0.15)
         return .good("event-global")
     }

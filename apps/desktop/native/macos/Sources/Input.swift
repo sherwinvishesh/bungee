@@ -90,41 +90,74 @@ func pressKey(_ c: Combo, pid: pid_t?) {
 /// `real-keys`: text up to this long goes out one key press per character. A page may take one character per key.
 let ONE_BY_ONE_MAX = 200
 
-/// Types text with Unicode key events, which do not depend on the keyboard layout.
-func typeText(_ text: String, pid: pid_t?) {
-    var chunk: [UniChar] = []
-    let single = trying.contains("real-keys") && text.count <= ONE_BY_ONE_MAX
-    func flush() {
-        guard !chunk.isEmpty,
-              let down = CGEvent(keyboardEventSource: eventSource, virtualKey: 0, keyDown: true),
-              let up = CGEvent(keyboardEventSource: eventSource, virtualKey: 0, keyDown: false) else { chunk = []; return }
-        down.flags = []
-        up.flags = []
-        chunk.withUnsafeBufferPointer { b in
-            down.keyboardSetUnicodeString(stringLength: b.count, unicodeString: b.baseAddress)
-            up.keyboardSetUnicodeString(stringLength: b.count, unicodeString: b.baseAddress)
-        }
-        post(down, pid: pid)
-        post(up, pid: pid)
-        chunk = []
-        usleep(4_000)
+/// Counts the stops, so that typing under way when one comes can tell. Read and written from two queues.
+final class Stops: @unchecked Sendable {
+    private let lock = NSLock()
+    private var n = 0
+    var count: Int { lock.lock(); defer { lock.unlock() }; return n }
+    func add() { lock.lock(); n += 1; lock.unlock() }
+}
+let stops = Stops()
+/// How many stops there had been when the action now running was read. Set and read on the work queue only.
+var actionStops = 0
+/// Where a request carries that number from the moment it is read (main.swift) to its turn.
+let STOPS_AT_READ = "_stops"
+
+/// Looks at where the next key would land, while text is being typed into the app `into`.
+final class TypingWatch {
+    private let into: pid_t
+    /// The keys go wherever the keyboard is, not to one app: then that app has to be in front.
+    private let anywhere: Bool
+    private let since = actionStops
+    private var lookedAt = 0.0
+    private var cost = 0.0
+
+    init(into: pid_t, anywhere: Bool) { self.into = into; self.anywhere = anywhere }
+
+    func look(_ moved: Bool) -> TypingHalt? {
+        if stops.count != since { return .stopped }
+        // An app moves the focus only after it has dealt with the key.
+        if moved { usleep(60_000) }
+        if IsSecureEventInputEnabled() { return .secure }
+        let started = nowMs()
+        // An app that is slow to answer is asked less often, except after a key that may have moved the focus.
+        if !moved, cost > 8, started - lookedAt < cost * 4 { return nil }
+        defer { lookedAt = nowMs(); cost = lookedAt - started }
+        if anywhere, let front = activePid(), front != into { return .otherApp }
+        return typingBlocked(axEl(AXUIElementCreateApplication(into), "AXFocusedUIElement")) ? .secure : nil
     }
-    for ch in text {
-        if ch == "\n" || ch == "\r\n" || ch == "\r" {
-            flush(); pressKey(Combo(flags: [], key: 36, canonical: "enter"), pid: pid)
-        } else if ch == "\t" {
-            flush(); pressKey(Combo(flags: [], key: 48, canonical: "tab"), pid: pid)
-        } else {
-            let units = Array(String(ch).utf16)
-            if chunk.count + units.count > 16 { flush() }
-            chunk.append(contentsOf: units)
-            if single { flush() }
-        }
-    }
-    flush()
 }
 
-func clickAt(_ p: CGPoint, right: Bool, count: Int) {
+/// Types text with Unicode key events, which do not depend on the keyboard layout. `pid` nil: with the real
+/// keyboard, into whatever has it, which must stay the app `into`. Nil when all of it was typed.
+func typeText(_ text: String, pid: pid_t?, into: pid_t) -> Receipt? {
+    let watch = TypingWatch(into: into, anywhere: pid == nil)
+    let halt = typeLooking(typedPieces(text, oneByOne: trying.contains("real-keys") && text.count <= ONE_BY_ONE_MAX), look: watch.look) { piece in
+        switch piece {
+        case .enter: pressKey(Combo(flags: [], key: 36, canonical: "enter"), pid: pid)
+        case .tab: pressKey(Combo(flags: [], key: 48, canonical: "tab"), pid: pid)
+        case .text(let units):
+            guard let down = CGEvent(keyboardEventSource: eventSource, virtualKey: 0, keyDown: true),
+                  let up = CGEvent(keyboardEventSource: eventSource, virtualKey: 0, keyDown: false) else { return }
+            for e in [down, up] {
+                e.flags = []
+                units.withUnsafeBufferPointer { e.keyboardSetUnicodeString(stringLength: $0.count, unicodeString: $0.baseAddress) }
+                post(e, pid: pid)
+            }
+            usleep(4_000)
+        }
+    }
+    guard let halt else { return nil }
+    let sofar = "after \(halt.typed) of \(text.count) characters"
+    switch halt.why {
+    case .secure: return .bad("secure-field", "A password field took the keyboard, so Bungee stopped typing \(sofar).")
+    case .otherApp: return .bad("target-changed", "Another app came to the front, so Bungee stopped typing \(sofar).")
+    case .stopped: return .bad("paused", "Stopped typing \(sofar).")
+    }
+}
+
+/// Clicks at a point. Before a second click it looks again: the first may have brought something else there. Nil when all was clicked.
+func clickAt(_ p: CGPoint, right: Bool, count: Int, for pid: pid_t?) -> Receipt? {
     let downType: CGEventType = right ? .rightMouseDown : .leftMouseDown
     let upType: CGEventType = right ? .rightMouseUp : .leftMouseUp
     let button: CGMouseButton = right ? .right : .left
@@ -133,8 +166,9 @@ func clickAt(_ p: CGPoint, right: Bool, count: Int) {
         usleep(15_000)
     }
     for i in 1...max(1, min(2, count)) {
+        if i > 1, let covered = pointBelongs(p, to: pid) { return covered }
         guard let d = CGEvent(mouseEventSource: eventSource, mouseType: downType, mouseCursorPosition: p, mouseButton: button),
-              let u = CGEvent(mouseEventSource: eventSource, mouseType: upType, mouseCursorPosition: p, mouseButton: button) else { return }
+              let u = CGEvent(mouseEventSource: eventSource, mouseType: upType, mouseCursorPosition: p, mouseButton: button) else { return nil }
         d.setIntegerValueField(.mouseEventClickState, value: Int64(i))
         u.setIntegerValueField(.mouseEventClickState, value: Int64(i))
         mouseHeld = button
@@ -144,6 +178,7 @@ func clickAt(_ p: CGPoint, right: Bool, count: Int) {
         mouseHeld = nil
         usleep(30_000)
     }
+    return nil
 }
 
 /// Carries something from one point to another with the left button held: down, a wait so that no app
@@ -197,7 +232,7 @@ func scrollAt(_ p: CGPoint?, dx: Int32, dy: Int32) {
 /// Something is being carried with the button held.
 var dragging = false
 
-/// Lets go of anything Bungee might be holding down.
+/// Lets go of anything Bungee might be holding down. Typing under way ends too: main.swift counts the stop as it is read.
 func releaseAll() {
     let pos = CGEvent(source: nil)?.location ?? .zero
     if let b = mouseHeld {

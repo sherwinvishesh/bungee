@@ -95,7 +95,11 @@ func handle(_ line: String) {
         return
     }
     let id: Any = msg["id"] ?? NSNull()
-    let params = msg.obj("p") ?? [:]
+    var params = msg.obj("p") ?? [:]
+    // Counted here, in the order the requests came, so a stop covers the action under way and any still waiting its turn.
+    if method == "releaseAll" { stops.add() }
+    if method == "act" { params[STOPS_AT_READ] = stops.count }
+    let asked = params
     let (handler, queue): (Handler?, DispatchQueue) = urgentHandlers[method].map { ($0, urgentQueue) } ?? (handlers[method], workQueue)
     guard let handler else {
         emit(["id": id, "ok": false, "e": ["code": "unsupported", "msg": "Unknown method \(method)."]])
@@ -103,7 +107,7 @@ func handle(_ line: String) {
     }
     queue.async {
         do {
-            let r = try handler(params)
+            let r = try handler(asked)
             emit(["id": id, "ok": true, "r": r])
         } catch let e as HelperError {
             emit(["id": id, "ok": false, "e": ["code": e.code, "msg": e.msg]])
