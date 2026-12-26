@@ -1,6 +1,7 @@
 // The hero: a small Mac screen with Bungee's pill at the bottom. Someone holds the talk key and says
 // a whole job, Bungee's pointer does it, and the ring at the end of the headline snaps it all back.
-// The visitor can hold the key too: the one on the page, or the real one on their keyboard.
+// Two more jobs follow by themselves. The visitor can hold the key too: the one on the page, or the
+// real one on their keyboard.
 (() => {
 'use strict';
 const { Scene, Pointer, Journal, elastic, type, play, fade, snapEasing, STILL, SNAP_MS, easeOut } = window.Bungee;
@@ -60,7 +61,7 @@ function jobs(scene, ptr) {
       steps: pics.map(rename),
     },
     diary: {
-      win: $('w-diary'), say: 'Add “Plan the fair” at the first hour Priya and I are both free',
+      win: $('w-diary'), say: 'Add ‘Plan the fair’ at the first hour Priya and I are both free',
       reading: 'Reading both diaries', done: 'Added “Plan the fair” at 13:00, the first hour you’re both free.',
       /** Bungee's eye goes down the hours and rests on the first one that is free in both columns. */
       async look() {
@@ -216,7 +217,10 @@ function hero() {
     const n = journal.done;
     scene.stop();
     settle();
-    if (was === 'snap') allBack(n);
+    if (root.classList.contains('intro-on')) {
+      for (const j of Object.values(JOBS)) for (const s of j.steps) s.write(true);
+      showDone();
+    } else if (was === 'snap') allBack(n);
     else if (was === 'job') showDone();
     controls();
   };
@@ -236,7 +240,7 @@ function hero() {
         const quick = held && !held.on;
         w.style.opacity = '';
         play(w, [{ opacity: 0, transform: 'translate3d(0,9px,0)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'ease-out' });
-        await scene.wait(quick ? 26 : 96 + w.textContent.length * 21 + scene.random() * 40);
+        await scene.wait(quick ? 26 : 80 + w.textContent.length * 17 + scene.random() * 40);
       }
       while (held?.on) await scene.wait(40);
       await scene.wait(180);
@@ -318,13 +322,18 @@ function hero() {
     if (whole) controls();
   }
 
-  /** The first visit: the windows arrive, one job is said and done, and the pointer pulls the ring. */
+  /**
+   * What the page does by itself: the windows arrive, the first job is said and done, the pointer pulls
+   * the ring and it all snaps back, and then the other two jobs follow. Scrolling doesn't end it: the
+   * scene waits while it is off screen. A job the visitor starts does, and so do Stop motion and Esc twice.
+   */
   async function intro() {
     try {
       sessionStorage.setItem('bungee-intro', '1');
     } catch {
       /* private mode: the headline simply arrives again next time */
     }
+    for (const j of Object.values(JOBS)) for (const s of j.steps) s.write(false);
     pick('pics');
     open(false);
     face('rest');
@@ -336,7 +345,7 @@ function hero() {
     mode = 'job';
     const whole = await scene.run(async () => {
       controls();
-      await scene.wait(900);
+      await scene.wait(700);
       await listen();
       await work();
       tell('Now watch the ring at the end of the headline.');
@@ -357,7 +366,21 @@ function hero() {
     });
     if (!whole) return;
     ptr.show(false);
-    if (await snapBack()) key.classList.add('invite');
+    if (!(await snapBack())) return;
+    mode = 'job';
+    const all = await scene.run(async () => {
+      controls();
+      for (const name of ['diary', 'form']) {
+        await scene.wait(1000);
+        pick(name);
+        await listen();
+        await work();
+        ptr.show(false);
+      }
+    });
+    if (!all) return;
+    controls();
+    key.classList.add('invite');
   }
 
   // The visitor's controls.
@@ -368,6 +391,7 @@ function hero() {
     pill.scrollIntoView({ block: 'center', behavior: quiet() ? 'auto' : 'smooth' });
   }
   const begin = (name, held) => {
+    root.classList.remove('intro-on');
     if (scene.running) scene.finish();
     key.classList.remove('invite');
     aloud();
@@ -446,15 +470,6 @@ function hero() {
       snapBack();
     },
   });
-
-  // Any scroll, tap or key during the intro ends it at once, with the job done.
-  const skip = (e) => {
-    if (!root.classList.contains('intro-on')) return;
-    if (e.target.closest?.('#h-key, [data-job]')) return; // these start a job of their own
-    if (e.type === 'keydown' && ['Tab', 'Shift', 'Alt'].includes(e.key)) return;
-    scene.finish();
-  };
-  for (const name of ['wheel', 'touchmove', 'keydown', 'pointerdown']) addEventListener(name, skip, { passive: true });
 
   if (root.classList.contains('intro') && !STILL) {
     root.classList.add('intro-on');

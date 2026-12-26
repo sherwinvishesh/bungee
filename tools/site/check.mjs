@@ -277,7 +277,7 @@ for (const [engine, type] of Object.entries(ENGINES)) {
   await check(`${engine}: the hero does each of its three jobs, and snaps back from its button and from the ring`, async () => {
     const { page, context } = await open('still=1');
     let a = await apps(page);
-    must(a.pics === AFTER.pics && a.pill === 'Done' && a.front === 'w-pics', `start: ${JSON.stringify(a)}`);
+    must(a.pics === AFTER.pics && a.diary === AFTER.diary && a.form === AFTER.form && a.pill === 'Done' && a.front === 'w-pics', `start: ${JSON.stringify(a)}`);
     must((await page.textContent('#h-asked')) === '“Rename these pictures Harbour 1 to 5, in the order they were taken”', 'the still page does not show what was said');
     await page.click('#h-snap');
     a = await apps(page);
@@ -330,7 +330,7 @@ for (const [engine, type] of Object.entries(ENGINES)) {
     await page.waitForTimeout(4600);
     let a = await apps(page);
     must(a.face === 'listen' && a.front === 'w-diary' && a.diary === BEFORE.diary, `while held: ${JSON.stringify(a)}`);
-    must((await page.evaluate(() => [...document.querySelectorAll('#h-said span')].filter((w) => w.style.opacity !== '0').map((w) => w.textContent).join(' '))) === 'Add “Plan the fair” at the first hour Priya and I are both free', 'the words are not all there');
+    must((await page.evaluate(() => [...document.querySelectorAll('#h-said span')].filter((w) => w.style.opacity !== '0').map((w) => w.textContent).join(' '))) === 'Add ‘Plan the fair’ at the first hour Priya and I are both free', 'the words are not all there');
     await page.mouse.up();
     await face('heard');
     // Then with the real key on the keyboard, cutting that job short. Let go at once and it still says the whole sentence.
@@ -347,7 +347,7 @@ for (const [engine, type] of Object.entries(ENGINES)) {
     await still.context.close();
   });
 
-  await check(`${engine}: the first screen builds itself on each load, ends on any key, and gives way to the visitor's pointer`, async () => {
+  await check(`${engine}: the first screen plays all three jobs by itself, through a scroll, and gives way to the visitor's pointer`, async () => {
     const { page, context } = await open('', {});
     must(await page.evaluate(() => document.documentElement.classList.contains('intro-on')), 'no intro on a first visit');
     if (engine === 'chromium') {
@@ -363,11 +363,11 @@ for (const [engine, type] of Object.entries(ENGINES)) {
       await page.waitForTimeout(120);
       must((await apps(page)).pill !== 'Paused while you use the mouse', 'did not carry on');
     }
-    await page.keyboard.press('ArrowDown');
-    await page.waitForTimeout(80);
-    must(!(await page.evaluate(() => document.documentElement.classList.contains('intro-on'))), 'a key did not end the intro');
+    // A stop part-way leaves all three done.
+    await page.click('#stop-motion');
+    must(!(await page.evaluate(() => document.documentElement.classList.contains('intro-on'))), 'Stop motion did not end it');
     const a = await apps(page);
-    must(a.pics === AFTER.pics && a.pill === 'Done', `the intro did not end in the finished state: ${JSON.stringify(a)}`);
+    must(a.pics === AFTER.pics && a.diary === AFTER.diary && a.form === AFTER.form && a.pill === 'Done', `stopped part-way: ${JSON.stringify(a)}`);
     must(await page.evaluate(() => document.documentElement.classList.contains('first')), 'the headline did not arrive on a first visit');
     await page.reload({ waitUntil: 'load' });
     must(!(await page.evaluate(() => document.documentElement.classList.contains('first'))), 'the headline arrived again in the same tab');
@@ -375,18 +375,32 @@ for (const [engine, type] of Object.entries(ENGINES)) {
     await page.goto(`${site.address}?intro=0`, { waitUntil: 'load' });
     must(!(await page.evaluate(() => document.documentElement.classList.contains('intro-on'))), 'intro=0 did not skip it');
     await context.close();
-    // Left alone, it plays to its end: the job done, the ring pulled, every name put back.
+    // Left alone it does all three. A scroll away and back, a key and a press elsewhere don't end it.
     const whole = await open('speed=8');
-    await whole.page.waitForFunction(() => document.getElementById('h-doing').textContent === 'Snapped back' && !document.documentElement.classList.contains('intro-on'), null, { timeout: 12000 });
-    must((await apps(whole.page)).pics === BEFORE.pics, 'the intro did not put the names back');
+    const seen = (what, name) => whole.page.waitForFunction(([w, n]) => document.getElementById('h-doing').textContent === w && document.querySelector('.screen .win.front').id === n, [what, name], { timeout: 12000 }).catch(() => { throw new Error(`never saw "${what}" on ${name}`); });
+    await seen('Snapped back', 'w-pics');
+    must((await apps(whole.page)).pics === BEFORE.pics, 'the first job was not put back');
+    await whole.page.evaluate(() => scrollTo({ top: 2400, behavior: 'instant' }));
+    await whole.page.waitForTimeout(500);
+    const away = await apps(whole.page);
+    await whole.page.waitForTimeout(500);
+    must(JSON.stringify(await apps(whole.page)) === JSON.stringify(away), 'it went on while nobody could see it');
+    await whole.page.keyboard.press('ArrowUp');
+    await whole.page.mouse.click(4, 400);
+    await whole.page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+    await seen('Done', 'w-diary');
+    await seen('Done', 'w-form');
+    await whole.page.waitForFunction(() => !document.documentElement.classList.contains('intro-on'), null, { timeout: 5000 });
+    const end = await apps(whole.page);
+    must(end.diary === AFTER.diary && end.form === AFTER.form, `at the end: ${JSON.stringify(end)}`);
     await whole.context.close();
   });
 
   await check(`${engine}: a job's time runs for as long as it took, and the ring at the end leads back to the top`, async () => {
     const { page, context } = await open('intro=0&speed=8');
     const rows = await page.evaluate(() => [...document.querySelectorAll('.ask-row')].map((r) => [Number(r.dataset.ms), r.querySelector('.ask-s').textContent]));
-    must(rows.length === 7 && rows.every(([ms, s]) => (ms / 1000).toFixed(1) === s), `a time differs from its run: ${JSON.stringify(rows)}`);
-    const row = page.locator('.ask-row').nth(5);
+    must(rows.length === 6 && rows.every(([ms, s]) => (ms / 1000).toFixed(1) === s), `a time differs from its run: ${JSON.stringify(rows)}`);
+    const row = page.locator('.ask-row').last();
     await row.scrollIntoViewIfNeeded();
     await page.waitForTimeout(700);
     await row.locator('button').click();

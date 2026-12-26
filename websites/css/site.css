@@ -148,8 +148,10 @@ svg { display: block; }
 .side > .win { grid-area: 1 / 1; }
 .screen .win { font-size: 0.875rem; }
 .screen .win::before { content: ""; position: absolute; inset: 0; z-index: 6; border-radius: inherit; background: var(--deep-1); opacity: 0.5; pointer-events: none; transition: opacity 260ms; }
+/* Between jobs all three can be read. */
+.screen:is([data-face="result"], [data-face="rest"]) .win::before { opacity: 0.22; }
 .screen .win.front { z-index: 3; }
-.screen .win.front::before { opacity: 0; }
+.screen .win.front.front::before { opacity: 0; }
 /* With room for one window, only the one at work is there. */
 @media (max-width: 1079px) { .side:not(:has(.front)), .side .win:not(.front) { display: none; } .side { order: -1; min-height: 316px; align-items: center; } .screen .voice { min-height: 360px; } .said { align-self: center; } }
 @media (min-width: 760px) and (max-width: 1079px) { .screen { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); min-height: 440px; padding: 22px; align-items: end; } .side { align-self: center; } }
@@ -487,7 +489,7 @@ svg { display: block; }
 .m-card dd { margin: 0; }
 .js .m-list { display: none; }
 .js .m-desk { display: grid; gap: 18px; align-items: start; }
-@media (min-width: 900px) { .js .m-desk { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(20px, 3vw, 40px); padding: clamp(20px, 3vw, 40px); align-items: stretch; } .m-slot { padding: 48px 34px 34px; } .m-slot-h { left: 34px; top: 20px; } .m-slot-in dl { gap: 18px; font-size: 1.0625rem; } .m-slot-in h4 { font-size: 3rem; } }
+@media (min-width: 900px) { .js .m-desk { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(20px, 3vw, 40px); padding: clamp(20px, 3vw, 40px); align-items: stretch; } }
 .m-plugs { display: grid; gap: 8px; }
 .plug { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding: 6px 14px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--panel-2); font-weight: 600; text-align: left; transition: transform var(--snap-ms) var(--snap); }
 .plug .st { font-size: 0.8125rem; font-weight: 500; color: var(--muted); }
@@ -502,6 +504,10 @@ svg { display: block; }
 .m-slot-in dl div { display: grid; gap: 2px; }
 .m-slot-in dt { font-size: 0.8125rem; color: var(--muted); }
 .m-slot-in dd { margin: 0; }
+/* Beside the list the slot is as tall as the list, so what it holds is set large enough to fill it. */
+@media (min-width: 900px) { .js .m-desk .m-slot { display: grid; padding: 58px 38px 38px; } .m-desk .m-slot-h { left: 38px; top: 26px; font-size: 1rem; }
+  .m-desk .m-slot-in { display: grid; grid-template-rows: auto 1fr; gap: 26px; } .m-desk .m-slot-in h4 { margin: 0; font-size: clamp(2.2rem, 3.6vw, 3.4rem); } .m-desk .m-slot-in h4 .st { margin-top: 16px; font-size: 1.0625rem; }
+  .m-desk .m-slot-in dl { align-content: space-evenly; gap: 14px; font-size: 1.1875rem; } .m-desk .m-slot-in dl div { gap: 5px; } .m-desk .m-slot-in dt { font-size: 1rem; } }
 .m-not { margin-top: 16px; }
 
 /* Fast */
