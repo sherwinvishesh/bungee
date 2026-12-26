@@ -294,6 +294,35 @@ describe.skipIf(process.platform !== 'darwin')('installing from a release server
     expect(readFileSync(join(dir, 'Bungee.app', 'Contents', 'Info.plist'), 'utf8')).toContain('com.example.other');
   });
 
+  it('installs the app from an npm package, by the list the launcher carries, and refuses a package without one app in it', async () => {
+    const { dir, env } = chosen('npm-package');
+    const name = 'bungee-irci-darwin-arm64-0.0.2.tgz';
+    const pack = (files: Record<string, Buffer>): Buffer => {
+      const d = mkdtempSync(join(tmp, 'pkg-'));
+      mkdirSync(join(d, 'package'));
+      for (const [n, b] of Object.entries(files)) writeFileSync(join(d, 'package', n), b);
+      execFileSync('/usr/bin/tar', ['-czf', join(d, name), '-C', d, 'package']);
+      return readFileSync(join(d, name));
+    };
+    const good = pack({ [BUILD]: zip, LICENSE: Buffer.from('x') });
+    const place = { os: 'darwin' as const, arch: 'arm64' as const, env };
+    const go = (body: Buffer, sent = body) => {
+      const list = release([{ name, body }]);
+      // The server has no list at all, as npm has none.
+      const at = serve('npm', list, { [name]: sent });
+      served.delete(`/npm/${MANIFEST}`);
+      return install(releaseLocation(at), place, { list: JSON.stringify(list), confirm: () => Promise.resolve(true) });
+    };
+    const done = await go(good);
+    expect(done?.file.name).toBe(name);
+    expect(readdirSync(dir)).toEqual(['Bungee.app']);
+    rmSync(dir, { recursive: true, force: true });
+    await expect(go(good, Buffer.concat([good.subarray(0, good.length - 1), Buffer.from([good.at(-1)! ^ 1])]))).rejects.toThrow('does not match its checksum');
+    const wrong: Record<string, Buffer>[] = [{ LICENSE: Buffer.from('x') }, { [BUILD]: zip, 'Bungee-0.2.0-mac-arm64.zip': zip }];
+    for (const files of wrong) await expect(go(pack(files))).rejects.toThrow('does not hold one Bungee app');
+    expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([]);
+  });
+
   it('refuses a release list other than the one it was published with', async () => {
     const { env } = chosen('pinned');
     const list = release([{ name: BUILD, body: zip }]);

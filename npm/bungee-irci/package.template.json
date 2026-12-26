@@ -9,7 +9,7 @@
     "bungee": "bungee.cjs",
     "bungee-irci": "bungee.cjs"
   },
-  "files": ["bungee.cjs", "README.md", "LICENSE", "NOTICE"],
+  "files": ["bungee.cjs", "source", "docs", "assets", "NOTICE"],
   "engines": {
     "node": ">=22"
   },

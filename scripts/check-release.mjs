@@ -164,6 +164,28 @@ try {
   const nothing = !existsSync(env.BUNGEE_INSTALL_DIR) || readdirSync(env.BUNGEE_INSTALL_DIR).length === 0;
   ok('a tampered build is refused and nothing is installed', tampered.code === 1 && /does not match its checksum/.test(msg) && nothing, msg);
   ok('only the release server on this computer was asked', requests.every((u) => u.startsWith('/good/') || u.startsWith('/bad/')), requests.join(' '));
+
+  // 8. Everything on npm: the app is a package too, served here by a stand-in for the registry.
+  rmSync(env.BUNGEE_INSTALL_DIR, { recursive: true, force: true });
+  const onNpm = join(tmp, 'on-npm');
+  execFileSync(process.execPath, [join(root, 'scripts', 'pack-npm.mjs'), '--npm', '0.0.999', '--registry', `${base}/npm/`, '--dest', onNpm], { stdio: 'ignore' });
+  const appPackage = 'bungee-irci-darwin-arm64-0.0.999.tgz';
+  const prefix3 = join(tmp, 'prefix3');
+  mkdirSync(prefix3);
+  spawnSync('npm', ['install', '--prefix', prefix3, '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', join(onNpm, 'bungee-irci-0.0.999.tgz')], { encoding: 'utf8', env: { ...process.env, npm_config_cache: join(tmp, 'npm-cache') } });
+  const npmBin = join(prefix3, 'node_modules', '.bin', 'bungee');
+  routes[`/npm/bungee-irci-darwin-arm64/-/${appPackage}`] = join(onNpm, appPackage);
+  const from = requests.length;
+  const viaNpm = await run(['install', '--yes', '--json'], npmBin);
+  const whole = existsSync(app) && spawnSync('codesign', ['--verify', '--deep', '--strict', app]).status === 0;
+  ok('with everything on npm, the launcher installs the app from its package and asks for nothing else', viaNpm.code === 0 && whole && requests.length === from + 1 && readdirSync(env.BUNGEE_INSTALL_DIR).join() === 'Bungee.app', `${viaNpm.out.trim().split('\n').slice(-1)[0]}; signature ${whole ? 'intact' : 'BROKEN'}; ${requests.slice(from).join(' ')}`);
+  rmSync(env.BUNGEE_INSTALL_DIR, { recursive: true, force: true });
+  const changed = readFileSync(join(onNpm, appPackage));
+  changed[changed.length >> 1] ^= 0xff;
+  writeFileSync(join(tmp, 'changed.tgz'), changed);
+  routes[`/npm/bungee-irci-darwin-arm64/-/${appPackage}`] = join(tmp, 'changed.tgz');
+  const swapped = await run(['install', '--yes', '--json'], npmBin);
+  ok('and refuses a changed app package', swapped.code === 1 && /does not match its checksum/.test(swapped.out) && (!existsSync(env.BUNGEE_INSTALL_DIR) || readdirSync(env.BUNGEE_INSTALL_DIR).length === 0), swapped.out.trim().split('\n').slice(-1)[0]);
 } finally {
   server?.close();
   rmSync(tmp, { recursive: true, force: true });

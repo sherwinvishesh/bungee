@@ -28,6 +28,13 @@ declare const BUNGEE_DEFAULT_RELEASE_SHA256: string | undefined;
 export const DEFAULT_RELEASE_SHA256: string | null =
   typeof BUNGEE_DEFAULT_RELEASE_SHA256 === 'string' && /^[0-9a-f]{64}$/.test(BUNGEE_DEFAULT_RELEASE_SHA256) ? BUNGEE_DEFAULT_RELEASE_SHA256 : null;
 
+declare const BUNGEE_DEFAULT_RELEASE_LIST: string | undefined;
+/**
+ * The release list itself, when the app is a package on npm beside this one: the registry serves
+ * packages and nothing else, so the list travels in the launcher. Nothing fetched can change it.
+ */
+export const DEFAULT_RELEASE_LIST: string | null = typeof BUNGEE_DEFAULT_RELEASE_LIST === 'string' && BUNGEE_DEFAULT_RELEASE_LIST ? BUNGEE_DEFAULT_RELEASE_LIST : null;
+
 export type Os = 'darwin' | 'linux' | 'win32';
 export type CpuArch = 'arm64' | 'x64';
 
@@ -170,6 +177,11 @@ export async function readRelease(l: Location, f: typeof fetch = fetch, pinned: 
     }
     text = body.toString('utf8');
   }
+  return readList(text);
+}
+
+/** A release list from its text, checked as strictly as one that was downloaded. */
+export function readList(text: string): Release {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -182,7 +194,7 @@ export async function readRelease(l: Location, f: typeof fetch = fetch, pinned: 
 /** The build for this system, preferring the app archive over installers. */
 export function pickFile(r: Release, os: Os, arch: CpuArch): ReleaseFile {
   const ok = r.files.filter((f) => f.os === os && f.arch === arch);
-  const want = os === 'darwin' ? /\.zip$/ : os === 'linux' ? /\.AppImage$/ : /\.zip$/;
+  const want = os === 'darwin' ? /\.(?:zip|tgz)$/ : os === 'linux' ? /\.AppImage$/ : /\.zip$/;
   const f = ok.find((x) => want.test(x.name));
   if (!f) {
     const mac = os === 'darwin' && arch === 'x64' ? ' Bungee is built for Macs with Apple silicon (M1 and later), and this Mac has an Intel processor.' : '';
@@ -399,6 +411,19 @@ export function removeApp(app: string, os: Os): void {
   if (readdirSync(dir).length === 0) rmSync(dir, { recursive: true, force: true });
 }
 
+/** The app's own zip inside an npm package. A package can't hold an app as it is: npm drops the links inside it. */
+async function zipInPackage(archive: string, file: ReleaseFile, staging: string, run: Exec): Promise<string> {
+  const out = join(staging, 'package');
+  mkdirSync(out, { recursive: true });
+  await run('/usr/bin/tar', ['-xzf', archive, '-C', out]);
+  const inside = join(out, 'package');
+  const zips = existsSync(inside) ? readdirSync(inside).filter((n) => /^Bungee-[A-Za-z0-9._-]+\.zip$/.test(n)) : [];
+  if (zips.length !== 1) throw new LauncherError('refused', `${file.name} does not hold one Bungee app. Refused.`);
+  // The disk holds the app once less while it is unpacked.
+  rmSync(archive, { force: true });
+  return join(inside, zips[0]!);
+}
+
 /**
  * Unpacks a checked download into the install folder. The new app is put
  * together beside the old one and swapped in only when it is complete.
@@ -410,6 +435,7 @@ export async function installFrom(archive: string, file: ReleaseFile, p: Place, 
   mkdirSync(unpacked, { recursive: true });
   let built: string;
   if (p.os === 'darwin') {
+    if (file.name.endsWith('.tgz')) archive = await zipInPackage(archive, file, staging, run);
     // ditto keeps the app's symlinks and permissions, which Electron's frameworks need.
     await run('/usr/bin/ditto', ['-x', '-k', archive, unpacked]);
     const top = readdirSync(unpacked).filter((n) => n !== '__MACOSX');
@@ -526,6 +552,8 @@ export async function install(
     run?: Exec;
     /** The SHA-256 the release list must have, when the launcher was published for one list. */
     pinned?: string | null;
+    /** The release list, when the launcher carries it. Then none is fetched. */
+    list?: string | null;
     /** Called once the download is checked, just before an app that is there is replaced. */
     beforeReplace?(old: string): Promise<void>;
   },
@@ -538,7 +566,7 @@ export async function install(
   if (p.os === 'darwin' && existsSync(target) && !(await isBungeeApp(target, hooks.run ?? exec))) {
     throw new LauncherError('refused', `${target} is already there and it is not Bungee. Move or rename it and run this again. Nothing was changed.`);
   }
-  const release = await readRelease(l, hooks.fetch, hooks.pinned ?? null);
+  const release = hooks.list ? readList(hooks.list) : await readRelease(l, hooks.fetch, hooks.pinned ?? null);
   const file = pickFile(release, p.os, p.arch);
   if (!(await hooks.confirm(release, file))) return null;
   let staging: string;

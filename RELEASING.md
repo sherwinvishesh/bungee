@@ -74,18 +74,26 @@ It takes the repository's owner from `gh api user` (`--owner <login>` for an org
 
 It stops before doing anything public if the working tree has changes, the app and the launcher have different versions, `origin` is another repository, the repository's `main` is not part of this commit's history, the tag is on another commit, or the npm name belongs to someone else. Steps whose result is already there are skipped, so it can be run again after a failure. **Not tested** as of 25 December 2026: `--go` against GitHub and npm. Only the dry run had been run.
 
-The tarball is 58 KB with 5 files (`package.json`, `bungee.cjs`, `README.md`, `LICENSE`, `NOTICE`); `scripts/pack-npm.mjs` refuses to pack if the launcher bundles anything from `node_modules` or is larger than 1 MB. `node scripts/check-release.mjs` installs it offline and checks, among other things, that a launcher packed with `--release` installs from that release with no options.
+The tarball is about 750 KB with 248 files: the command as one readable file (`bungee.cjs`), Bungee's source as it is in git (`source`), the guides (`docs`) and two pictures. The tests and the exams stay out. `scripts/pack-npm.mjs` refuses to pack if the launcher bundles anything from `node_modules`, is larger than 1 MB, or if a file is missing from the package. `node scripts/check-release.mjs` installs it offline and checks, among other things, that a launcher packed with `--release` installs from that release with no options.
 
-### Holding the npm name before the first release
+### On npm alone, before the repository is public
 
-npm never lets a version number be used twice, not even after `npm unpublish`. **Don't publish the `0.1.0` tarball to hold the name:** the real 0.1.0 could then not go out. Publish an early version instead:
+The app can be on npm too, so `npx bungee-irci` works for everyone while the repository is private. OpenAI's Codex and GitHub's Copilot are shipped this way, in larger packages than this one.
 
 ```sh
-node scripts/pack-npm.mjs --early 0.0.1
-npm publish release/early/bungee-irci-0.0.1.tgz --access public
+node scripts/package.mjs
+node scripts/pack-npm.mjs --npm 0.0.2
+npm publish ./release/npm/bungee-irci-darwin-arm64-0.0.2.tgz --access public
+npm publish ./release/npm/bungee-irci-0.0.2.tgz --access public
 ```
 
-It is the same command with no download address: it talks to a Bungee that is already installed, connects coding agents, and says that there is no app to download yet. Its README says so too. `scripts/release.mjs --go` publishes 0.1.0 over it later, and from then on `npx bungee-irci` gets 0.1.0. The parts of `npm/bungee-irci/README.md` that only one of the two should carry stand between `<!-- early -->` or `<!-- live -->` marks.
+- `bungee-irci-darwin-arm64` is the Mac app, about 125 MB. **It goes first:** the other one is no use without it.
+- `bungee-irci` is the launcher. It carries the size and SHA-256 of that one package and accepts nothing else.
+- Publishing makes the source in the package readable by everyone, whatever GitHub shows.
+- npm never lets a version number be used twice, not even after `npm unpublish`. Each new build needs the next number (`0.0.3`), and `0.1.0` stays free for `scripts/release.mjs --go`.
+- npm may hold a new package until you approve it: look under **Staged Packages** on npmjs.com.
+
+The parts of `npm/bungee-irci/README.md` that only one kind of launcher should carry stand between `<!-- npm -->` or `<!-- live -->` marks. Links to GitHub are refused in the first kind, because they lead nowhere until the repository is public.
 
 ### Afterwards
 

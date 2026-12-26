@@ -12,7 +12,7 @@ import { AGENT_IDS, AGENT_NAMES, AgentError, agentPlace, agentState, connectAgen
 import { EXIT, exitForStatus, HELP, parseArgs, UsageError, type Command, type Parsed } from './args';
 import { nodeProbes } from './doctor';
 import { modelNameOk, pullOllama, PullError } from './models';
-import { ASK_RECORD, clearPrivacy, DEFAULT_RELEASE, DEFAULT_RELEASE_SHA256, describeLocation, exec, findApp, FROM_SOURCE, install, LauncherError, openApp, osWords, isMainCopy, ownsPrivacy, progressBar, realArch, releaseLocation, removeApp, sizeWords, type Exec, type Place } from './launcher';
+import { ASK_RECORD, clearPrivacy, DEFAULT_RELEASE, DEFAULT_RELEASE_LIST, DEFAULT_RELEASE_SHA256, describeLocation, exec, findApp, FROM_SOURCE, install, LauncherError, openApp, osWords, isMainCopy, ownsPrivacy, progressBar, realArch, releaseLocation, removeApp, sizeWords, type Exec, type Place } from './launcher';
 
 export * from './args';
 
@@ -588,6 +588,7 @@ async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall
     const result = await install(l, here, {
       // Only the address this launcher was published for is tied to one list. An address the person names is theirs to trust.
       pinned: c.release === null && !io.env.BUNGEE_RELEASE_URL ? DEFAULT_RELEASE_SHA256 : null,
+      list: c.release === null && !io.env.BUNGEE_RELEASE_URL ? DEFAULT_RELEASE_LIST : null,
       // A running Bungee is asked to quit first, so it is not replaced while it runs. A chosen install
       // folder is a test or a second copy, and the Bungee that is running is not it.
       beforeReplace: async () => {
