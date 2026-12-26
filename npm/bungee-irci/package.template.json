@@ -1,10 +1,10 @@
 {
   "name": "bungee-irci",
   "version": "0.0.0",
-  "description": "Open, install and talk to Bungee, an open-source desktop agent that can snap back what it did.",
+  "description": "Install, open and talk to Bungee, the open-source desktop agent you can rewind. Say the whole job, watch it get done in your own apps, and snap it back. MCP for Claude Code, Codex and Antigravity.",
   "license": "Apache-2.0",
-  "author": "Bungee contributors",
-  "keywords": ["desktop-agent", "accessibility", "automation", "mcp", "local-first"],
+  "author": "Sherwin Vishesh Jathanna",
+  "keywords": ["bungee", "desktop-agent", "computer-use", "ai-agent", "voice", "undo", "macos", "accessibility", "automation", "mcp", "claude-code", "codex", "local-first", "cli"],
   "bin": {
     "bungee": "bungee.cjs",
     "bungee-irci": "bungee.cjs"

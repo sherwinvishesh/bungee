@@ -5,6 +5,7 @@
 //   node scripts/pack-npm.mjs                       for testing: no download address
 //   node scripts/pack-npm.mjs --release <address> --repo <owner/name>
 //                                                   for a release (scripts/release.mjs does this)
+//   node scripts/pack-npm.mjs --early 0.0.1         to hold the name before the first release
 //
 // --release is where `bungee install` downloads the app from when it is given no address:
 // the folder of a release, https only (http only on this computer, for tests). --repo
@@ -12,6 +13,10 @@
 // bungee-release.json: its SHA-256 goes into the launcher, which then accepts no other list from
 // the address. --dest <folder> writes
 // the tarball somewhere other than ./release/. Nothing is published.
+//
+// --early writes to ./release/early/. It packs the same command under a version below the real one, with no download address. npm never
+// lets a version number be used twice, so holding the name with the real number would spend it. The
+// README marks what only one of the two should say: <!-- live --> and <!-- early --> blocks.
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -24,8 +29,9 @@ import { build } from 'esbuild';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const src = join(root, 'npm', 'bungee-irci');
 const out = join(root, 'build', 'npm', 'bungee-irci');
-const { values: opts } = parseArgs({ options: { release: { type: 'string' }, repo: { type: 'string' }, list: { type: 'string' }, dest: { type: 'string' } } });
-const release = resolve(opts.dest ?? join(root, 'release'));
+const { values: opts } = parseArgs({ options: { release: { type: 'string' }, repo: { type: 'string' }, list: { type: 'string' }, dest: { type: 'string' }, early: { type: 'string' } } });
+// An early package stays out of ./release/, so it can never be taken for part of the release.
+const release = resolve(opts.dest ?? join(root, 'release', ...(opts.early === undefined ? [] : ['early'])));
 if (opts.release !== undefined) {
   let u;
   try {
@@ -41,7 +47,12 @@ if (opts.release !== undefined) {
 if (opts.list !== undefined && !opts.release) throw new Error('--list belongs to a release address: pass --release too.');
 const listSha = opts.list === undefined ? null : createHash('sha256').update(readFileSync(resolve(opts.list))).digest('hex');
 if (opts.repo !== undefined && !/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(opts.repo)) throw new Error(`--repo must look like owner/name, not ${opts.repo}.`);
-const version = JSON.parse(readFileSync(join(root, 'packages', 'cli', 'package.json'), 'utf8')).version;
+const real = JSON.parse(readFileSync(join(root, 'packages', 'cli', 'package.json'), 'utf8')).version;
+if (opts.early !== undefined) {
+  if (!/^0\.0\.[1-9]\d*$/.test(opts.early) || opts.early === real) throw new Error(`--early takes a version such as 0.0.1, below the real one (${real}), not ${opts.early}.`);
+  if (opts.release || opts.repo) throw new Error('--early is for before there is a release: leave out --release and --repo.');
+}
+const version = opts.early ?? real;
 const LIMIT = 1024 * 1024;
 
 rmSync(out, { recursive: true, force: true });
@@ -79,9 +90,18 @@ if (opts.repo) {
 }
 if (pkg.scripts || pkg.dependencies || pkg.optionalDependencies) throw new Error('The npm package must have no scripts and no dependencies.');
 writeFileSync(join(out, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
-copyFileSync(join(src, 'README.md'), join(out, 'README.md'));
+writeFileSync(join(out, 'README.md'), readmeFor(opts.early ? 'early' : 'live', readFileSync(join(src, 'README.md'), 'utf8')));
 copyFileSync(join(root, 'LICENSE'), join(out, 'LICENSE'));
 copyFileSync(join(root, 'NOTICE'), join(out, 'NOTICE'));
+
+/** The README with the blocks meant for this kind of package kept and the others left out. */
+function readmeFor(kind, text) {
+  const kept = text.replace(/<!-- (live|early) -->\n([\s\S]*?)<!-- \/\1 -->\n/g, (_, which, block) => (which === kind ? block : ''));
+  if (/<!-- \/?(live|early) -->/.test(kept)) throw new Error('A block in npm/bungee-irci/README.md is not closed.');
+  // Before the release the source and the website are not open to everyone, so an early page must not send people there.
+  if (kind === 'early' && /github\.(com|io)|githubusercontent/.test(kept)) throw new Error('The early README links to a page that is not public yet.');
+  return kept;
+}
 
 const size = statSync(join(out, 'bungee.cjs')).size;
 if (size > LIMIT) throw new Error(`bungee.cjs is ${size} bytes, over the 1 MB limit.`);

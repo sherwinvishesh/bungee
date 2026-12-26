@@ -76,7 +76,20 @@ It stops before doing anything public if the working tree has changes, the app a
 
 The tarball is 58 KB with 5 files (`package.json`, `bungee.cjs`, `README.md`, `LICENSE`, `NOTICE`); `scripts/pack-npm.mjs` refuses to pack if the launcher bundles anything from `node_modules` or is larger than 1 MB. `node scripts/check-release.mjs` installs it offline and checks, among other things, that a launcher packed with `--release` installs from that release with no options.
 
-Afterwards, check from a clean folder on a Mac without Bungee: `npx bungee-irci --version`, `npx bungee-irci`, `npx bungee-irci doctor`.
+### Holding the npm name before the first release
+
+npm never lets a version number be used twice, not even after `npm unpublish`. **Don't publish the `0.1.0` tarball to hold the name:** the real 0.1.0 could then not go out. Publish an early version instead:
+
+```sh
+node scripts/pack-npm.mjs --early 0.0.1
+npm publish release/early/bungee-irci-0.0.1.tgz --access public
+```
+
+It is the same command with no download address: it talks to a Bungee that is already installed, connects coding agents, and says that there is no app to download yet. Its README says so too. `scripts/release.mjs --go` publishes 0.1.0 over it later, and from then on `npx bungee-irci` gets 0.1.0. The parts of `npm/bungee-irci/README.md` that only one of the two should carry stand between `<!-- early -->` or `<!-- live -->` marks.
+
+### Afterwards
+
+Check from a clean folder on a Mac without Bungee: `npx bungee-irci --version`, `npx bungee-irci`, `npx bungee-irci doctor`.
 
 ## 5. Signing, later
 
