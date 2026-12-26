@@ -118,7 +118,9 @@ describe.skipIf(!ENABLED)('the set-up guide, in Bungee itself', () => {
       await waitFor('the switches to be read', () => page.evaluate(() => document.querySelector('.plan li')!.classList.contains('done')));
       await next(page);
       await onStep(page, PRACTISE);
-      expect(await page.isDisabled('#next')).toBe(true);
+      // Practice is offered, never required.
+      expect(await page.textContent('#next')).toBe('Skip practice');
+      expect(await page.isDisabled('#next')).toBe(false);
       expect(await page.isDisabled('[data-do="job"]')).toBe(true);
       await page.click('[data-do="press"]');
       // This Electron may not touch other apps, so the job itself fails. What it says, and where it was tried, are what is checked.
@@ -126,7 +128,6 @@ describe.skipIf(!ENABLED)('the set-up guide, in Bungee itself', () => {
       console.log(`What the guide says when a practice job can't run: ${said}`);
       expect(readFileSync(join(`${home} Playground`, 'state.jsonl'), 'utf8')).toMatch(/"scene":"grid"/);
       expect(await page.isDisabled('[data-do="press"]')).toBe(false);
-      expect(await page.isDisabled('#next')).toBe(true);
       await shot(page, 'guide-practice', shotFailures);
     } finally {
       await b.close();

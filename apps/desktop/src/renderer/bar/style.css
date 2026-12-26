@@ -252,6 +252,8 @@ body {
 .actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .actions:not(:has(> :not([hidden]))) { display: none; }
 .actions .btn { height: 26px; font-size: 12px; }
+kbd { display: inline-grid; place-items: center; min-width: 16px; height: 16px; margin-left: 4px; padding: 0 3px; border: 1px solid currentColor; border-radius: 4px; font: 600 10px/1 var(--mono); opacity: 0.75; }
+kbd[hidden] { display: none; }
 .actions .report { margin-left: auto; color: var(--muted); }
 
 .foot {

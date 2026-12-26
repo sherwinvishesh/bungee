@@ -66,3 +66,15 @@ export function plainAnswer(text: string): 'yes' | 'no' | null {
   const t = text.toLowerCase().replace(/’/g, "'").replace(/[^a-z' ]+/g, ' ').replace(/\s+/g, ' ').trim();
   return YES.test(t) ? 'yes' : NO.test(t) ? 'no' : null;
 }
+
+/** How a question that yes or no answers begins. "Which one?" and "What time?" need words. */
+const ASKS_YES_NO = /^(?:(?:so|ok|okay|and|now|just to check)[, ]+)?(?:should|shall|do|does|did|is|are|was|were|am|can|could|would|will|may|might|have|has|had|want|ready|continue|proceed|go ahead|carry on|ok to|okay to)\b/i;
+
+/**
+ * Whether Y or N answers this. The last question counts, and not one that offers a choice
+ * ("Do you want tea or coffee?"): a yes to that says nothing.
+ */
+export function isYesNo(question: string): boolean {
+  const last = question.replace(/["“”][^"“”]*["“”]/g, '…').split(/(?<=[.!?:])\s+/).filter((s) => s.trim().endsWith('?')).at(-1)?.trim();
+  return !!last && ASKS_YES_NO.test(last) && !/\bor\b(?! not\b)/i.test(last);
+}

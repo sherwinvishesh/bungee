@@ -870,7 +870,8 @@ function onEvent(e: EngineEvent): void {
       pendingFrom = null;
       if (modelStatus?.problem) void refreshModelStatus();
       void refreshTimeline();
-      if (asking) void showBar(true);
+      // Waiting for the person: an answer, or a yes to the real pointer. Both can be given with Y or N.
+      if (asking || (offer && e.result.status === 'needs-person')) void showBar(true);
       return;
     }
     case 'snap-step': {
@@ -1685,7 +1686,6 @@ function updateTray(): void {
       { label: 'Report a bad run…', enabled: !view.busy, click: () => void openReportWindow() },
       { type: 'separator' },
       { label: 'Settings…', accelerator: 'CommandOrControl+,', registerAccelerator: false, click: () => openSettingsWindow() },
-      { label: 'Open the Playground', click: () => void launchPlayground() },
       { label: settings.get().onboarded ? 'Set up Bungee again…' : 'Finish setting up Bungee…', click: () => openOnboarding('setup') },
       {
         label: 'Permissions',

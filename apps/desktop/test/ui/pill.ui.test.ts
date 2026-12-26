@@ -290,6 +290,62 @@ describe.skipIf(!ENABLED)('the pill, in Bungee itself', () => {
     expect((await b.barBounds()).visible).toBe(true);
   });
 
+  it('answers whatever Bungee waits for with Y or N, and leaves words alone', async (ctx) => {
+    if (await screenLocked()) return ctx.skip();
+    // What reaches the main process is what counts. Each kept as "channel:words".
+    const said = () => b.app.evaluate(() => (globalThis as { said?: string[] }).said ?? []);
+    await b.app.evaluate(({ ipcMain }: typeof Electron) => {
+      const all: string[] = ((globalThis as { said?: string[] }).said = []);
+      for (const ch of ['bar:submit', 'bar:accept-offer', 'bar:resume', 'bar:stop']) ipcMain.prependListener(ch, (_e, m?: { text?: string }) => void all.push(m?.text ? `${ch}:${m.text}` : ch));
+    });
+    const ask = async (v: BarView) => {
+      await b.barView(view());
+      if (!(await measure(bar)).open) await bar.click('#pill-main');
+      await waitFor('the panel', async () => (await measure(bar)).open);
+      await b.barView(v);
+      await bar.focus('#ask');
+      await bar.waitForTimeout(700); // a key right after another is typing, not an answer
+    };
+    const question = view({ status: 'Needs you', tone: 'warn', message: 'The pin is on Turkey. Should I press Guess?', asking: true });
+
+    await ask(question);
+    expect(await bar.isVisible('#yes')).toBe(true);
+    expect(await bar.textContent('#hint')).toBe('Press Y or N, or type an answer');
+    await snap('answer-1-question');
+    await bar.keyboard.press('y');
+    await waitFor('the yes', async () => (await said()).at(-1) === 'bar:submit:yes');
+
+    await ask(question);
+    await bar.keyboard.press('n');
+    await waitFor('the no', async () => (await said()).at(-1) === 'bar:submit:no');
+
+    // The first letter of a word is a word.
+    await ask(question);
+    const before = (await said()).length;
+    await bar.keyboard.type('yesterday', { delay: 60 });
+    await bar.waitForTimeout(700);
+    expect(await bar.inputValue('#ask')).toBe('yesterday');
+    expect((await said()).length).toBe(before);
+    await bar.fill('#ask', '');
+
+    // A question that needs words has no yes and no.
+    await ask(view({ status: 'Needs you', tone: 'warn', message: 'Which one did you mean?', asking: true }));
+    expect(await bar.isVisible('#yes')).toBe(false);
+
+    await ask(view({ status: 'Needs you', tone: 'warn', message: 'This needs the real pointer.', offer: { label: 'Switch to Drive mode', request: 'x', tried: [] } }));
+    expect(await bar.textContent('#offer')).toMatch(/Switch to Drive mode\s*Y/);
+    await snap('answer-2-offer');
+    await bar.keyboard.press('y');
+    await waitFor('the offer to be taken', async () => (await said()).at(-1) === 'bar:accept-offer');
+
+    await ask(view({ busy: true, paused: true, status: 'Paused', tone: 'neutral' }));
+    await snap('answer-3-paused');
+    await bar.keyboard.press('y');
+    await waitFor('it to carry on', async () => (await said()).at(-1) === 'bar:resume');
+    await b.barView(view());
+    await bar.keyboard.press('Escape');
+  });
+
   it('hands back a task it could not finish, with what was tried and three choices', async (ctx) => {
     if (await screenLocked()) return ctx.skip();
     const timeline = { task: 't-back', request: 'Turn on captions', rows: rows(2), canSnapBack: true, snapping: false, snapped: null };
@@ -301,7 +357,8 @@ describe.skipIf(!ENABLED)('the pill, in Bungee itself', () => {
     expect(await bar.locator('#tried-rows li').allInnerTexts()).toHaveLength(2);
     expect(await bar.textContent('#tried-rows')).toContain('Nothing changed.');
     const choices = () => bar.locator('#status .actions .btn:visible').allInnerTexts();
-    expect(await choices()).toEqual(['Try another way', 'Snap back', 'I’ll take it from here', 'Report…']);
+    // Two of them show the key that does the same.
+    expect((await choices()).map((t) => t.replace(/\s+/g, ' '))).toEqual(['Try another way Y', 'Snap back', 'I’ll take it from here N', 'Report…']);
     // Nothing is said of the model unless there is something to say.
     expect(await bar.isVisible('#beyond')).toBe(false);
     await b.barView({ ...failed, hint: 'Long tasks are hard for this model.' });
@@ -311,7 +368,7 @@ describe.skipIf(!ENABLED)('the pill, in Bungee itself', () => {
     expect(await bar.isVisible('#tl-snap')).toBe(false);
     // Nothing to put back: two choices, and the report.
     await b.barView({ ...failed, timeline: { ...timeline, canSnapBack: false } });
-    await waitFor('two choices', async () => (await choices()).join() === ['Try another way', 'I’ll take it from here', 'Report…'].join());
+    await waitFor('two choices', async () => (await choices()).map((t) => t.replace(/\s+/g, ' ')).join() === ['Try another way Y', 'I’ll take it from here N', 'Report…'].join());
     // A finished task has none of it.
     await b.barView(view({ status: 'Done', tone: 'good', message: 'Captions are on.', timeline }));
     await waitFor('no choices', async () => (await choices()).length === 0);

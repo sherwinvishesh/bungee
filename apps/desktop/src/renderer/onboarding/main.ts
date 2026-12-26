@@ -118,6 +118,8 @@ function isDone(n: number): boolean {
       return heard || noVoice;
     case PRACTISE:
       return JOBS.every((j) => practised.has(j));
+    case READY:
+      return false;
     default:
       return true;
   }
@@ -127,7 +129,7 @@ function isDone(n: number): boolean {
 function left(): string {
   if (step === SWITCHES) return canAct() ? 'One more: Screen Recording.' : 'Waiting for Accessibility.';
   if (step === VOICE) return speechReady() ? (micOk() ? 'Say something, so you know it hears you.' : 'Allow the microphone.') : 'Get the listener first.';
-  if (step === PRACTISE) return `${JOBS.filter((j) => practised.has(j)).length} of ${JOBS.length} done.`;
+  if (step === PRACTISE) return `${JOBS.filter((j) => practised.has(j)).length} of ${JOBS.length} done. You can skip this.`;
   return '';
 }
 
@@ -142,13 +144,16 @@ function paint(): void {
   for (const li of document.querySelectorAll<HTMLElement>('.plan li')) li.classList.toggle('done', isDone(Number(li.dataset.plan)));
   back.hidden = step === HELLO || guide.for === 'switches';
   // The brain is tried when Continue is pressed; the other steps show for themselves whether they are done.
-  const ok = step === BRAIN ? brain !== null : isDone(step);
+  // Practice is there for whoever wants it, and never in the way.
+  const ok = step === BRAIN ? brain !== null : step === PRACTISE || step === READY || isDone(step);
   next.disabled = busy || !ok;
-  next.textContent = step === HELLO ? (guide.at > 0 ? 'Carry on' : 'Start') : step === READY || guide.for === 'switches' ? 'Done' : 'Continue';
-  if (step !== BRAIN && step !== READY) say(navMsg, ok ? '' : left());
+  next.textContent = step === HELLO ? (guide.at > 0 ? 'Carry on' : 'Start') : step === READY || guide.for === 'switches' ? 'Done' : step === PRACTISE && !isDone(PRACTISE) ? 'Skip practice' : 'Continue';
+  if (step !== BRAIN && step !== READY) say(navMsg, ok && step !== PRACTISE ? '' : isDone(step) ? '' : left());
 }
 
 let busy = false;
+/** The person is past the switches, so the step they were on last time no longer matters. */
+let passed = false;
 
 function show(n: number): void {
   step = Math.max(HELLO, Math.min(READY, n));
@@ -182,7 +187,10 @@ async function advance(): Promise<void> {
       return;
     }
     // A guide taken up again goes on where the person was. What already works is still shown, and is quick to pass.
-    show(step === HELLO && guide.at > HELLO && guide.at < READY ? (canAct() ? guide.at : SWITCHES) : step + 1);
+    // After an update only the switches are off, so they are followed by the step the person was on.
+    const was = guide.at > SWITCHES && guide.at < READY ? guide.at : 0;
+    show(step === HELLO && was && isDone(SWITCHES) ? was : step === SWITCHES && was > step + 1 && !passed ? was : step + 1);
+    if (step > SWITCHES) passed = true;
   } catch (err) {
     say(navMsg, plain(err), 'bad');
   } finally {

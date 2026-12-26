@@ -3,6 +3,7 @@
 // in a few words. Click it, or press the shortcut, and it opens into a panel to type,
 // see the steps and snap back.
 
+import { AnswerKeys, isYesNo, SETTLE_MS } from '../../shared/answer';
 import type { BackResult, BarView, ModeName, StepMark, TalkAction, TimelineRow, TimelineView, VoiceResult } from '../../shared/ipc';
 import { speak } from '../shared/speak';
 import { MODE_WORDS, pillFace, pillWords, type Face, type VoiceShow } from './face';
@@ -56,6 +57,10 @@ const step = $<HTMLElement>('step');
 const message = $<HTMLElement>('message');
 const beyond = $<HTMLElement>('beyond');
 const offer = $<HTMLButtonElement>('offer');
+const offerText = $('offer-text');
+const yes = $<HTMLButtonElement>('yes');
+const no = $<HTMLButtonElement>('no');
+const stopKey = $('stop-key');
 const tried = $<HTMLElement>('tried');
 const triedRows = $<HTMLUListElement>('tried-rows');
 const handSnap = $<HTMLButtonElement>('hand-snap');
@@ -166,7 +171,10 @@ function render(v: BarView): void {
   // A task that was not finished comes back to the person with three choices.
   const back = v.busy ? null : v.offer;
   offer.hidden = handOver.hidden = report.hidden = !back;
-  offer.textContent = back?.label ?? '';
+  offerText.textContent = back?.label ?? '';
+  const plainYes = answers(v) === 'question';
+  yes.hidden = no.hidden = !plainYes;
+  stopKey.hidden = !(v.busy && v.paused);
   handSnap.hidden = !back || !v.timeline?.canSnapBack || v.timeline.snapped !== null;
   tried.hidden = !back?.tried.length;
   triedRows.replaceChildren(
@@ -191,7 +199,7 @@ function render(v: BarView): void {
 
   keys.hidden = !v.shortcutProblem;
   keysText.textContent = v.shortcutProblem ?? '';
-  hint.textContent = v.busy ? 'Esc twice, anywhere, stops' : v.voice.on ? `Enter to start · Hold ${TALK_KEY} to talk · Esc to close` : `Enter to start · Esc to close · ${v.shortcut}`;
+  hint.textContent = answers(v) ? 'Press Y or N, or type an answer' : v.busy ? 'Esc twice, anywhere, stops' : v.voice.on ? `Enter to start · Hold ${TALK_KEY} to talk · Esc to close` : `Enter to start · Esc to close · ${v.shortcut}`;
   talk.hidden = !v.voice.on;
   talk.title = v.voice.ready ? `Hold to talk, or hold ${TALK_KEY} in any app` : 'Push-to-talk needs the speech model. Download it in Settings, under Voice.';
   talk.setAttribute('aria-label', v.voice.ready ? 'Hold to talk' : 'Hold to talk (needs the speech model)');
@@ -630,6 +638,50 @@ function fit(): void {
   need = { width, height };
   bungee.resize(width, height, open, resting);
 }
+
+// ---------------------------------------------------------------------------
+// Y and N answer whatever Bungee waits for, so no mouse is needed.
+
+/** What a yes or a no would answer now. */
+function answers(v: BarView | null): 'pause' | 'offer' | 'question' | null {
+  if (!v) return null;
+  if (v.busy) return v.paused ? 'pause' : null;
+  if (v.offer) return 'offer';
+  return v.asking && isYesNo(v.message) ? 'question' : null;
+}
+function answer(a: 'yes' | 'no'): void {
+  const to = answers(view);
+  if (to === 'pause') return a === 'yes' ? bungee.resume() : bungee.stop();
+  if (to === 'offer') return a === 'yes' ? bungee.acceptOffer() : letGo();
+  if (to === 'question') bungee.submit(a);
+}
+yes.addEventListener('click', () => answer('yes'));
+no.addEventListener('click', () => answer('no'));
+
+const answerKeys = new AnswerKeys();
+/** A letter that may be an answer or the first of a word: "y" on its own, or "yesterday". */
+let letterHeld: { key: string; timer: number } | null = null;
+window.addEventListener('keydown', (e) => {
+  if (letterHeld) {
+    // More came: it was typing, so the letter goes where it was meant to.
+    clearTimeout(letterHeld.timer);
+    ask.value = letterHeld.key + ask.value;
+    letterHeld = null;
+    caretToEnd();
+    return;
+  }
+  if (!open || !answers(view) || ask.value || e.isComposing) return;
+  const move = answerKeys.press(e, performance.now(), true);
+  if (e.key === 'Escape' || (move !== 'yes' && move !== 'no')) return;
+  e.preventDefault();
+  letterHeld = {
+    key: e.key,
+    timer: window.setTimeout(() => {
+      letterHeld = null;
+      answer(move);
+    }, SETTLE_MS),
+  };
+}, true);
 
 ask.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.isComposing) {

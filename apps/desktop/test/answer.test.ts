@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AnswerKeys, plainAnswer, QUIET_BEFORE_MS, type AnswerKey } from '../src/shared/answer';
+import { AnswerKeys, isYesNo, plainAnswer, QUIET_BEFORE_MS, type AnswerKey } from '../src/shared/answer';
 
 const key = (k: string, o: Partial<AnswerKey> = {}): AnswerKey => ({ key: k, code: /^[a-z]$/i.test(k) ? `Key${k.toUpperCase()}` : k, repeat: false, ctrlKey: false, metaKey: false, altKey: false, ...o });
 /** The prompt has been up for a while, and nothing has been typed. */
@@ -87,5 +87,12 @@ describe('yes and no in words', () => {
 
   it('leaves anything longer alone, and anything that is neither', () => {
     for (const t of ['yes and send it to Priya', 'no open Calculator', 'nobody', 'yesterday', 'stop', '', 'open notes', 'ok computer']) expect(plainAnswer(t)).toBe(null);
+  });
+});
+
+describe('a question that Y or N answers', () => {
+  it('is told from one that needs words', () => {
+    for (const q of ['Should I press Guess now?', 'I found two files. Do you want me to delete the older one?', 'Is this the right account?', 'The page is open. Shall I go on?', 'So, would you like me to send it?', 'Do you want “Tea or coffee” opened?', 'Continue?']) expect(isYesNo(q), q).toBe(true);
+    for (const q of ['Which one did you mean?', 'What time should I set?', 'Do you want tea or coffee?', 'Should I use Monday or Tuesday?', 'Could not find it.', 'Is it done? Which file next?', '']) expect(isYesNo(q), q).toBe(false);
   });
 });
