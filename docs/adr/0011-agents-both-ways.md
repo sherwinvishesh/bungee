@@ -27,7 +27,8 @@ People should be able to type in the coding agent they have and let Bungee do it
 | Antigravity | A stand-in made from its documentation. **Never run** |
 | An agent-led job on a real screen | **Never run** |
 | The Mac app from the package, with the real downloads | Byte for byte the app that was built; the signature holds |
-| The Windows and both Linux apps from the package | Byte for byte the apps that were built, put together on a Mac. **Never run** on such a computer |
+| The Linux app for ARM from the package, in a container (Debian 13, Xvfb, Openbox), with the real downloads | Pass: installed in 18 s for an ordinary user. An agent's first call opened Bungee, and it led a job in the text editor Mousepad, which was snapped back. Uninstalling left nothing but the settings |
+| The Windows app and the Linux app for Intel from the package | Byte for byte the apps that were built, put together on a Mac. **Never run** |
 
 ## Consequences
 

@@ -58,6 +58,8 @@ On 25 December 2026: Debian 13 for ARM, a screen in memory (Xvfb), the Openbox w
 - **What it must not do:** it typed into no password field and told the model nothing that was in one, did nothing in an app on the excluded list and told the model nothing about it, and did nothing in its own window.
 - **What a person does:** N and Y in the approval prompt, Enter alone counts as no, Esc twice stops a task while another app is in front, and Bungee waits when the person types.
 
+On 26 December, in the same kind of container with a network: `npx bungee-irci`'s package installed the app for an ordinary user, with its real downloads, in 18 seconds. A coding agent's first call opened Bungee, wrote a line in Mousepad and put it back. Uninstalling left nothing but the settings.
+
 ## What has never been run
 
 - anything on a real Linux computer, and any real desktop: GNOME, KDE, Cinnamon, MATE, Xfce

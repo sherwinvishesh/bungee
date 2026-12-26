@@ -903,7 +903,7 @@ function render(v: SettingsView): void {
   view = v;
   const m = v.model;
   inUse.className = `in-use chip ${m.problem ? 'problem' : m.where === 'this-computer' ? 'local' : m.where === 'none' ? '' : 'cloud'}`;
-  inUseText.textContent = m.problem ? `${m.label}: ${m.problem}` : `In use: ${m.label}`;
+  inUseText.textContent = m.problem ? (m.problem.startsWith(m.label) ? m.problem : `${m.label}: ${m.problem}`) : `In use: ${m.label}`;
   inUse.title = inUseText.textContent;
   if (first) pick(v.choice.kind, false);
   else {

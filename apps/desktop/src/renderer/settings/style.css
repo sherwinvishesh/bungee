@@ -144,7 +144,7 @@ body { display: flex; flex-direction: column; overflow: hidden; font-size: 13.5p
 .perm-stuck[hidden] { display: none; }
 .perm { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); }
 .perm .help { margin-top: 2px; }
-#agents .perm { grid-template-columns: 1fr auto; }
+#agents .perm .btn { min-width: 116px; }
 #agents-msg { margin-top: 10px; }
 .cmdline { font-family: var(--mono); font-size: 12px; user-select: all; overflow-wrap: anywhere; }
 
