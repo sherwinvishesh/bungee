@@ -45,18 +45,22 @@
 <p>The same command opens Bungee once it is installed.</p>
 <h2 id="the-first-launch">The first launch</h2>
 <ul><li><strong>Nothing happens for about half a minute.</strong> macOS checks a new app before it starts it. That took about 34 seconds here. Later launches take under half a second.</li><li><strong>macOS says it can’t check the developer.</strong> Bungee isn’t signed with an Apple Developer ID yet. This usually appears only for a zip you downloaded in a browser. Open System Settings › Privacy &amp; Security, find the line about Bungee and choose <strong>Open Anyway</strong>.</li></ul>
+<h2 id="the-set-up-guide">The set-up guide</h2>
+<p>A guide opens after a new install. It takes about three minutes and goes one step at a time. Each step has to work before the next.</p>
+<ol><li><strong>Switches.</strong> Bungee opens the right settings page, you turn the switch on, and the guide notices by itself.</li><li><strong>Brain.</strong> Choose where the model runs. Bungee asks it for one tiny answer before you go on.</li><li><strong>Voice.</strong> Download the listener, allow the microphone, and say something. You see what it heard. You can choose to type instead.</li><li><strong>Practice.</strong> Four tiny jobs in Bungee’s own practice app: press a button, fill in a form, take it all back, and say no.</li><li><strong>Ready.</strong> The keys to remember, and whether Bungee works beside you or with your pointer.</li></ol>
+<p>You can use it with the keyboard alone. <strong>Finish later</strong> closes it, and it carries on where you were the next time Bungee opens. To see it again, choose <strong>Set up Bungee again…</strong> from the menu-bar icon.</p>
 <h2 id="give-it-two-permissions">Give it two permissions</h2>
-<p>Bungee opens the right settings pane. You turn the switch on.</p>
+<p>The guide’s first step. Bungee opens the right settings pane, and you turn the switch on.</p>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table><thead><tr><th scope="col">Permission</th><th scope="col">What it is for</th><th scope="col">Without it</th></tr></thead><tbody><tr><td><strong>Accessibility</strong></td><td>Reading and pressing controls in your apps</td><td>Bungee can’t act</td></tr><tr><td><strong>Screen Recording</strong></td><td>A picture of the window it is working in, when the controls can’t be read</td><td>Bungee works from the list of controls only</td></tr><tr><td><strong>Microphone</strong></td><td>Hearing you, only while you hold the talk key</td><td>Typing still works</td></tr></tbody></table></div>
-<p>If a switch is on but Bungee still says Off, macOS is holding the switch for an older copy. Press <strong>Reset</strong> under Permissions in Bungee’s Settings.</p>
+<p>If a switch is on but Bungee still says Off, macOS is holding the switch for an older copy. Press <strong>Clear the old one</strong> in the guide, or <strong>Reset</strong> under Permissions in Bungee’s Settings.</p>
 <h2 id="choose-a-model">Choose a model</h2>
-<p>The first-run window asks where the model runs.</p>
+<p>The guide asks where the model runs.</p>
 <ul><li><strong>On this computer</strong>, through Ollama or LM Studio. No key, and nothing leaves your Mac. Small models are slow and weak on longer tasks.</li><li><strong>A cloud model</strong>, with your own API key. Paste it in Bungee, never in a chat.</li><li><strong>None yet.</strong> Instant commands such as “scroll down” work without a model. So does a <a href="coding-agents.html">coding agent</a> you connect.</li></ul>
 <p><a href="models.html">Models</a> compares them.</p>
 <h2 id="update-or-remove-it">Update or remove it</h2>
 <p>Update to the newest version:</p>
 <div class="d-code"><div class="d-code-h">Terminal</div><pre tabindex="0"><code>npx bungee-irci@latest install</code></pre></div>
-<p>macOS may ask for the two permissions again after an update.</p>
+<p>macOS may ask for the two permissions again after an update. Bungee then opens the guide at the switches and nothing else.</p>
 <p>Remove the app:</p>
 <div class="d-code"><div class="d-code-h">Terminal</div><pre tabindex="0"><code>npx bungee-irci uninstall</code></pre></div>
 <p>Remove the app, your settings, saved keys, the journal and the speech model:</p>
@@ -71,7 +75,7 @@ open &quot;build/Bungee Dev.app&quot;</code></pre></div>
 <nav class="d-near" aria-label="Next and previous"><a class="d-prev" href="index.html"><span>Before this</span><b>Overview</b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8.5 4l4 4-4 4"/></svg></a><a class="d-next" href="first-task.html"><span>Next</span><b>Your first task</b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8.5 4l4 4-4 4"/></svg></a></nav>
 <p class="fine d-edit"><a href="https://github.com/sherwinvishesh/bungee/blob/main/docs/guide/install.md">See or edit this page on GitHub</a></p>
 </main>
-<aside class="d-toc"><nav aria-label="On this page"><p class="d-side-h">On this page</p><ul><li><a href="#install-it">Install it</a></li><li><a href="#the-first-launch">The first launch</a></li><li><a href="#give-it-two-permissions">Give it two permissions</a></li><li><a href="#choose-a-model">Choose a model</a></li><li><a href="#update-or-remove-it">Update or remove it</a></li><li><a href="#build-it-yourself">Build it yourself</a></li></ul></nav></aside>
+<aside class="d-toc"><nav aria-label="On this page"><p class="d-side-h">On this page</p><ul><li><a href="#install-it">Install it</a></li><li><a href="#the-first-launch">The first launch</a></li><li><a href="#the-set-up-guide">The set-up guide</a></li><li><a href="#give-it-two-permissions">Give it two permissions</a></li><li><a href="#choose-a-model">Choose a model</a></li><li><a href="#update-or-remove-it">Update or remove it</a></li><li><a href="#build-it-yourself">Build it yourself</a></li></ul></nav></aside>
 </div>
 
 <footer class="foot">

@@ -16,16 +16,17 @@ Start with `bungee doctor`. It checks the common causes below and prints a fix f
 ## Bungee says it cannot see or act
 
 - **"Accessibility is off."** Run `bungee permissions open accessibility`, or press Open settings in Bungee. The first press shows the system's own request; its button opens the pane. Turn on Bungee there.
-- **Bungee is on in the Accessibility list, but Bungee still says Off.** Bungee isn't notarized, so macOS knows each build by a hash of its signature. After an update or a rebuild, the switch in the list still belongs to the old copy and means nothing to the new one. Turning it off and on does not help. Press Reset under Permissions in Bungee's Settings (or on the permissions step of the first-run guide). It removes only Bungee's own old entry with the system's `tccutil reset`, then the system asks again and you turn Bungee on. By hand: select Bungee in the list, press the minus button, then press Open settings in Bungee and turn the new entry on.
+- **Bungee is on in the Accessibility list, but Bungee still says Off.** Bungee isn't notarized, so macOS knows each build by a hash of its signature. After an update or a rebuild, the switch in the list still belongs to the old copy and means nothing to the new one. Turning it off and on does not help. Press Reset under Permissions in Bungee's Settings (or the same button in the set-up guide). It removes only Bungee's own old entry with the system's `tccutil reset`, then the system asks again and you turn Bungee on. By hand: select Bungee in the list, press the minus button, then press Open settings in Bungee and turn the new entry on.
 - **Two windows at once when asking for a permission.** Fixed: Bungee now shows the system's request the first time and opens the pane only on later presses.
 - **It works from names only and misses things drawn in a picture.** Screen Recording is off, or Settings › What leaves › Screenshots is set to Never. Small local models also cannot click from a picture alone; a larger or cloud model can.
 - **"The screen is locked."** Bungee refuses every action while the screen is locked, so typed keys can never reach the lock screen. Unlock it and ask again.
 - **A step "needs the real pointer".** Dragging, double-clicking, and controls that appear only under the pointer can't be used from the background. Bungee tries another way first. If it offers Drive mode, click the offer to run the same task again with the real pointer.
 - **A shortcut "needs Drive mode".** An app in the background often ignores key presses, and its document commands (Undo, Select All) are greyed out until it is in front. Switch to Drive mode for that task, or bring the app forward.
+- **Everything happens twice, or a click is followed by a search.** Two Bungees are running, the installed app and a development build. The installed app now closes a development build when it starts. To check, look for both "Bungee" and "Bungee Dev" in Activity Monitor.
 
 ## The model
 
-- **"No model yet."** Choose one in Settings › Model or onboarding.
+- **"No model yet."** Choose one in Settings › Model or the set-up guide.
 - **Local model not found.** Bungee looks for Ollama on 127.0.0.1:11434 and LM Studio on 127.0.0.1:1234. Start the server, then run `bungee models list`. Pull a small vision model with `ollama pull qwen3-vl:2b-instruct`.
 - **A small local model fills in one field per turn, or asks for help.** That is the limit of a 2-billion-parameter model. A larger local model (4B or 8B) or a cloud model does better; see the Benchmark section of the README.
 - **"The key was refused."** The provider rejected it. Bungee does not retry with a rejected key. Paste a new one in Settings › Model or with `bungee key <provider>`.

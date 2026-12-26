@@ -13,7 +13,7 @@ The first version. What works, and how well it was checked, is in the README's s
 - More than 30 instant commands that run with no model: scrolling, pages, tabs, zoom, back and forward, find, windows, opening and switching apps, "click <name>", "stop" and "snap back".
 - Menus are read and used by name, a slow button is never pressed twice, and a spoken word that sounds like an open app ("crown" for Chrome) is taken as that app.
 - A misheard word is also compared with the words on the screen, but never to decide who something is sent to. The model thinks a little before each step, a greyed-out button is given a moment to wake up, and a wait ends as soon as the screen is ready.
-- One model per task, chosen in Settings or onboarding. Supported: Ollama and LM Studio on this computer, any OpenAI-compatible server, OpenAI, Anthropic and Gemini with your own key. Keys are kept in `keys.env` in Bungee's app-data folder, readable only by you, so there is no password prompt; the Keychain lock is an option in Settings.
+- One model per task, chosen in Settings or the set-up guide. Supported: Ollama and LM Studio on this computer, any OpenAI-compatible server, OpenAI, Anthropic and Gemini with your own key. Keys are kept in `keys.env` in Bungee's app-data folder, readable only by you, so there is no password prompt; the Keychain lock is an option in Settings.
 - Screenshots go to a model only when the window's controls cannot be read and the model can see. Password fields are painted black.
 - Safety rules in code: never, always ask (send, pay, publish, delete for good, grant, accept terms, create an account, and more, in 18 languages), risk rules, and three approval levels. An approval is checked again just before acting. Press Y to allow or N to refuse, so no mouse is needed; a Y in the middle of typing doesn't count, and with spoken replies on, Bungee reads the question aloud. Enter also asks first when it follows typing in a box Bungee can't read, because that box may be a terminal.
 - While it types, Bungee looks before each key at where it would land. It stops if a password field takes the keyboard, another app comes to the front, or you stop it. A button that disappears when pressed is never looked for and pressed again.
@@ -23,7 +23,12 @@ The first version. What works, and how well it was checked, is in the README's s
 - "Report a bad run" saves a file you can read first, without the text you wrote, pictures or anything sent.
 - File tools, only inside folders you approve, with replaced files kept in a vault.
 - Push-to-talk with speech turned into text on this computer (Parakeet TDT 0.6B v2 through sherpa-onnx), downloaded from Settings.
-- Onboarding, Settings with "what leaves this computer", Diagnostics, and Bungee's own Playground for safe practice.
+- A set-up guide opens after every new install: two switches, a model, your voice, four practice jobs and what to remember. Each step has to work before the next, it picks up where you left it, and "Set up Bungee again…" in the menu bar opens it any time. After an update it shows only the switches macOS turned off.
+- Only one Bungee runs at a time. A development build makes way for the installed app, so one spoken request is never done twice.
+- A picture for what has no list: maps, games and drawings are looked at, and the model can ask to look. After the same few steps go round without getting anywhere, Bungee says so to the model and shows it the screen.
+- After a click on a link, Bungee waits for the page and says which one opened, so it doesn't search for something it has just clicked.
+- A button whose name fills in while it is being pressed (a price that loads) is recognised as the same button.
+- Settings with "what leaves this computer", Diagnostics, and Bungee's own Playground for safe practice.
 - After a key is saved, setup and Settings send one tiny request to the provider, so a wrong key or an account with no credit shows at once. If the provider can't be reached, they say the key couldn't be checked, not that it works.
 
 ### Command line and other agents

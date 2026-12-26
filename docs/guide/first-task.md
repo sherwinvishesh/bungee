@@ -4,7 +4,7 @@ Bungee sits as a small pill at the bottom of the screen. Tell it what you want, 
 
 ## Talk or type
 
-- **Talk.** Hold **⌥ Option** in any app, say what you want, and let go. The first time, Bungee offers a one-time 661 MB speech model in Settings › Voice. After that your voice becomes text on your Mac and is never saved or sent.
+- **Talk.** Hold **⌥ Option** in any app, say what you want, and let go. This needs a one-time 661 MB speech model, from the set-up guide or Settings › Voice. After that your voice becomes text on your Mac and is never saved or sent.
 - **Type.** Press **⌘⇧Space** or click the pill, type, and press Enter.
 
 The pill shows what it heard, then what it is doing.

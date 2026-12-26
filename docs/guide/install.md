@@ -17,9 +17,21 @@ The same command opens Bungee once it is installed.
 - **Nothing happens for about half a minute.** macOS checks a new app before it starts it. That took about 34 seconds here. Later launches take under half a second.
 - **macOS says it can't check the developer.** Bungee isn't signed with an Apple Developer ID yet. This usually appears only for a zip you downloaded in a browser. Open System Settings › Privacy & Security, find the line about Bungee and choose **Open Anyway**.
 
+## The set-up guide
+
+A guide opens after a new install. It takes about three minutes and goes one step at a time. Each step has to work before the next.
+
+1. **Switches.** Bungee opens the right settings page, you turn the switch on, and the guide notices by itself.
+2. **Brain.** Choose where the model runs. Bungee asks it for one tiny answer before you go on.
+3. **Voice.** Download the listener, allow the microphone, and say something. You see what it heard. You can choose to type instead.
+4. **Practice.** Four tiny jobs in Bungee's own practice app: press a button, fill in a form, take it all back, and say no.
+5. **Ready.** The keys to remember, and whether Bungee works beside you or with your pointer.
+
+You can use it with the keyboard alone. **Finish later** closes it, and it carries on where you were the next time Bungee opens. To see it again, choose **Set up Bungee again…** from the menu-bar icon.
+
 ## Give it two permissions
 
-Bungee opens the right settings pane. You turn the switch on.
+The guide's first step. Bungee opens the right settings pane, and you turn the switch on.
 
 | Permission | What it is for | Without it |
 |---|---|---|
@@ -27,11 +39,11 @@ Bungee opens the right settings pane. You turn the switch on.
 | **Screen Recording** | A picture of the window it is working in, when the controls can't be read | Bungee works from the list of controls only |
 | **Microphone** | Hearing you, only while you hold the talk key | Typing still works |
 
-If a switch is on but Bungee still says Off, macOS is holding the switch for an older copy. Press **Reset** under Permissions in Bungee's Settings.
+If a switch is on but Bungee still says Off, macOS is holding the switch for an older copy. Press **Clear the old one** in the guide, or **Reset** under Permissions in Bungee's Settings.
 
 ## Choose a model
 
-The first-run window asks where the model runs.
+The guide asks where the model runs.
 
 - **On this computer**, through Ollama or LM Studio. No key, and nothing leaves your Mac. Small models are slow and weak on longer tasks.
 - **A cloud model**, with your own API key. Paste it in Bungee, never in a chat.
@@ -47,7 +59,7 @@ Update to the newest version:
 npx bungee-irci@latest install
 ```
 
-macOS may ask for the two permissions again after an update.
+macOS may ask for the two permissions again after an update. Bungee then opens the guide at the switches and nothing else.
 
 Remove the app:
 

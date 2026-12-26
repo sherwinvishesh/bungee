@@ -329,7 +329,7 @@
     <div class="m-grid" id="m-grid">
       <div class="m-list" id="m-list">
         <h3 class="list-h">On this computer</h3>
-        <article class="m-card on" data-name="Ollama"><h4>Ollama <span class="st ok">Verified here</span></h4><dl><div><dt>Set it up</dt><dd>Install Ollama, then pick the model in Bungee’s first-run window. The default is <span class="mono">qwen3-vl:2b-instruct</span>.</dd></div><div><dt>What leaves your computer</dt><dd>Nothing.</dd></div><div><dt>Tested</dt><dd>Live tests and the benchmark. Weak on tasks of several steps.</dd></div></dl></article>
+        <article class="m-card on" data-name="Ollama"><h4>Ollama <span class="st ok">Verified here</span></h4><dl><div><dt>Set it up</dt><dd>Install Ollama, then pick the model in Bungee’s set-up guide. The default is <span class="mono">qwen3-vl:2b-instruct</span>.</dd></div><div><dt>What leaves your computer</dt><dd>Nothing.</dd></div><div><dt>Tested</dt><dd>Live tests and the benchmark. Weak on tasks of several steps.</dd></div></dl></article>
         <article class="m-card" data-name="LM Studio"><h4>LM Studio <span class="st part">Builds only</span></h4><dl><div><dt>Set it up</dt><dd>Start its server on 127.0.0.1:1234. Bungee finds it.</dd></div><div><dt>What leaves your computer</dt><dd>Nothing.</dd></div><div><dt>Tested</dt><dd>Against a stand-in server.</dd></div></dl></article>
         <h3 class="list-h">Cloud, with your own key</h3>
         <article class="m-card" data-name="OpenAI"><h4>OpenAI <span class="st ok">Verified here</span></h4><dl><div><dt>Set it up</dt><dd>Paste an API key in Settings, under Model.</dd></div><div><dt>What leaves your computer</dt><dd>The request, the window’s controls, sometimes a picture of that window.</dd></div><div><dt>Tested</dt><dd>Live, on simulated apps and on a real screen.</dd></div></dl></article>
@@ -535,8 +535,8 @@
         <h3 class="rise runs-h">What happens when you run it</h3>
         <ol class="runs rise">
           <li>It offers to download Bungee. Say yes and it checks the download, then installs into <span class="mono">~/Applications</span> for your user only.</li>
-          <li>macOS asks for two permissions: Accessibility, to read and press controls, and Screen Recording, only for pictures of the window Bungee is working in. Bungee opens the right pane; you flip the switch. The first time you talk to it, macOS also asks for the Microphone.</li>
-          <li>You pick a model. One on your Mac through Ollama needs no key: choose “On this computer” in the first-run window. A cloud model takes your own API key, pasted in Settings, under Model.</li>
+          <li>A guide opens and goes one step at a time. macOS asks for two permissions: Accessibility, to read and press controls, and Screen Recording, only for pictures of the window Bungee is working in. Bungee opens the right pane; you flip the switch. The first time you talk to it, macOS also asks for the Microphone.</li>
+          <li>You pick a model. One on your Mac through Ollama needs no key: choose “On this computer” in the set-up guide. A cloud model takes your own API key, pasted in Settings, under Model.</li>
           <li>Bungee sits as a small pill at the bottom of the screen. Hold ⌥ and say what you want, or click the pill and type. Voice needs a one-time 661 MB speech model download. After that it never needs the network. <span class="st part">Builds only:</span> <span class="fine">the pill and the key are tested in Bungee’s own window, not yet by a person on a real screen.</span></li>
         </ol>
         <p class="rise">The app is not signed with an Apple Developer ID yet. The first launch of a new build waits about 34 seconds while macOS checks it. Later launches take under half a second.</p>
