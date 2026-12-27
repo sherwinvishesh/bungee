@@ -119,22 +119,35 @@ export async function doctor(p: DoctorProbes): Promise<DoctorCheck[]> {
     );
     const ax = app.permissions?.accessibility;
     const sr = app.permissions?.screenRecording;
+    // "Off" is a claim about a switch in System Settings. When the switch could not be read, that is what is said.
+    const unread = (v: string | undefined): boolean => !app.permissions || v === 'unknown' || (!app.helper && v !== 'granted');
+    const cantTell = (id: 'accessibility' | 'screen-recording', title: string): DoctorCheck => ({
+      id,
+      title,
+      state: 'warn',
+      detail: app.helper ? 'Could not be read just now, so Bungee cannot tell whether it is on.' : 'Could not be read, because the desktop helper is not running. Bungee cannot tell whether it is on.',
+      fix: `bungee permissions open ${id}, to see the switch for yourself. Then run bungee doctor again.`,
+    });
     if (p.os === 'mac') {
       add(
-        ax === 'granted'
+        unread(ax)
+          ? cantTell('accessibility', 'Accessibility')
+          : ax === 'granted'
           ? { id: 'accessibility', title: 'Accessibility', state: 'ok', detail: 'On: Bungee can read controls and act.' }
           : { id: 'accessibility', title: 'Accessibility', state: 'bad', detail: 'Off: Bungee can neither read the screen’s controls nor act.', fix: 'bungee permissions open accessibility, then turn on Bungee. Already on there? That switch belongs to an older copy of Bungee: press Reset under Permissions in Bungee’s Settings, or remove Bungee from the list with the minus button, then turn it on again.' },
       );
       add(
-        sr === 'granted'
+        unread(sr)
+          ? cantTell('screen-recording', 'Screen Recording')
+          : sr === 'granted'
           ? { id: 'screen-recording', title: 'Screen Recording', state: 'ok', detail: 'On: a picture can go to a model that can see, when the control list is too thin.' }
           : { id: 'screen-recording', title: 'Screen Recording', state: 'warn', detail: 'Off: Bungee works from the list of controls only, which is enough for most apps.', fix: 'bungee permissions open screen-recording' },
       );
     }
     const m = app.model;
     if (!m) add({ id: 'model', title: 'Model', state: 'warn', detail: 'The engine has not reported its model yet.' });
-    else if (m.problem) add({ id: 'model', title: 'Model', state: 'bad', detail: `${m.label}: ${m.problem}`, fix: 'Open Settings › Model, or run bungee model to see the choice.' });
-    else add({ id: 'model', title: 'Model', state: 'ok', detail: m.where === 'this-computer' ? (m.label.includes('on this computer') ? m.label : `${m.label}, on this computer`) : `${m.label}, sends to ${m.endpoint}` });
+    else if (m.problem) add({ id: 'model', title: 'Model', state: 'bad', detail: `${m.label || 'The model'}: ${m.problem}`, fix: 'Open Settings › Model, or run bungee model to see the choice.' });
+    else add({ id: 'model', title: 'Model', state: 'ok', detail: m.where === 'this-computer' ? ((m.label || '').includes('on this computer') ? m.label : `${m.label || 'A model'}, on this computer`) : `${m.label || 'A model'}, sends to ${m.endpoint}` });
     if (app.secureStorage === false)
       add({ id: 'keys', title: 'Key storage', state: 'warn', detail: 'No system keychain is available, so a key can only be kept until Bungee quits.', fix: p.os === 'linux' ? 'Install and unlock a keyring (GNOME Keyring or KWallet), then restart Bungee.' : undefined });
     if (app.shortcut?.problem) add({ id: 'shortcut', title: 'Shortcut', state: 'warn', detail: app.shortcut.problem, fix: 'Pick another shortcut in Settings › Behaviour.' });

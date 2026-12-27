@@ -47,13 +47,13 @@ interface Marker {
 
 /** True when the folder holds this model, checked when it was downloaded, with every file still the right size. */
 export async function isInstalled(m: SpeechModel, dir: string): Promise<boolean> {
-  let marker: Marker;
+  let marker: Marker | null;
   try {
-    marker = JSON.parse(await readFile(join(dir, MARKER), 'utf8')) as Marker;
+    marker = JSON.parse(await readFile(join(dir, MARKER), 'utf8')) as Marker | null;
   } catch {
     return false;
   }
-  if (marker.id !== m.id || marker.revision !== m.revision) return false;
+  if (!marker || typeof marker !== 'object' || marker.id !== m.id || marker.revision !== m.revision) return false;
   for (const f of m.files) {
     if (marker.files?.[f.name] !== f.sha256) return false;
     const s = await stat(join(dir, f.name)).catch(() => null);

@@ -131,6 +131,8 @@ export class SpeechService {
     this.recognizer?.unload();
     this.recognizer = null;
     await removeSpeechModel(this.model, this.dir);
+    // The model that would not load is gone, and so is the problem with it: it can be downloaded again.
+    this.loadProblem = null;
     return this.status();
   }
 
@@ -152,7 +154,10 @@ export class SpeechService {
       this.loadProblem = null;
       return this.recognizer;
     } catch (e) {
-      this.loadProblem = `The speech model could not be loaded: ${e instanceof Error ? e.message : String(e)}`;
+      // The library's own words are its whole configuration, over many lines. The bar and Settings show this as it is.
+      const said = (e instanceof Error ? e.message : String(e)).split('\n')[0]!.trim();
+      const why = said && said.length <= 120 && !/[{}[\]]|Config\b/.test(said) ? ` (${said.replace(/[.\s]+$/, '')})` : '';
+      this.loadProblem = `The speech model could not be loaded${why}. Remove it in Settings, under Voice, and download it again.`;
       throw new Error(this.loadProblem, { cause: e });
     }
   }
