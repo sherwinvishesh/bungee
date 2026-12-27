@@ -2020,11 +2020,25 @@ export class Engine {
   // Helpers.
 
   private async observe(r: Running): Promise<Snapshot> {
-    const snap = await this.d.driver.snapshot({
-      maxElements: Math.max(r.o.screen.maxElements * 3, 300),
-      timeoutMs: r.o.snapshotTimeoutMs, ...tryOut(r.o.flags),
-      ...(r.appPin ? { appId: r.appPin } : {}),
-    });
+    const read = (): Promise<Snapshot> =>
+      this.d.driver.snapshot({
+        maxElements: Math.max(r.o.screen.maxElements * 3, 300),
+        timeoutMs: r.o.snapshotTimeoutMs, ...tryOut(r.o.flags),
+        ...(r.appPin ? { appId: r.appPin } : {}),
+      });
+    let snap: Snapshot;
+    try {
+      snap = await read();
+    } catch (e) {
+      // One slow or unreadable answer is often an app that was busy for a moment. Bungee looks once
+      // more after a short wait, and only once: a second failure ends the task with an offer to try again.
+      if (!(e instanceof DriverError) || (e.code !== 'timeout' && e.code !== 'protocol')) throw e;
+      // A stop that came meanwhile wins: nothing more is asked of the desktop after it.
+      this.checkStopped(r);
+      await this.sleep(SECOND_LOOK_MS, r.ac.signal);
+      this.checkStopped(r);
+      snap = await read();
+    }
     this.checkStopped(r);
     r.look = look(snap);
     for (const t of codeTexts(snap)) r.codes.add(t);
@@ -2545,6 +2559,9 @@ function failureReason(r: ActionReceipt): string {
   if (r.reason === 'target-gone' && r.detail) return r.detail.replace(/^No /, 'no ').replace(/\.$/, '');
   return `${why[r.reason ?? 'driver-error'] ?? 'it failed'}${r.detail ? ` (${r.detail})` : ''}`;
 }
+
+/** How long Bungee waits before it looks at the screen a second time, after a look that was too slow or came back unreadable. */
+const SECOND_LOOK_MS = 300;
 
 /**
  * An unexpected error in words a person can use. Its own text can hold a file path, a method name or

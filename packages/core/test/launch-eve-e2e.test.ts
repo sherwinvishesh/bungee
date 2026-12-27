@@ -628,7 +628,7 @@ describe('launch eve: the control goes away or changes between the look and the 
     expect((await r.engine.run('Is the form empty?', FAST)).status).toBe('done');
   });
 
-  it.each([
+  const BAD_LOOKS = [
     { how: 'takes too long', fail: (d: FakeDesktop, timeoutMs: number): void => d.hangNext(timeoutMs), said: 'Bungee stopped because the app or the desktop helper took too long to answer.' },
     {
       how: 'comes back unreadable',
@@ -637,13 +637,20 @@ describe('launch eve: the control goes away or changes between the look and the 
       },
       said: 'Bungee stopped because the desktop helper gave an answer it could not use.',
     },
-  ])('a look at the screen that $how once ends the task in plain words, and the same request then goes through', async ({ fail, said }) => {
-    let breakNextLook = false;
+  ];
+
+  /** A desk whose looks at the screen go wrong `times` times in a row, from the look after the model's first reply. Counts every look from then on. */
+  function badLooks(times: number, fail: (d: FakeDesktop, timeoutMs: number) => void) {
+    let left = 0;
+    const count = { looks: 0, counting: false };
     const r = rig(
       [tripApp()],
       [
         (req, turn) => {
-          if (turn === 0) breakNextLook = true;
+          if (turn === 0) {
+            left = times;
+            count.counting = true;
+          }
           return fillOrFinish(req);
         },
       ],
@@ -651,22 +658,70 @@ describe('launch eve: the control goes away or changes between the look and the 
     );
     const snapshot = r.desk.snapshot.bind(r.desk);
     r.desk.snapshot = async (o) => {
-      if (breakNextLook) {
-        breakNextLook = false;
+      // Only whole looks at the window count here, not the small ones Bungee makes to check a step.
+      const whole = (o.maxElements ?? 0) >= 300;
+      if (whole && count.counting) count.looks += 1;
+      if (whole && left > 0) {
+        left -= 1;
         fail(r.desk, o.timeoutMs);
       }
       return snapshot(o);
     };
+    return { r, count, arm: (n: number) => (left = n) };
+  }
+
+  it.each(BAD_LOOKS)('a look at the screen that $how once is made again, and the task goes on to its end', async ({ fail }) => {
+    const { r } = badLooks(1, fail);
+    const res = await r.engine.run('Put Ada Lovelace in as the traveller.', { ...FAST, snapshotTimeoutMs: 40 });
+    expect(res).toMatchObject({ status: 'done', summary: 'Ada Lovelace is the traveller.' });
+    expect(res.offer).toBeUndefined();
+    expect(written(r, res.task)).toEqual([['fill', 'done']]);
+    expect(r.engine.busy).toBe(false);
+  });
+
+  it.each(BAD_LOOKS)('a look that $how twice running ends the task in plain words after exactly two looks, and the same request then goes through', async ({ fail, said }) => {
+    const { r, count } = badLooks(2, fail);
     const first = await r.engine.run('Put Ada Lovelace in as the traveller.', { ...FAST, snapshotTimeoutMs: 40 });
     expect(first).toMatchObject({ status: 'failed', summary: said, offer: 'again', steps: 1 });
     expectPlainWords(first);
     expect(first.cause).toBeTruthy();
+    // One look and one more, never a third: the wait is bounded.
+    expect(count.looks).toBe(2);
     expect(r.engine.busy).toBe(false);
-    // The step before the bad look was done and stays written down.
+    // The step before the bad looks was done and stays written down.
     expect(written(r, first.task)).toEqual([['fill', 'done']]);
 
     const again = await r.engine.run('Put Ada Lovelace in as the traveller.', { ...FAST, snapshotTimeoutMs: 40, retry: 'same' });
     expect(again).toMatchObject({ status: 'done', summary: 'Ada Lovelace is the traveller.' });
+  });
+
+  it('a stop that comes after a bad look keeps Bungee from looking again', async () => {
+    let failed = false;
+    const { r, count } = badLooks(1, () => {
+      failed = true;
+      throw new DriverError('timeout', 'the app did not answer in 40 ms');
+    });
+    const running = r.engine.run('Put Ada Lovelace in as the traveller.', { ...FAST, snapshotTimeoutMs: 40 });
+    await until(() => failed);
+    // Bungee is in its short wait before the second look.
+    await r.engine.stop('person');
+    const res = await running;
+    expect(res).toMatchObject({ status: 'stopped', stoppedBy: 'person' });
+    expect(count.looks).toBe(1);
+    // Nothing is asked of the desktop after the stop, however long one waits.
+    await sleep(450);
+    expect(count.looks).toBe(1);
+    expect(r.engine.busy).toBe(false);
+  });
+
+  it('a look that fails for a reason waiting can’t cure is not made again', async () => {
+    const { r, count } = badLooks(1, () => {
+      throw new DriverError('permission', 'not trusted for accessibility');
+    });
+    const res = await r.engine.run('Put Ada Lovelace in as the traveller.', { ...FAST, snapshotTimeoutMs: 40 });
+    expect(res.status).toBe('failed');
+    expect(res.summary).toMatch(/does not let it see or control apps/);
+    expect(count.looks).toBe(1);
   });
 
   it('puts back a step the app carried out but was too slow to confirm', async () => {
