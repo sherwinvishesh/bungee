@@ -50,7 +50,7 @@ The published launcher carries the SHA-256 of its release's list, and the list c
 
 ## 4. Publishing `bungee-irci` to npm
 
-The launcher downloads the Mac app from a GitHub release, so the app goes up first and npm last. One command does both, in that order.
+The package holds the app for every system, so an install needs nothing from GitHub. The GitHub release holds the source and the Mac app as a zip, for people who want those. It goes up first and npm last, and one command does both, in that order.
 
 You need `gh` logged in (`gh auth login`), npm logged in with two-factor authentication on (`npm login`), a public repository, everything committed, and a branch that contains everything on the repository's `main`.
 
@@ -92,9 +92,9 @@ node scripts/package.mjs
 node scripts/package.mjs --windows
 node scripts/package.mjs --linux
 node scripts/package.mjs --linux --arch arm64
-node scripts/pack-npm.mjs --version 0.0.3
-node scripts/check-release.mjs --package release/bungee-irci-0.0.3.tgz
-npm publish ./release/bungee-irci-0.0.3.tgz --access public
+node scripts/pack-npm.mjs --version 0.0.5
+node scripts/check-release.mjs --package release/bungee-irci-0.0.5.tgz
+npm publish ./release/bungee-irci-0.0.5.tgz --access public
 ```
 
 - Publishing makes the source in the package readable by everyone, whatever GitHub shows.
