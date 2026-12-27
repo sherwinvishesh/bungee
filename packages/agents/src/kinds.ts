@@ -62,12 +62,12 @@ const toml = (v: string | string[]): string => JSON.stringify(v);
 
 const ROLE = 'You do jobs in the apps on this computer, for the person who uses it, through the tools of Bungee. You have no other tools.';
 
+/** The switches without which Codex can't be kept to Bungee's tools. */
+const CODEX_NEEDS: readonly string[] = ['shell_tool'];
 /**
  * What Codex is started without: its shell, and everything else that is not Bungee's. Checked on Codex 0.180.0:
  * what is left is a closed box for scripts that can only call Bungee's tools, and a file tool the sandbox refuses.
  */
-/** The switches without which Codex can't be kept to Bungee's tools. */
-const CODEX_NEEDS: readonly string[] = ['shell_tool'];
 const CODEX_OFF = ['shell_tool', 'apps', 'view_image', 'multi_agent', 'multi_agent_v2', 'plugins', 'hooks', 'goals', 'browser_use', 'computer_use', 'in_app_browser', 'image_generation', 'memories'] as const;
 
 /** Ways of being signed in to Claude that Anthropic allows another app to run on. A Claude plan is not one of them. */

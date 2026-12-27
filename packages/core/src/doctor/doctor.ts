@@ -126,7 +126,8 @@ export async function doctor(p: DoctorProbes): Promise<DoctorCheck[]> {
       title,
       state: 'warn',
       detail: app.helper ? 'Could not be read just now, so Bungee cannot tell whether it is on.' : 'Could not be read, because the desktop helper is not running. Bungee cannot tell whether it is on.',
-      fix: `bungee permissions open ${id}, to see the switch for yourself. Then run bungee doctor again.`,
+      // The pane is opened through the helper, so with the helper down that would fail as well.
+      fix: app.helper ? `bungee permissions open ${id}, to see the switch for yourself. Then run bungee doctor again.` : 'Quit Bungee and open it again, then run bungee doctor again.',
     });
     if (p.os === 'mac') {
       add(

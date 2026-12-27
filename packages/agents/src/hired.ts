@@ -76,6 +76,8 @@ export class AgentProvider implements ModelProvider {
     if (asks && known) {
       this.switches = known.ok ? asks.read(known.out) : [];
       const missing = asks.needs.filter((s) => !this.switches!.includes(s));
+      // It did not say which switches it knows: that may pass, and is no reason to tell anyone to update.
+      if (missing.length && !known.ok) return `${this.spec.name} did not answer when Bungee asked which of its switches it knows, so Bungee can’t be sure of keeping it to its own tools and won’t start it. Try again in a moment. If it keeps happening, update ${this.spec.name}, or choose another brain in Settings › Model.`;
       // Started anyway, it would have tools of its own that Bungee could not take away.
       if (missing.length) return `This ${this.spec.name}${this.version ? ` (${this.version})` : ''} can’t be kept to Bungee’s tools alone, so Bungee won’t start it. Update ${this.spec.name}, or choose another brain in Settings › Model.`;
     }

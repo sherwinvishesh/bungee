@@ -25,6 +25,7 @@ const out = (x) => process.stdout.write(JSON.stringify(x) + '\n');
 if (args[0] === '--version') { console.log(me + ' 9.8.7'); process.exit(0); }
 if (args.join(' ') === 'auth status') { console.log(JSON.stringify({ authMethod: how.auth ?? 'api_key' })); process.exit(how.signedOut ? 1 : 0); }
 if (args.join(' ') === 'login status' || args.join(' ') === 'login --status') process.exit(how.signedOut ? 1 : 0);
+if (args.join(' ') === 'features list' && how.featuresFail) { console.error('error: could not read the feature list'); process.exit(1); }
 if (args.join(' ') === 'features list') { console.log((how.switches ?? ['shell_tool', 'apps', 'multi_agent', 'multi_agent_v2', 'js_repl']).map((f) => f.padEnd(40) + ' stable   true').join('\n')); process.exit(0); }
 // Like the real one, it stops at a switch it does not know.
 if (me === 'codex') for (const a of args) { const f = /^features\.([a-z_0-9]+)=/.exec(a)?.[1]; if (f && !(how.switches ?? ['shell_tool', 'apps', 'multi_agent', 'multi_agent_v2', 'js_repl']).includes(f)) { console.error('Error: unknown configuration field features.' + f); process.exit(1); } }
@@ -216,6 +217,17 @@ describe.skipIf(process.platform === 'win32')('a coding agent as the brain', () 
     const t = await start('codex', { how: { switches: ['apps', 'plugins'] } });
     expect(await t.provider.problem()).toMatch(/can’t be kept to Bungee’s tools alone/);
     expect(await t.ask('Make the window dark')).toMatchObject({ result: { status: 'failed', summary: expect.stringMatching(/won’t start it/) as string } });
+    expect(log()).toEqual([]);
+    expect(dark()).toBe(false);
+  }, 20_000);
+
+  it('does not start a Codex that would not say which switches it knows, and does not call it out of date', async () => {
+    const t = await start('codex', { how: { featuresFail: true } });
+    const why = await t.provider.problem();
+    expect(why).toMatch(/did not answer when Bungee asked which of its switches it knows/);
+    expect(why).toMatch(/Try again in a moment/);
+    expect(await t.ask('Make the window dark')).toMatchObject({ result: { status: 'failed', summary: expect.stringMatching(/won’t start it/) as string } });
+    // Asked what it knows, and never started on the job.
     expect(log()).toEqual([]);
     expect(dark()).toBe(false);
   }, 20_000);
