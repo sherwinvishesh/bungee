@@ -71,6 +71,11 @@ func screenshot(_ p: Params) throws -> [String: Any] {
             }
             box.region = region
             let cfg = SCStreamConfiguration()
+            // Only the window itself. ScreenCaptureKit otherwise adds its child windows (a
+            // full-screen browser's toolbar, a menu that hangs outside it), fits the larger
+            // picture into the size asked for here, and every point read off it lands somewhere
+            // else: 179 points off across a 1512-point window with a 117-point toolbar above it.
+            if #available(macOS 14.2, *) { cfg.includeChildWindows = false }
             let shrink = min(1.0, maxEdge / (max(region.width, region.height) * scale))
             cfg.width = max(1, Int((region.width * scale * shrink).rounded()))
             cfg.height = max(1, Int((region.height * scale * shrink).rounded()))
