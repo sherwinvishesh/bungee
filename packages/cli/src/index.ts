@@ -40,7 +40,7 @@ export interface Io {
 }
 
 type Outcome =
-  | { kind: 'instant' | 'model'; result: { status: string; summary: string; question?: string; steps: number; elapsedMs: number } }
+  | { kind: 'instant' | 'model'; result: { status: string; summary: string; question?: string; steps: number; elapsedMs: number; refused?: string } }
   | { kind: 'snap-back'; result: SnapBackAnswer }
   | { kind: 'steered' }
   | { kind: 'carried-on' }
@@ -76,6 +76,15 @@ async function connect(p: Parsed, io: Io, client: 'cli' | 'mcp' = 'cli'): Promis
   }
   throw last instanceof ControlError ? last : new ControlError('closed', 'Bungee is not running.');
 }
+
+/**
+ * What may go to a terminal: letters, line breaks, tabs and the carriage return the progress bar uses.
+ * A page can name a button anything, and a terminal obeys what follows an escape character: it can
+ * retitle the window, clear the screen, or on some terminals fill the clipboard. JSON is already safe:
+ * it writes such characters as \u escapes.
+ */
+// eslint-disable-next-line no-control-regex -- these are the characters taken out
+export const forTerminal = (s: string): string => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, '');
 
 function print(p: Parsed, io: Io, value: unknown, text: string): void {
   if (p.json) io.out(`${JSON.stringify(value)}\n`);
@@ -143,7 +152,8 @@ async function runCommand(c: Command, p: Parsed, io: Io, client: ControlClient):
       if (o.kind === 'snap-back') return printSnapBack(p, io, o.result, o);
       const r = o.result;
       print(p, io, o, [r.summary, r.question ? `Bungee asks: ${r.question}` : ''].filter(Boolean).join('\n'));
-      return exitForStatus(r.status);
+      // The person said no to a step, or Bungee's rules forbid it: "refused", whatever else was done.
+      return r.refused ? EXIT.stopped : exitForStatus(r.status);
     }
     case 'steps': {
       const t = await client.call<StepsAnswer | null>('timeline');
@@ -233,7 +243,7 @@ async function runCommand(c: Command, p: Parsed, io: Io, client: ControlClient):
       return m.status?.problem ? EXIT.needsPerson : EXIT.ok;
     }
     case 'model-test': {
-      const r = await client.call<{ ok: boolean; message: string }>('model-test', {}, 100_000);
+      const r = await client.call<{ ok: boolean; message: string }>('model-test', {}, p.timeoutMs ?? 100_000);
       print(p, io, r, r.message);
       return r.ok ? EXIT.ok : EXIT.failed;
     }
@@ -256,6 +266,7 @@ async function runCommand(c: Command, p: Parsed, io: Io, client: ControlClient):
     case 'show':
     case 'hide':
       await client.call(c.cmd === 'show' ? 'show-bar' : 'hide-bar');
+      print(p, io, c.cmd === 'show' ? { shown: true } : { hidden: true }, '');
       return EXIT.ok;
     case 'quit':
       await client.call('quit');
@@ -291,7 +302,12 @@ async function bench(args: string[], io: Io): Promise<number> {
   });
 }
 
-export async function main(argv: string[], io: Io): Promise<number> {
+export function main(argv: string[], given: Io): Promise<number> {
+  // Words from an app, a page or a model are printed among Bungee's own, so everything printed is cleaned.
+  return run(argv, { ...given, out: (s) => given.out(forTerminal(s)), err: (s) => given.err(forTerminal(s)) });
+}
+
+async function run(argv: string[], io: Io): Promise<number> {
   let p: Parsed;
   try {
     p = parseArgs(argv);
@@ -356,7 +372,8 @@ export async function main(argv: string[], io: Io): Promise<number> {
   try {
     return await runCommand(p.command, p, io, client);
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
+    // An answer of the wrong shape comes from a Bungee of another version than this command.
+    const msg = e instanceof TypeError ? 'Bungee gave an answer this command does not understand. They may be different versions. Bring both up to date: npx bungee-irci@latest install' : e instanceof Error ? e.message : String(e);
     if (p.json) io.out(`${JSON.stringify({ error: e instanceof ControlError ? e.code : 'failed', message: msg })}\n`);
     else io.err(`${msg}\n`);
     if (e instanceof UsageError) return EXIT.usage;
@@ -544,10 +561,16 @@ async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall
     }
     const ok = await yes(p, io, `Remove ${what.join(' and ')}?`);
     if (ok === null) {
-      io.err('Add --yes to remove it without a question.\n');
+      const msg = 'Nobody is here to say yes. Add --yes to remove it without a question.';
+      if (p.json) io.out(`${JSON.stringify({ error: 'needs-yes', message: msg })}\n`);
+      else io.err(`${msg}\n`);
       return EXIT.needsPerson;
     }
-    if (!ok) return EXIT.stopped;
+    if (!ok) {
+      if (p.json) io.out(`${JSON.stringify({ error: 'declined', message: 'Nothing was removed.' })}\n`);
+      else io.err('Nothing was removed.\n');
+      return EXIT.stopped;
+    }
     // A running Bungee is asked to quit first, so nothing is removed from under it.
     const client = await connect({ ...p, timeoutMs: 3000 }, io).catch(() => null);
     if (client) {
@@ -665,7 +688,11 @@ async function launch(c: Extract<Command, { cmd: 'open' | 'install' | 'uninstall
       ...(io.launcher?.fetch ? { fetch: io.launcher.fetch } : {}),
       run,
     });
-    if (!result) return EXIT.stopped;
+    if (!result) {
+      if (p.json) io.out(`${JSON.stringify({ error: 'declined', message: 'Nothing was installed.' })}\n`);
+      else io.err('Nothing was installed.\n');
+      return EXIT.stopped;
+    }
     await addToMenu(result.app, here, run);
     keep();
     // No Bungee was here before, so the person is new to it or starts over: the app opens its set-up guide.

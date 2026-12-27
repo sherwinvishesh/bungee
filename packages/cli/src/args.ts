@@ -139,7 +139,23 @@ function agentNamed(words: string[]): AgentId {
   return known;
 }
 
+/** The longest a timer can be set for. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/** The commands that take --preview: those with a preview of their own, and those that read their own options or do nothing. */
+const TAKES_PREVIEW = new Set<Command['cmd']>(['run', 'connect', 'disconnect', 'help', 'version', 'bench', 'trace']);
+
 export function parseArgs(argv: string[]): Parsed {
+  const parsed = parse(argv);
+  // On any other command the word would be read past and the real thing done: a snap back, or an uninstall.
+  const end = argv.indexOf('--');
+  if (!TAKES_PREVIEW.has(parsed.command.cmd) && argv.slice(0, end < 0 ? argv.length : end).includes('--preview')) {
+    throw new UsageError('--preview works with run, connect and disconnect only. Nothing was done.');
+  }
+  return parsed;
+}
+
+function parse(argv: string[]): Parsed {
   // The bench and its traces have their own options, so everything after the word goes to them untouched.
   if (argv[0] === 'trace') return { command: { cmd: 'trace', args: argv.slice(1) }, json: false, dev: false, quiet: false, timeoutMs: null };
   if (argv[0] === 'bench') return { command: { cmd: 'bench', args: argv.slice(1) }, json: false, dev: false, quiet: false, timeoutMs: null };
@@ -186,7 +202,8 @@ export function parseArgs(argv: string[]): Parsed {
     else if (a === '--timeout') {
       const n = Number(value());
       if (!Number.isFinite(n) || n <= 0) throw new UsageError('--timeout takes a number of seconds.');
-      timeoutMs = Math.round(n * 1000);
+      // Node's timers go off at once past about 24.8 days, so a longer wait is that long and no longer.
+      timeoutMs = Math.min(Math.round(n * 1000), MAX_TIMER_MS);
     } else if (a.startsWith('-') && a.length > 1) throw new UsageError(`Unknown option ${a}. Try bungee --help.`);
     else words.push(a);
   }
