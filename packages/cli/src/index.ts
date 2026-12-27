@@ -87,8 +87,9 @@ async function connect(p: Parsed, io: Io, client: 'cli' | 'mcp' = 'cli'): Promis
  */
 export function forTerminal(s: string): string {
   const lead = s.startsWith('\r') ? '\r' : '';
+  // The last two ranges turn the reading direction round: with them a line can show its words in another order than they have.
   // eslint-disable-next-line no-control-regex -- these are the characters taken out
-  return lead + s.slice(lead.length).replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
+  return lead + s.slice(lead.length).replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '');
 }
 
 function print(p: Parsed, io: Io, value: unknown, text: string): void {
@@ -248,7 +249,7 @@ async function runCommand(c: Command, p: Parsed, io: Io, client: ControlClient):
       return m.status?.problem ? EXIT.needsPerson : EXIT.ok;
     }
     case 'model-test': {
-      const r = await client.call<{ ok: boolean; message: string }>('model-test', {}, p.timeoutMs ?? 100_000);
+      const r = await client.call<{ ok: boolean; message: string }>('model-test', p.timeoutMs ? { timeoutMs: p.timeoutMs } : {}, p.timeoutMs ?? 100_000);
       print(p, io, r, r.message);
       return r.ok ? EXIT.ok : EXIT.failed;
     }
@@ -383,7 +384,10 @@ async function run(argv: string[], io: Io): Promise<number> {
   } catch (e) {
     // An answer of the wrong shape comes from a Bungee of another version than this command.
     const msg = e instanceof TypeError ? 'Bungee gave an answer this command does not understand. They may be different versions. Bring both up to date: npx bungee-irci@latest install' : e instanceof Error ? e.message : String(e);
-    if (p.json) io.out(`${JSON.stringify({ error: e instanceof ControlError ? e.code : e instanceof UsageError ? 'usage' : 'failed', message: msg })}\n`);
+    // What really went wrong is kept beside it in the JSON, for a program and for a bug report: it may
+    // be a fault of this command's own. In plain words it stays one line.
+    const cause = e instanceof TypeError ? { cause: e.message } : {};
+    if (p.json) io.out(`${JSON.stringify({ error: e instanceof ControlError ? e.code : e instanceof UsageError ? 'usage' : 'failed', message: msg, ...cause })}\n`);
     else io.err(`${msg}\n`);
     if (e instanceof UsageError) return EXIT.usage;
     return e instanceof ControlError && e.code === 'closed' ? EXIT.notRunning : EXIT.failed;

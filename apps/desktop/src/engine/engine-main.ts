@@ -398,9 +398,15 @@ async function checkModel(): Promise<KeyCheck> {
   return checkKey(model, AbortSignal.timeout(30_000));
 }
 
+/** How long the model test may take, and the most the command line can ask for. */
+const MODEL_TEST_MS = 90_000;
+const MODEL_TEST_MOST_MS = 15 * 60_000;
+
 /** A short test of the chosen model: can it see, use tools, follow a schema, and how fast is it. */
-async function probe(): Promise<ProbeView> {
-  const signal = AbortSignal.timeout(90_000);
+async function probe(askedMs?: number): Promise<ProbeView> {
+  // The command line may give it longer: a large model on this computer can take minutes to load.
+  const ms = typeof askedMs === 'number' && Number.isFinite(askedMs) ? Math.min(Math.max(Math.round(askedMs), 1000), MODEL_TEST_MOST_MS) : MODEL_TEST_MS;
+  const signal = AbortSignal.timeout(ms);
   try {
     const c = await model.probe(signal);
     const words = [
@@ -410,6 +416,8 @@ async function probe(): Promise<ProbeView> {
     ].filter(Boolean);
     return { ok: true, message: `Works: ${words.join(', ')}.`, ...c };
   } catch (e) {
+    // Running out of time is not a stop by the person, and "Stopped." would say nothing they could use.
+    if (signal.aborted) return { ok: false, message: `The test did not finish within ${Math.round(ms / 1000)} seconds. A model on this computer may still be loading: try again, or give it longer with bungee model test --timeout 300.` };
     return { ok: false, message: e instanceof Error ? e.message : String(e) };
   }
 }
@@ -589,7 +597,7 @@ async function call(m: string, p: Record<string, unknown>): Promise<unknown> {
       await model.learning;
       return model.status();
     case 'probe-model':
-      return probe();
+      return probe(typeof (p as { timeoutMs?: unknown } | undefined)?.timeoutMs === 'number' ? (p as { timeoutMs: number }).timeoutMs : undefined);
     case 'check-model':
       return checkModel();
     case 'local-models':

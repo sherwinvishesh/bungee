@@ -203,7 +203,8 @@ function parse(argv: string[]): Parsed {
       const n = Number(value());
       if (!Number.isFinite(n) || n <= 0) throw new UsageError('--timeout takes a number of seconds.');
       // Node's timers go off at once past about 24.8 days, so a longer wait is that long and no longer.
-      timeoutMs = Math.min(Math.round(n * 1000), MAX_TIMER_MS);
+      // And never no time at all: a wait of nothing reads as "Bungee is not running".
+      timeoutMs = Math.max(1, Math.min(Math.round(n * 1000), MAX_TIMER_MS));
     } else if (a.startsWith('-') && a.length > 1) throw new UsageError(`Unknown option ${a}. Try bungee --help.`);
     else words.push(a);
   }

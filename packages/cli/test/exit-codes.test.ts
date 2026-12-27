@@ -841,6 +841,44 @@ describe('what a script reads', () => {
     expect(r.err).toContain('Clicked "CancelClicked "Delete all"');
   });
 
+  it('takes out the characters that turn the reading direction round, and leaves right-to-left writing as it is', () => {
+    // With an override a line can show "…exe.txt" for a name that ends in "txt.exe".
+    expect(forTerminal('report\u202Etxt.exe')).toBe('reporttxt.exe');
+    expect(forTerminal('a\u2066b\u2067c\u2068d\u2069e\u202Af\u202Bg\u202Ch\u202Di')).toBe('abcdefghi');
+    expect(forTerminal('שלום עולם, مرحبا')).toBe('שלום עולם, مرحبا');
+  });
+
+  it('keeps what really went wrong beside the plain words in JSON, when an answer could not be read', async () => {
+    const { run } = await app({ ...wholeApp(), status: () => null });
+    const r = await run(['status', '--json']);
+    expect(r.code).toBe(EXIT.failed);
+    const said = oneJsonLine(r.out) as { error: string; message: string; cause?: string };
+    expect(said.error).toBe('failed');
+    expect(said.message).toMatch(/^Bungee gave an answer this command does not understand\./);
+    expect(said.cause).toMatch(/null|undefined|properties/);
+    // In plain words it is one line, with nothing from the runtime in it.
+    const plainly = await run(['status']);
+    expect(plainly.err).toMatch(/^Bungee gave an answer this command does not understand\.[^\n]+\n$/);
+    expect(plainly.err).not.toMatch(/Cannot read|TypeError/);
+  });
+
+  it('hands a --timeout for the model test on to the test itself, and none when none was given', async () => {
+    const asked: [string, unknown][] = [];
+    const { run } = await app(wholeApp(asked));
+    await run(['model', 'test', '--timeout', '300']);
+    await run(['model', 'test']);
+    expect(asked).toEqual([
+      ['model-test', { timeoutMs: 300_000 }],
+      ['model-test', {}],
+    ]);
+  });
+
+  it('never waits no time at all, however small the number', () => {
+    expect(parseArgs(['status', '--timeout', '0.0004']).timeoutMs).toBe(1);
+    expect(parseArgs(['status', '--timeout', '0.001']).timeoutMs).toBe(1);
+    expect(parseArgs(['status', '--timeout', '2']).timeoutMs).toBe(2000);
+  });
+
   it('keeps line breaks, tabs and every letter of every alphabet, and its own progress bar’s return to the start of the line', () => {
     expect(forTerminal('öffne 日本語 🧮\tx\ny\n')).toBe('öffne 日本語 🧮\tx\ny\n');
     expect(forTerminal('a\r\nb\r\n')).toBe('a\nb\n');

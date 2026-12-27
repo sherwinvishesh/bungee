@@ -2007,7 +2007,12 @@ const handlers: Record<string, ControlHandler> = {
     }
     return { choice: settings.get().model, status: modelStatus, key: keys.status(settings.get().model.kind) };
   },
-  'model-test': () => engine.call('probe-model', {}, 95_000),
+  // `--timeout` on the command line reaches the test itself, a little short of the wait there, so the
+  // answer (or "did not finish within…") comes from the test and not from the wait running out.
+  'model-test': (p) => {
+    const asked = typeof (p as { timeoutMs?: unknown } | null)?.timeoutMs === 'number' ? Math.max(1000, (p as { timeoutMs: number }).timeoutMs - 2000) : null;
+    return engine.call('probe-model', asked ? { timeoutMs: asked } : {}, (asked ?? 90_000) + 5_000);
+  },
   // A key from the command line (read from its keyboard or a pipe). The answer never contains it.
   key: async (p) => {
     if (p.remove === true) {
