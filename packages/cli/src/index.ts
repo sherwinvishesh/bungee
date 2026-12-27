@@ -313,17 +313,21 @@ async function run(argv: string[], io: Io): Promise<number> {
     p = parseArgs(argv);
   } catch (e) {
     if (e instanceof UsageError) {
-      io.err(`${e.message}\n`);
+      // A program that asked for JSON reads standard output, so that is where it is told, as with every other error.
+      const end = argv.indexOf('--');
+      if (argv.slice(0, end < 0 ? argv.length : end).includes('--json')) io.out(`${JSON.stringify({ error: 'usage', message: e.message })}\n`);
+      else io.err(`${e.message}\n`);
       return EXIT.usage;
     }
     throw e;
   }
   if (p.command.cmd === 'help') {
-    io.out(HELP);
+    if (p.json) io.out(`${JSON.stringify({ help: HELP })}\n`);
+    else io.out(HELP);
     return EXIT.ok;
   }
   if (p.command.cmd === 'version') {
-    io.out(`${io.version}\n`);
+    print(p, io, { version: io.version }, io.version);
     return EXIT.ok;
   }
   if (p.command.cmd === 'bench') return bench(p.command.args, io);
@@ -374,7 +378,7 @@ async function run(argv: string[], io: Io): Promise<number> {
   } catch (e) {
     // An answer of the wrong shape comes from a Bungee of another version than this command.
     const msg = e instanceof TypeError ? 'Bungee gave an answer this command does not understand. They may be different versions. Bring both up to date: npx bungee-irci@latest install' : e instanceof Error ? e.message : String(e);
-    if (p.json) io.out(`${JSON.stringify({ error: e instanceof ControlError ? e.code : 'failed', message: msg })}\n`);
+    if (p.json) io.out(`${JSON.stringify({ error: e instanceof ControlError ? e.code : e instanceof UsageError ? 'usage' : 'failed', message: msg })}\n`);
     else io.err(`${msg}\n`);
     if (e instanceof UsageError) return EXIT.usage;
     return e instanceof ControlError && e.code === 'closed' ? EXIT.notRunning : EXIT.failed;

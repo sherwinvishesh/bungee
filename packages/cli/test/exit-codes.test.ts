@@ -565,20 +565,67 @@ describe('exit codes', () => {
       for (const argv of WRONG) {
         const r = await run(argv);
         expect(r.code, argv.join(' ')).toBe(EXIT.usage);
+        // One of them holds the word --json itself, and is answered in JSON: see the next test.
+        if (argv.includes('--json')) continue;
         expect(r.out, argv.join(' ')).toBe('');
         expect(r.err, argv.join(' ')).toMatch(/^\S[^\n]+\n$/);
       }
       expect(asked).toEqual([]);
     });
 
-    it('leaves standard output empty on a usage error with --json too, so a script never reads half an answer', async () => {
-      const { run } = await app(wholeApp());
-      for (const argv of [['fly'], ['run'], ['mode', 'turbo'], ['status', '--timeout', 'soon'], ['status', '--colour']]) {
-        const r = await run([...argv, '--json']);
-        expect(r.code, argv.join(' ')).toBe(EXIT.usage);
-        expect(r.out, argv.join(' ')).toBe('');
-        expect(r.err, argv.join(' ')).not.toBe('');
+    it('answers a usage error in JSON on standard output when --json was asked for, wherever the word stands, and still exits 2', async () => {
+      const asked: [string, unknown][] = [];
+      const { run } = await app(wholeApp(asked));
+      // The same mistakes as above, said to a program: one line it can parse, and nothing on standard error to trip over.
+      for (const argv of WRONG.filter((a) => !a.includes('--json'))) {
+        const plain = await run(argv);
+        // After a -- the word would be part of the task, so there it is only put in front.
+        for (const withJson of argv.includes('--') ? [['--json', ...argv]] : [[...argv, '--json'], ['--json', ...argv]]) {
+          const r = await run(withJson);
+          expect(r.code, withJson.join(' ')).toBe(EXIT.usage);
+          expect(r.err, withJson.join(' ')).toBe('');
+          const said = oneJsonLine(r.out) as { error: string; message: string };
+          expect(said.error, withJson.join(' ')).toBe('usage');
+          // The same words as without the option, unless --json itself took the place of a value that was missing.
+          if (said.message !== plain.err.trimEnd()) expect(said.message, withJson.join(' ')).toMatch(/needs a value\.$/);
+          expect(said.message.length, withJson.join(' ')).toBeGreaterThan(8);
+        }
       }
+      // --json where a value should be: it is still the word that asks for JSON.
+      const missing = await run(['look', '--app', '--json']);
+      expect(missing).toMatchObject({ code: EXIT.usage, err: '' });
+      expect(oneJsonLine(missing.out)).toEqual({ error: 'usage', message: '--app needs a value.' });
+      expect(asked).toEqual([]);
+    });
+
+    it('takes --json after -- for a word of the task, not for the option', async () => {
+      const { run } = await app(wholeApp());
+      // Nothing before the -- asks for JSON, so the mistake is said in plain words.
+      const r = await run(['status', '--colour', '--', '--json']);
+      expect(r).toMatchObject({ code: EXIT.usage, out: '' });
+      expect(r.err).toMatch(/^Unknown option --colour/);
+    });
+
+    it('answers a usage error found after the options were read in JSON too, as "usage"', async () => {
+      const { run } = await app(wholeApp());
+      const r = await run(['key', 'openai', 'sk-test-0123456789abcdef', '--json']);
+      expect(r.code).toBe(EXIT.usage);
+      expect(r.err).toBe('');
+      const said = oneJsonLine(r.out) as { error: string; message: string };
+      expect(said.error).toBe('usage');
+      expect(said.message).not.toContain('sk-test-0123456789abcdef');
+    });
+
+    it('answers --version and --help in JSON when asked to, so standard output is never half JSON', async () => {
+      const { run } = await app(wholeApp());
+      const v = await run(['--version', '--json']);
+      expect(v).toMatchObject({ code: EXIT.ok, err: '' });
+      expect(oneJsonLine(v.out)).toEqual({ version: expect.stringMatching(/^\d+\.\d+\.\d+/) });
+      const h = await run(['--help', '--json']);
+      expect(h).toMatchObject({ code: EXIT.ok, err: '' });
+      expect(oneJsonLine(h.out)).toEqual({ help: HELP });
+      // Without the option they are as they were.
+      expect((await run(['--help'])).out).toBe(HELP);
     });
 
     it('refuses a key pasted on the command line without repeating it', async () => {
