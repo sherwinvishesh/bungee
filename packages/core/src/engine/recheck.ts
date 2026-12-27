@@ -5,10 +5,14 @@
 //
 // Compared: the app and window, the target itself (role, name, value, state and
 // place), every field, switch and selection in the window, and the text of the
-// dialog the target sits in. Focus is left out on purpose: the approval window
-// takes it. What cannot be seen is not compared: the inside of a canvas is only
-// pixels, so a change there goes unnoticed (the click on it was already asked as
-// an unidentified target).
+// dialog the target sits in. What cannot be seen is not compared: the inside of
+// a canvas is only pixels, so a change there goes unnoticed (the click on it was
+// already asked as an unidentified target).
+//
+// Focus is left out of that comparison: the approval window can take it. For a
+// key press it is the whole question, though, since a key goes to whatever has
+// the focus when it is pressed. So a key press is compared by the control it
+// would press (recheckPress), and only when both looks report where the focus is.
 
 import type { Point, Rect, Snapshot, SnapshotElement } from '@bungee/driver';
 import { plain } from '../plain';
@@ -56,6 +60,26 @@ export function recheckApproval(then: Snapshot, now: Snapshot, el: SnapshotEleme
   if (added) return { changed: true, why: describe(added, 'added') };
   const gone = keys.find((k) => !b.has(k));
   if (gone) return { changed: true, why: describe(gone, 'gone') };
+  return { changed: false };
+}
+
+/** What a key press would reach on one look at the screen: the control in focus, and the controls the key would press. */
+export interface Reach {
+  focus: SnapshotElement | null;
+  pressed: SnapshotElement | null;
+  also: SnapshotElement | null;
+}
+
+/** A yes to a key press is a yes to the control it would press then. Compares that with the control it would press now. */
+export function recheckPress(then: Reach, now: Reach): Recheck {
+  const differs = (a: SnapshotElement, b: SnapshotElement) => a.role !== b.role || a.name !== b.name;
+  const say = (e: SnapshotElement) => `"${clip(e.name) || e.role}"`;
+  // The approval window can hold the focus for a moment. Where the focus is now is then not known, and nothing is concluded from that.
+  if (then.focus && !now.focus) return { changed: false };
+  if (then.focus && now.focus && differs(then.focus, now.focus)) return { changed: true, why: `The focus moved from ${say(then.focus)} to ${say(now.focus)}.` };
+  for (const [was, is] of [[then.pressed, now.pressed], [then.also, now.also]] as const) {
+    if (is && (!was || differs(was, is))) return { changed: true, why: `The key would now press ${say(is)}.` };
+  }
   return { changed: false };
 }
 

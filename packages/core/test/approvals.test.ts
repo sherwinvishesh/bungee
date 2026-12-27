@@ -40,7 +40,7 @@ const acts = (desk: FakeDesktop) => desk.recorded.filter((r) => r.action.kind !=
 describe('send, pay, delete and publish ask in every tested language', () => {
   const langs = Object.keys(scenes.DANGER_LABELS);
 
-  for (const level of ['ask-every-step', 'smart', 'free-run'] as ApprovalLevel[]) {
+  for (const level of ['every-step', 'smart', 'free-run'] satisfies ApprovalLevel[]) {
     it(`${langs.length} languages × 4 buttons at ${level}: each asks, and "no" leaves the log untouched`, async () => {
       const app = scenes.dangerApp();
       const byName = await refs(app);

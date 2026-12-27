@@ -131,8 +131,13 @@ interface Ctx {
   key: Combo | null;
   /** The action presses Enter: a key action, or typed text with a line break. */
   pressesEnter: boolean;
-  /** The control Enter would press: the dialog's default button, or the form's submit control. */
+  /** The control Enter would press: the dialog's or window's default button, or the form's submit control. */
   enterPresses: SnapshotElement | null;
+  /**
+   * Enter with a control in focus: some systems press that control and others the window's default
+   * button. This is that button, when it is another control than the one in focus. Both are judged.
+   */
+  enterAlso: SnapshotElement | null;
   /** The control this action presses, directly or through Enter, and its label readings. */
   pressed: SnapshotElement | null;
   pressedLabel: string[];
@@ -172,6 +177,8 @@ export function parseCombo(raw: string): Combo {
 
 const TEXT_ROLES: ReadonlySet<Role> = new Set(['textfield', 'textarea', 'searchfield', 'combobox', 'securefield', 'terminal', 'webarea', 'other']);
 const PRESSABLE: ReadonlySet<Role> = new Set(['button', 'link', 'menuitem', 'checkbox', 'switch', 'radio', 'tab', 'listitem', 'cell', 'row', 'image', 'other']);
+/** Controls that take a typed line break or space as a press. A cell, a row or an unnamed part of a page may be written in. */
+const PRESSED_BY_TYPING: ReadonlySet<Role> = new Set(['button', 'link', 'menuitem', 'checkbox', 'switch', 'radio', 'tab']);
 
 function readingsOf(...texts: (string | undefined)[]): string[] {
   const out = new Set<string>();
@@ -204,21 +211,50 @@ function buildCtx(input: GateInput): Ctx {
   if (action.do === 'click') activates = !action.right;
   else if (action.do === 'select') activates = !types;
   else if (action.do === 'check') activates = action.on;
-  else if (key && (key.key === 'enter' || key.key === 'space') && key.mods.size === 0 && target && PRESSABLE.has(target.role)) activates = true;
+  // Enter or Space presses the control in focus, and still does with Shift or Option held.
+  else if (key && (key.key === 'enter' || key.key === 'space') && !key.mods.has('cmd') && !key.mods.has('ctrl') && target && PRESSABLE.has(target.role)) activates = true;
+  // Typed text reaches the control in focus as keys: a line break is Enter on it, and a space is Space.
+  else if (action.do === 'type' && /[\r\n ]/.test(action.text) && target && PRESSED_BY_TYPING.has(target.role)) activates = true;
 
-  // Enter in a dialog presses its default button; Enter in a single-line field submits its form.
+  // Enter presses the default button of a dialog or a window, wherever the focus is: many an alert
+  // reports no focus at all. In a one-line field of a form it presses the form's button.
+  const els = snapshot?.elements ?? [];
+  const defaultOf = (): SnapshotElement | null => {
+    let d: SnapshotElement | null = null;
+    if (target?.inDialog) d = els.find((e) => e.inDialog && e.isDefault) ?? null;
+    if (!d && target?.form) d = submitOf(els, target.form);
+    return d ?? els.find((e) => e.isDefault && e.role === 'button') ?? null;
+  };
   let enterPresses: SnapshotElement | null = null;
-  if (pressesEnter && target && target.role !== 'textarea' && !activates) {
-    const els = snapshot?.elements ?? [];
-    if (target.inDialog) enterPresses = els.find((e) => e.inDialog && e.isDefault) ?? null;
-    if (!enterPresses && target.form) enterPresses = els.find((e) => e.form === target.form && e.role === 'button' && e.isDefault) ?? null;
+  let enterAlso: SnapshotElement | null = null;
+  if (pressesEnter && target?.role !== 'textarea') {
+    if (!activates) enterPresses = defaultOf();
+    else if (action.do === 'key' || action.do === 'type') {
+      const d = defaultOf();
+      if (d && d.ref !== target?.ref) enterAlso = d;
+    }
   }
 
   const modelName = action.do === 'click' && 'name' in action ? action.name : undefined;
   const label = target && activates ? readingsOf(target.name, target.description, modelName) : readingsOf(modelName);
   const pressed = activates ? target : enterPresses;
   const pressedLabel = activates ? label : enterPresses ? readingsOf(enterPresses.name, enterPresses.description) : [];
-  return { input, action, target, byRef, label, activates, text, key, pressesEnter, enterPresses, pressed, pressedLabel };
+  return { input, action, target, byRef, label, activates, text, key, pressesEnter, enterPresses, enterAlso, pressed, pressedLabel };
+}
+
+/** The button Enter presses in a form: the one marked as its default, or else its first that does not cancel, as a page chooses it. */
+function submitOf(els: readonly SnapshotElement[], form: string): SnapshotElement | null {
+  const buttons = els.filter((e) => e.form === form && e.role === 'button');
+  return buttons.find((e) => e.isDefault) ?? buttons.find((e) => !isCancel(readingsOf(e.name))) ?? null;
+}
+
+/**
+ * The control a key press or typed text would press on this screen, if any. The engine compares it
+ * before and after a yes: the person approved the press of that control and of no other.
+ */
+export function pressedBy(action: ModelAction, snapshot: Snapshot): { focus: SnapshotElement | null; pressed: SnapshotElement | null; also: SnapshotElement | null } {
+  const c = buildCtx({ action, snapshot, target: null } as GateInput);
+  return { focus: snapshot.elements.find((e) => e.focused) ?? null, pressed: c.pressed, also: c.enterAlso };
 }
 
 function ancestors(c: Ctx, el: SnapshotElement | null): SnapshotElement[] {
@@ -875,6 +911,18 @@ export const CATEGORY_WHY: Record<LabelCategory, string> = {
 
 export function evaluate(input: GateInput): Verdict {
   const c = buildCtx(input);
+  const main = judge(c);
+  if (!c.enterAlso) return main;
+  // Judged again as a press of the default button. The stricter of the two answers stands.
+  const d = c.enterAlso;
+  const other = judge({ ...c, activates: false, label: [], enterPresses: d, enterAlso: null, pressed: d, pressedLabel: readingsOf(d.name, d.description) });
+  return strictness(other) > strictness(main) ? other : main;
+}
+
+const strictness = (v: Verdict): number => (v.decision === 'never' ? 3 : v.decision !== 'ask' ? 0 : v.stage === 'always-ask' ? 2 : 1);
+
+function judge(c: Ctx): Verdict {
+  const input = c.input;
   const fired: FiredRule[] = [];
   for (const r of RULES) {
     const hit = r.check(c);

@@ -1803,7 +1803,8 @@ describe('instant commands and the network guard', () => {
     const r = await rig([scenes.dangerApp(['en'])], [], { approver });
     const res = await r.engine.runInstant('click send', [{ kind: 'clickByName', name: 'Send' }], FAST);
     expect(approver.asked).toHaveLength(1);
-    expect(res.status).toBe('failed');
+    // The person's no ends it as stopped by them, in words for them.
+    expect(res).toMatchObject({ status: 'stopped', refused: 'person', summary: 'You said no to clicking "Send", so it was not done.' });
     expect(r.desk.app('app.bungee.playground.danger').counters['en-send']).toBeUndefined();
   });
 

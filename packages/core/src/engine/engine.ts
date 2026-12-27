@@ -12,7 +12,7 @@ import { siteOf } from '../actions/web';
 import { readGoal, readThought } from '../actions/stream-parser';
 import { matchAppName, appNameCloseness } from './app-names';
 import { whatChanged } from './changes';
-import { codeTexts, evaluate, hasWords, type ApprovalLevel, type Verdict, parseCombo } from '../gate/gate';
+import { codeTexts, evaluate, hasWords, pressedBy, type ApprovalLevel, type Verdict, parseCombo } from '../gate/gate';
 import { appMatches, DEFAULT_EXCLUDED_APPS, type AppEntry } from '../gate/apps';
 import { WELL_KNOWN_FOLDERS, type InstantStep, type OsFamily } from '../instant/commands';
 import { basic } from '../gate/normalise';
@@ -22,7 +22,7 @@ import { beforeBlock, contextBlock, DEFAULT_SCREEN, describeScreen, fileToolsBlo
 import { resolveFlags, tryOut, type Flags } from './flags';
 import { findPlanted } from './planted';
 import { screenSoundsLike, soundsLike } from './sounds';
-import { recheckApproval } from './recheck';
+import { recheckApproval, recheckPress } from './recheck';
 import { asksOnlyToPress } from './press-words';
 import { caretGoal, keepBreaks, movingKey, numberReadings, opensSomething, ownSeparators } from './text-care';
 import { decideFrame, DEFAULT_SIGHT, frameNote, isLarge, listsControls, surfaces, surfacesNote, undescribed, type SightOptions } from './sight';
@@ -58,6 +58,11 @@ export interface TaskResult {
   offer?: 'drive' | 'another' | 'again';
   /** What did not work, for a task that was not finished: the newest last. */
   tried?: Tried[];
+  /**
+   * Not all that was asked was done, because the person said no to a step or did not answer in time
+   * ('person'), or because Bungee's own rules forbid the step ('rules'). A script reads this as "refused".
+   */
+  refused?: 'person' | 'rules';
 }
 
 /** One thing Bungee tried that did not work, in words for the person. */
@@ -434,6 +439,8 @@ interface Running {
   unseenWords: boolean;
   /** A step the gate or the person said no to, while nothing has been done since. */
   barred: string | null;
+  /** How many steps the person said no to, or left unanswered. */
+  declined: number;
   /** The last look at the window, as a fingerprint without focus and one of where things are, while nothing is known to have changed it since. */
   look: string | null;
   paused: boolean;
@@ -700,7 +707,8 @@ export class Engine {
         }
         tries = 0;
         // The person said no, or the gate did: that is an answer, not something to try another way.
-        if (out.kind === 'not-acted') return out.final ? this.result(r, 'failed', out.note) : handOver(out.note);
+        // A no is the person's to give: the command ends as stopped by them, in words meant for them and not for a model.
+        if (out.kind === 'not-acted') return out.final ? { ...this.result(r, out.by === 'person' ? 'stopped' : 'failed', out.said ?? out.note), ...(out.by ? { refused: out.by } : {}) } : handOver(out.note);
         if (out.kind === 'acted' && out.unconfirmed && !mediaKey(planned)) unconfirmed.push(out.note ?? `Nothing seemed to change after: ${describeAction(planned)}.`);
       }
       if (r.o.mode === 'preview') return this.result(r, 'previewed', `Showed ${steps.length} planned steps without acting.`);
@@ -822,6 +830,7 @@ export class Engine {
       toggled: new Map(),
       unseenWords: false,
       barred: null,
+      declined: 0,
       guessedUsd: 0,
       wantsPointer: null,
       pointerTurnedDown: 0,
@@ -863,6 +872,8 @@ export class Engine {
       unsubscribe();
     }
     result = handBack(r, result);
+    // Whatever else came of the task, the person turned part of it down.
+    if (r.declined && !result.refused) result = { ...result, refused: 'person' };
     // Whatever becomes of the last line in the journal, the task is over: left set, every later request would wait for it.
     try {
       this.d.journal.endTask(task, result.status, result.summary);
@@ -897,6 +908,8 @@ export class Engine {
     // things that change nothing a person can see, so the next look has the last word.
     let reacted: { described: string; doing: string; look: string; quiet?: boolean } | null = null;
     const repeats = new Map<string, number>();
+    /** Steps that were not carried out the last time they were tried, whatever the screen was: what it was and why not, when that is known. */
+    const unsent = new Map<string, Tried | null>();
     const seenLook = new Map<string, string>();
     // The screen the last steps were chosen on, while one of them did something.
     let actedOn: Snapshot | null = null;
@@ -1112,14 +1125,24 @@ export class Engine {
           if (seen >= limit) {
             r.stuck += 1;
             if (r.stuck >= STUCK_LIMIT) {
-              endTurn = r.wantsPointer ? this.needsDrive(r) : this.result(r, 'failed', `I could not finish this. ${sayDoing(a, nameOf(a, snap))} did nothing, and I found no other way.`);
+              // A step that was turned down every time was never done, so it is not said to have done nothing.
+              const not = unsent.get(JSON.stringify(a));
+              const what = not?.what ?? sayDoing(a, a.do === 'click' && 'name' in a && a.name ? a.name : nameOf(a, snap));
+              endTurn = r.wantsPointer
+                ? this.needsDrive(r)
+                : this.result(r, 'failed', not !== undefined ? `I could not finish this. ${what} was not possible, and I found no other way.${not ? ` ${not.why}` : ''}` : `I could not finish this. ${what} did nothing, and I found no other way.`);
               break;
             }
             notes.push(`Not done: ${describeAction(a)}. You already did this ${seen - 1} times on this same screen and nothing changed, so it does not work here. If the screen already shows what the person asked for, say done. Otherwise take a different way: another element, a menu, a shortcut or a web address.`);
             break;
           }
 
+          const triedBefore = r.tried[r.tried.length - 1];
           const outcome = await this.step(r, a, snap, gen, keysGo);
+          const triedNow = r.tried[r.tried.length - 1];
+          const same = JSON.stringify(a);
+          if (outcome.kind === 'not-acted') unsent.set(same, triedNow && triedNow !== triedBefore ? triedNow : (unsent.get(same) ?? null));
+          else unsent.delete(same);
           if (outcome.kind === 'stale') break;
           if (outcome.kind === 'stop') {
             endTurn = outcome.result;
@@ -1181,7 +1204,7 @@ export class Engine {
     keysGo: SnapshotElement | null = null,
   ): Promise<
     | { kind: 'acted'; note?: string; endBatch: boolean; unconfirmed?: boolean; asked?: boolean; /** Done to a map, a game or a drawing: only a picture shows what came of it. */ picture?: boolean }
-    | { kind: 'not-acted'; note: string; final?: boolean }
+    | { kind: 'not-acted'; /** For the model. */ note: string; final?: boolean; /** The same for the person, when the step was turned down. */ said?: string; by?: 'person' | 'rules' }
     | { kind: 'stale' }
     | { kind: 'stop'; result: TaskResult }
   > {
@@ -1312,7 +1335,7 @@ export class Engine {
       this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'refused', reason: verdict.why, target: targetInfo });
       if (verdict.rule === 'screen-locked') return { kind: 'stop', result: this.lockedResult(r) };
       this.emit({ type: 'note', task: r.task, text: `I won't do that: ${verdict.why}` });
-      return { kind: 'not-acted', final: true, note: `Refused: ${described}. ${verdict.why} Bungee never does this. Find another way or stop.` };
+      return { kind: 'not-acted', final: true, by: 'rules', said: `I won't do that: ${verdict.why}`, note: `Refused: ${described}. ${verdict.why} Bungee never does this. Find another way or stop.` };
     }
 
     if (r.o.mode === 'preview') {
@@ -1336,7 +1359,8 @@ export class Engine {
         didNotWork(r, doing, why);
         r.barred = described;
         this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'declined', reason: why, target: targetInfo });
-        return { kind: 'not-acted', final: true, note: `The person did not approve: ${described}. ${why} Do not try it again unless they ask.` };
+        r.declined += 1;
+        return { kind: 'not-acted', final: true, by: 'person', said: saidNo(answer, doing), note: `The person did not approve: ${described}. ${why} Do not try it again unless they ask.` };
       }
       approved = true;
       // The yes was for the screen the person saw. Look again before acting on it.
@@ -1345,6 +1369,8 @@ export class Engine {
       let re = again ? recheckApproval(seen, again, el, res.point) : { changed: true, why: 'Bungee could not look at the screen again.' };
       // A drag was approved for both of its ends.
       if (again && !re.changed && onto) re = recheckApproval(seen, again, onto.element);
+      // A key goes to whatever has the focus when it is pressed: the yes was for the control it would have pressed then.
+      if (again && !re.changed && (a.do === 'key' || (a.do === 'type' && !a.ref))) re = recheckPress(pressedBy(a, seen), pressedBy(a, again));
       // The look again is of the same window, wherever it is now. A click or key press goes to whatever is in front.
       const frontNow = await this.frontmostApp();
       if (!re.changed && frontThen && !frontNow) re = { changed: true, why: 'Bungee could not tell which app is in front.' };
@@ -1353,7 +1379,7 @@ export class Engine {
         const why = `The screen changed after you said yes. ${re.why ?? ''}`.trim();
         this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'skipped', reason: why, target: targetInfo });
         this.emit({ type: 'note', task: r.task, text: `I did not go ahead with ${el?.name ? `"${plain(el.name, 60)}"` : described}. ${why}` });
-        return { kind: 'not-acted', final: true, note: `Cancelled after the person said yes: ${described}. The screen changed while they were deciding. ${re.why ?? ''} Look at the new screen, and ask again only if it is still what they want.` };
+        return { kind: 'not-acted', final: true, said: `I did not go ahead with ${el?.name ? `"${plain(el.name, 60)}"` : lowerFirst(doing)}. ${why}`, note: `Cancelled after the person said yes: ${described}. The screen changed while they were deciding. ${re.why ?? ''} Look at the new screen, and ask again only if it is still what they want.` };
       }
     }
 
@@ -1405,6 +1431,11 @@ export class Engine {
     const titles = a.do === 'go' && browser ? await this.titlesOf(browser.appId) : new Set<string>();
     const driverAction: DriverAction | { problem: string } =
       a.do === 'drag' ? (onto && res.target ? { kind: 'drag', target: res.target, onto: onto.target, ...(a.edge ? { edge: a.edge } : {}) } : { problem: 'nothing to drag' }) : await this.toDriverAction(a, res, el, app && !app.isOwn ? app.appId : null, r.o, r.o.flags['plus-key'] === true);
+    // Finding the app or the browser's tabs can take a moment, and a stop may have come meanwhile: nothing is sent after it.
+    if (gen !== this.generation || r.ac.signal.aborted) {
+      this.d.journal.outcome(r.task, step, { ok: false, reason: 'stopped before acting' });
+      return { kind: 'stale' };
+    }
     let receipt: ActionReceipt;
     if ('problem' in driverAction) {
       receipt = { ok: false, delivered: 'none', reason: 'target-gone', detail: driverAction.problem, elapsedMs: 0 };
@@ -1577,6 +1608,7 @@ export class Engine {
         const why = answer === 'timeout' ? 'No answer came in time, so I did not do it.' : 'You said no.';
         r.barred = described;
         this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'declined', reason: why, target: targetInfo });
+        r.declined += 1;
         return { kind: 'not-acted', note: `The person did not approve: ${described}. ${why} Do not try it again unless they ask.` };
       }
       approved = true;
@@ -1629,6 +1661,7 @@ export class Engine {
     }
     this.d.journal.outcome(r.task, step, { ok: true, confirmed: done.confirmed, undo: done.undo });
     r.done.push(described);
+    r.did.push(label ?? described);
     r.barred = null;
     this.emit({ type: 'step', task: r.task, step, described, label, status: 'done', reversibility: 'can', target: targetInfo });
     // A file manager window can take a moment to show a change; the check on disk is what counts.
@@ -1666,6 +1699,7 @@ export class Engine {
     if (frontmost) undo.push({ kind: 'activate-app', appId: frontmost.appId });
     this.d.journal.outcome(r.task, step, { ok: true, confirmed: true, undo });
     r.done.push(described);
+    r.did.push(`Opened the folder ${path}`);
     r.barred = null;
     this.emit({ type: 'step', task: r.task, step, described, label: `Opened the folder ${path}`, status: 'done', reversibility: 'can' });
     return null;
@@ -1976,7 +2010,8 @@ export class Engine {
   }
 
   private stoppedResult(r: Running): TaskResult {
-    const did = r.done.length ? `Done before stopping: ${r.done.join('; ')}.` : 'Nothing was done.';
+    // The bar shows this as it is, so it is in the timeline's words ('Filled in "Name"'), not the model's ('fill e1').
+    const did = r.done.length ? `Done before stopping: ${(r.did.length === r.done.length ? r.did : r.done).join('; ')}.` : 'Nothing was done.';
     const why = r.stopReason === 'time' ? `Stopped at the time limit of ${limitText(r.o.maxMs)}.` : r.stopReason === 'driver-died' ? 'Stopped because the desktop helper stopped responding.' : 'Stopped.';
     return this.result(r, r.stopReason === 'time' ? 'limit' : 'stopped', `${why} ${did}`);
   }
@@ -2476,6 +2511,13 @@ function asSentence(s: string): string {
  * What goes back to the person with a task that was not finished: what did not work, and how it
  * can be tried again. A task that ended with a question, or that they stopped, is theirs already.
  */
+const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
+
+/** What the person is told when their no, or their silence, ended a command. `doing` is the step in words, such as: Clicking "Send". */
+function saidNo(answer: ApprovalAnswer, doing: string): string {
+  return answer === 'timeout' ? `Nobody answered in time about ${lowerFirst(doing)}, so it was not done.` : `You said no to ${lowerFirst(doing)}, so it was not done.`;
+}
+
 function handBack(r: Running, result: TaskResult): TaskResult {
   const unfinished = result.status === 'failed' || result.status === 'limit' || result.status === 'needs-person' || result.stoppedBy === 'driver-died';
   if (!unfinished || result.question) return result;

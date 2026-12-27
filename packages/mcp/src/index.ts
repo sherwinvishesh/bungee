@@ -127,9 +127,13 @@ const OUTCOME_OK = new Set(['done', 'done-unconfirmed', 'previewed', 'needs-pers
 
 interface Outcome {
   kind: string;
-  result?: { status?: string; summary?: string; question?: string; ok?: boolean };
+  result?: { status?: string; summary?: string; question?: string; ok?: boolean; refused?: string };
   message?: string;
 }
+
+/** Said to the agent when a task ended well though part of it was turned down, so a "done" for the rest is not read as all of it. */
+const turnedDown = (by: string | undefined, status: string): string =>
+  !OUTCOME_OK.has(status) ? '' : by === 'person' ? ' The person said no to one step of it, so that step was not done. Do not try that step another way; tell the person.' : by === 'rules' ? ' Bungee never does one step of it, so that step was not done. Tell the person.' : '';
 
 function outcome(o: Outcome): ToolResult {
   if (o.kind === 'refused') return text(o.message ?? 'Bungee did not do it.', true);
@@ -138,7 +142,7 @@ function outcome(o: Outcome): ToolResult {
   const r = o.result;
   if (!r) return text('Done.');
   const status = r.status ?? (r.ok === false ? 'failed' : 'done');
-  return text(`${r.question ?? r.summary ?? ''} (${status})${r.question ? ' Ask the person, then call do_task with their answer.' : ''}`.trim(), !OUTCOME_OK.has(status));
+  return text(`${r.question ?? r.summary ?? ''} (${status})${r.question ? ' Ask the person, then call do_task with their answer.' : ''}${turnedDown(r.refused, status)}`.trim(), !OUTCOME_OK.has(status));
 }
 
 const BEGIN: Tool = {
