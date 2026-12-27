@@ -24,6 +24,12 @@ Start with `bungee doctor`. It checks the common causes below and prints a fix f
 - **A shortcut "needs Drive mode".** An app in the background often ignores key presses, and its document commands (Undo, Select All) are greyed out until it is in front. Switch to Drive mode for that task, or bring the app forward.
 - **Everything happens twice, or a click is followed by a search.** Two Bungees are running, the installed app and a development build. The installed app now closes a development build when it starts. To check, look for both "Bungee" and "Bungee Dev" in Activity Monitor.
 
+## Presses land beside what Bungee aimed at
+
+In a full-screen browser, or in a window with a menu open that hangs outside it, a press on a place in a map, a game or a drawing landed too far to the left and too low. That was a fault in `bungee-irci` 0.0.5 and earlier: the picture Bungee took of the window was smaller than it assumed. Update with `npx bungee-irci@latest install`, then turn Accessibility and Screen Recording on again.
+
+The same versions could take no picture at all of a full-screen window when the app had a second full-screen window on another desktop. The task then ended with a line like "Bungee cannot provide a picture of this window". The update fixes that too.
+
 ## The model
 
 - **"No model yet."** Choose one in Settings › Model or the set-up guide.

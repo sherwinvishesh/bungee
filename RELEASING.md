@@ -92,9 +92,9 @@ node scripts/package.mjs
 node scripts/package.mjs --windows
 node scripts/package.mjs --linux
 node scripts/package.mjs --linux --arch arm64
-node scripts/pack-npm.mjs --version 0.0.5
-node scripts/check-release.mjs --package release/bungee-irci-0.0.5.tgz
-npm publish ./release/bungee-irci-0.0.5.tgz --access public
+node scripts/pack-npm.mjs --version 0.0.6
+node scripts/check-release.mjs --package release/bungee-irci-0.0.6.tgz
+npm publish ./release/bungee-irci-0.0.6.tgz --access public
 ```
 
 - Publishing makes the source in the package readable by everyone, whatever GitHub shows.

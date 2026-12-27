@@ -112,6 +112,11 @@ Six reviewers each took one part of Bungee and tried to break it. What they foun
 - **A wrong server address is not a missing model.** A 404 that does not name the model now says there is no model server at that address and where to change it, with what a right address looks like for servers whose address you type. It is not tried again, and the model test stops at once instead of finding the model to have no eyes.
 - **`--json` answers every time.** Wrong usage is `{"error":"usage","message":"…"}` on standard output, still with exit code 2, and `--version` and `--help` answer in JSON when asked to.
 
+### After the first test of the published package (27 December 2026)
+
+- **A press on a map in a full-screen browser landed somewhere else.** macOS added the browser's toolbar, which is a window of its own in full screen, to the picture Bungee takes of the page. Everything in that picture was then about an eighth smaller than Bungee took it to be, so a place the model read off it was pressed up to 179 points away on a 1512-point screen. On a map, every press missed, and the model went on correcting a pin that never landed where it aimed. The same happened to any window with a menu or a second window hanging outside it. The picture is now of the window alone. Measured on a real screen with a window of coloured squares at known places: within one point, with and without a second window attached. In the npm package from 0.0.6.
+- **No picture at all of a full-screen window, when the app had two.** Bungee told an app's windows apart by their frame. Two full-screen windows have the same frame, each on a desktop of its own, and Bungee could take the one on the other desktop, of which no picture can be taken. The model then worked without seeing the page and pressed the middle of the map. Bungee now asks the system which window it is, and where the system does not say, it takes the window that is on the screen. In the npm package from 0.0.6.
+
 ### Not in this version
 
 - Windows and Linux. Both apps are written and build, and have never been run on a Windows or Linux computer, so no release has them (`docs/setup/windows.md`, `docs/setup/linux.md`).
