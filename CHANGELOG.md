@@ -101,6 +101,9 @@ Six reviewers each took one part of Bungee and tried to break it. What they foun
 - **Doctor** says a permission "could not be read" when the helper is not running, not "Off".
 - **Codex as the brain.** Bungee asks the installed Codex which switches it knows before starting it, and refuses to start one whose shell it can't take away.
 - **Release check.** 20 checks, up from 16: a changed speech library is refused, and removing Bungee leaves its neighbours and your settings alone.
+- **A slow look at the screen.** When reading the screen takes too long or comes back unreadable, Bungee waits a third of a second and looks once more before it gives up and offers to try again. It never looks again after a stop, and never more than twice.
+- **A wrong server address is not a missing model.** A 404 that does not name the model now says there is no model server at that address and where to change it, with what a right address looks like for servers whose address you type. It is not tried again, and the model test stops at once instead of finding the model to have no eyes.
+- **`--json` answers every time.** Wrong usage is `{"error":"usage","message":"…"}` on standard output, still with exit code 2, and `--version` and `--help` answer in JSON when asked to.
 
 ### Not in this version
 

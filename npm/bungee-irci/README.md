@@ -159,8 +159,9 @@ plan. (Typing in Claude Code, the first way, works on any plan.)
 
 ## Use it in a script
 
-Add `--json` for output a program can read, or `--quiet` for the result alone. The exit code says how it
-went:
+Add `--json` for output a program can read, or `--quiet` for the result alone. With `--json` every
+answer is one line of JSON on standard output, and an error is `{"error": "...", "message": "..."}`
+there too, wrong usage included. The exit code says how it went:
 
 | Code | Meaning |
 |---|---|

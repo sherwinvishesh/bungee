@@ -29,6 +29,7 @@ Start with `bungee doctor`. It checks the common causes below and prints a fix f
 - **"No model yet."** Choose one in Settings › Model or the set-up guide.
 - **Local model not found.** Bungee looks for Ollama on 127.0.0.1:11434 and LM Studio on 127.0.0.1:1234. Start the server, then run `bungee models list`. Pull a small vision model with `ollama pull qwen3-vl:2b-instruct`.
 - **A small local model fills in one field per turn, or asks for help.** That is the limit of a 2-billion-parameter model. A larger local model (4B or 8B) or a cloud model does better; see the Benchmark section of the README.
+- **"…answered, but there is no model server at the address Bungee was given (error 404)."** The server is there and the address is not one of its own. Check the address in Settings › Model. For LM Studio and most other OpenAI-style servers it ends in `/v1`, as in `http://127.0.0.1:1234/v1`. A model that is missing gives a different message, which names the model.
 - **"The key was refused."** The provider rejected it. Bungee does not retry with a rejected key. Paste a new one in Settings › Model or with `bungee key <provider>`.
 - **"Stopped because this task reached its cost limit".** The task hit the spending limit per task in Settings › Behaviour. Raise it or split the task.
 - `bungee model test` checks that the current model can see, follows the action format, and how fast it answers.
@@ -76,6 +77,7 @@ Start with `bungee doctor`. It checks the common causes below and prints a fix f
 | 4 | Stopped or refused |
 | 5 | Needs you: a question, a limit, or a result it could not confirm |
 
+- With `--json`, every answer is one line of JSON on standard output, errors included: `{"error":"usage","message":"…"}` for wrong usage, with exit code 2 as before. `--version` and `--help` answer in JSON too. Without `--json`, errors go to standard error in plain words.
 - **"Bungee is not running" while it is.** The CLI talks to the app through a socket in the data folder. `bungee --dev` talks to Bungee Dev instead. `BUNGEE_HOME` must be the same for both, if set.
 - **`npx bungee-irci` says it can't reach github.com, or that a download stopped.** Nothing was installed. Check the connection and run it again. Behind a company proxy, download the zip and `bungee-release.json` from the release page into a folder and run `npx bungee-irci install --release <that folder>`.
 - **`npx bungee-irci` says the release list is not the one it was published with.** npx is using an older copy of the launcher. Run `npx bungee-irci@latest`.
