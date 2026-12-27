@@ -53,8 +53,8 @@ Code, Codex and Antigravity can use your apps through it too.
 | **0** | accounts, telemetry or servers of ours |
 
 > **Status: 0.1.0, the first release.** It is early. The macOS app has been built and tested on one Mac
-> (Apple silicon, macOS 26.3). The Windows and Linux apps are built and have not been run on such a
-> computer yet: they are in the package for whoever wants to be the first. [The status table](#status) says
+> (Apple silicon, macOS 26.3). The Linux app has been run on a Linux computer by its author. The Windows
+> app is built and has not been run on a Windows computer yet: it is in the package for whoever wants to be the first. [The status table](#status) says
 > how well each part was checked.
 
 ## Watch it work
@@ -114,8 +114,8 @@ can't be reversed, such as sending or paying, asks you first.
 
 ## Try it in a minute
 
-You need Node.js 22 or later, and macOS 14 or later on Apple silicon. The same command installs the Windows
-and Linux apps, which nobody has tried on a real computer yet.
+You need Node.js 22 or later. On a Mac that means macOS 14 or later on Apple silicon; on Linux, an X11
+desktop. The same command installs the Windows app, which nobody has tried on a real computer yet.
 
 ```sh
 npx bungee-irci              # opens Bungee, or offers to install it
@@ -325,7 +325,7 @@ OpenAI's Skydive launched on 14 December 2026. What this table says about it com
 | | Skydive (as described at launch, December 2026) | Bungee |
 |---|---|---|
 | Source | Closed | Open source, Apache-2.0 |
-| Systems | macOS | macOS. The Windows and Linux apps are built and not tested there |
+| Systems | macOS | macOS and Linux. The Windows app is built and not tested there |
 | Model | OpenAI's | Yours: local (Ollama, LM Studio) or OpenAI, Anthropic, Gemini, any compatible server |
 | What it sees | Live video of the whole desktop | The accessibility tree of one window, plus a picture of that window when needed |
 | Cost | Paid ChatGPT plans | Free; you pay your cloud provider, or nothing with a local model |
@@ -390,10 +390,10 @@ Status words: **Verified here** (tested on the maintainer's Mac in this build), 
 | Platform or feature | Status |
 |---|---|
 | macOS app from source (Bungee Dev) | Verified here |
-| macOS packaged app (`Bungee.app`, unsigned) | Builds only: packages (also from a fresh clone), starts and quits here; installs from a local release server and from a local Homebrew tap; no task watched in it yet |
+| macOS packaged app (`Bungee.app`, unsigned) | Verified here: installed from the npm package and used for whole tasks on a real screen, among them a map game and a 42-step job through a site's links. It also packages from a fresh clone, and installs from a local release server and from a local Homebrew tap |
 | Homebrew cask | Builds only: installs from a local tap. Releases go out on npm, so it isn't offered |
 | Windows app | Builds only: packaged and unit-tested on a Mac. It installs from the npm package. It has not been run on a Windows computer. [What is missing](docs/setup/windows.md) |
-| Linux app | Builds only: packaged for x64 and arm64, and the arm64 one run in a container with a screen in memory. It installs from the npm package. It has not been run on a Linux computer. [What is missing](docs/setup/linux.md) |
+| Linux app | Tested by its author: run on a Linux computer, on an X11 desktop. Packaged for x64 and arm64, and installed from the npm package. The measurements in this README were made on a Mac, not there. [What is missing](docs/setup/linux.md) |
 | CI workflow | Written; no run has finished yet. macOS is the supported system; the Linux and Windows runs only show what still breaks there, and two jobs package the Windows and the Linux app |
 | Instant commands (31 checked in the Playground, none called a model) | Verified here |
 | Click by name, type with read-back | Verified here |
@@ -408,7 +408,7 @@ Status words: **Verified here** (tested on the maintainer's Mac in this build), 
 | First-run window, Settings, Diagnostics | Verified here |
 | `bungee` command line and `bungee doctor` | Verified here |
 | `bungee mcp` for other agents | Verified with the official MCP client, and by the real Claude Code and Codex with their real models, each leading a whole job on a stand-in desktop. A task led by one of them on the real screen has not been measured |
-| `bungee-irci` on npm, one package for Mac, Windows and Linux | Verified here: from the package and the published downloads, the Mac app came out byte for byte as it was built. A changed download and a changed package were refused. The Windows and Linux apps go together the same way and have not been run on such a computer |
+| `bungee-irci` on npm, one package for Mac, Windows and Linux | Verified here: from the package and the published downloads, the Mac app came out byte for byte as it was built. A changed download and a changed package were refused. The Windows and Linux apps go together the same way; the Linux one has since been run by its author, the Windows one has not been run on such a computer |
 | Benchmark | Verified here on the test desktop; see [how it works](docs/bench/METHOD.md) |
 
 ## Develop

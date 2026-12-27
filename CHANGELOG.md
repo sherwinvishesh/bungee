@@ -127,6 +127,6 @@ Six reviewers each took one part of Bungee and tried to break it. What they foun
 
 ### Not in this version
 
-- Windows and Linux. Both apps are written and build, and have never been run on a Windows or Linux computer, so no release has them (`docs/setup/windows.md`, `docs/setup/linux.md`).
+- A Windows app anyone has tried. It is written, built and in the npm package, and has never been run on a Windows computer (`docs/setup/windows.md`). The Linux app is in the package too and has been run on a Linux computer by its author (`docs/setup/linux.md`).
 - Signing in with a ChatGPT plan, and the Claude Agent option. Both are off and say "not in this version".
 - A managed local model download. Bungee finds Ollama or LM Studio if they are installed.

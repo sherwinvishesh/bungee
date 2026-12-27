@@ -205,9 +205,9 @@ Node.js 22 or later, and:
 |---|---|---|
 | **Mac** | macOS 14 or later, Apple silicon | Built, tested and used on one Mac |
 | **Windows** | Windows 10 version 1803 or later | Built. Not tried on a real Windows computer yet |
-| **Linux** | An X11 desktop, Intel, AMD or ARM | Built, and run in a test container. Not tried on a real Linux computer yet |
+| **Linux** | An X11 desktop, Intel, AMD or ARM | Run on a Linux computer by its author |
 
-If you are the first to try it on Windows or Linux, `bungee doctor` says what is missing and
+If you are the first to try it on Windows, or something breaks on Linux, `bungee doctor` says what is missing and
 `bungee report` writes up what went wrong.
 
 ## What is in this package

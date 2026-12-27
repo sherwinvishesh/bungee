@@ -1,6 +1,6 @@
 # ADR 0010: The Linux helper
 
-- Status: Accepted. Built for x64 and arm64. Run in a container with a screen in memory (arm64). It has never been run on a Linux computer.
+- Status: Accepted. Built for x64 and arm64. Run in a container with a screen in memory (arm64). Since run on a Linux computer by its author (December 2026).
 - Date: 25 December 2026
 - Scope: the Linux half of `apps/desktop/native/helper`, and the AppImage
 

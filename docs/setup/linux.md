@@ -1,6 +1,6 @@
 # Bungee on Linux
 
-**Status: Builds only.** The Linux app is written and packaged for x64 and arm64. The arm64 one has been run in a container on a Mac, with a screen in memory. It has never been run on a Linux computer, by anyone. If you are the first, expect things to break, keep an eye on what it does, and please report what happens.
+**Status: Tested by its author.** The Linux app is written and packaged for x64 and arm64, and its author has run it on a Linux computer, on an X11 desktop. Before that, the arm64 one ran in a container on a Mac, with a screen in memory. Bungee's measurements were all made on a Mac, so on Linux expect rough edges, and tell us what breaks: `bungee doctor` says what is missing on your computer.
 
 ## Install it
 

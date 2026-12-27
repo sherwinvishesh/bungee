@@ -11,10 +11,12 @@
 
 name: CI
 
+# Started by hand for now. No run of this has ever finished on GitHub, so its first one should be
+# looked at before every push gets a mark from it. When one has passed, put these back:
+#   push:
+#     branches: [main]
+#   pull_request:
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
