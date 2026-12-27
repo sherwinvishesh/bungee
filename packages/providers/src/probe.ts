@@ -5,6 +5,9 @@
 import { ProviderError, type ModelCapabilities, type ModelProvider, type StructuredOutput, type TurnRequest } from '@bungee/core';
 import { solidPng } from './shared/png';
 
+/** Of those, the ones that are never a guess when they come from explaining an error thrown outside a turn. */
+const CLEAR = new Set(['auth', 'quota', 'not-running', 'model-missing', 'aborted']);
+
 /** Errors that mean the probe cannot learn anything, so it stops and says why. */
 const FATAL = new Set(['auth', 'quota', 'not-running', 'model-missing', 'network', 'aborted']);
 
@@ -55,9 +58,13 @@ export async function probeModel(p: Probeable, signal: AbortSignal): Promise<Mod
   // Nothing raw goes in the notes: they are shown to the person as they are.
   const plain = (e: unknown): ProviderError | null => (e instanceof ProviderError ? e : (p.explain?.(e, signal) ?? null));
   const soft = (what: string, e: unknown): void => {
+    if (e instanceof ProviderError && FATAL.has(e.code)) throw e;
     const pe = plain(e);
-    if (pe && FATAL.has(pe.code)) throw pe;
-    notes.push(`${what}: ${pe ? pe.message : 'the check did not finish.'}`);
+    // Something thrown outside a turn, such as an answer in a shape the check did not expect, is given
+    // words here. Only a clear reason ends the whole test: "something went wrong" is where anything
+    // unknown ends up, and that is a note about this one check.
+    if (pe && !(e instanceof ProviderError) && CLEAR.has(pe.code)) throw pe;
+    notes.push(`${what}: ${pe && (e instanceof ProviderError || pe.code !== 'network') ? pe.message : 'the check did not finish.'}`);
   };
 
   // Timing, on the smallest possible request. Twice, so the second is not a cold start.

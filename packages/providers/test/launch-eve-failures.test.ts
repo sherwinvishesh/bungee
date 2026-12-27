@@ -934,6 +934,90 @@ describe('a wrong address, where it shows', () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// The words of a refusal: what the person reads, and what the next try is decided on.
+
+describe('a refusal from a compatible server', () => {
+  const shape = SHAPES.find((s) => s.name === 'compatible')!;
+  const good = () => ({ status: 200, headers: { 'content-type': CONTENT_TYPE.compatible }, body: frames('compatible', pieces(SEVERAL)) });
+  const formats = (s: FakeServer) => s.requests.map((r) => (JSON.parse(r.body) as { response_format?: { type: string } }).response_format?.type);
+  const saying = (text: string): Reply => ({ status: 200, headers: { 'content-type': CONTENT_TYPE.compatible }, body: frames('compatible', pieces(text)) });
+
+  it.each([
+    ['its own sentence with JSON in the middle of it', JSON_TYPE, errorBody('compatible', 400, 'Expected one of {"type": "text"} or {"type": "json_object"} for response_format')],
+    ['a list of what is wrong with each field, as a Python server gives it', JSON_TYPE, JSON.stringify({ detail: [{ type: 'literal_error', loc: ['body', 'response_format', 'type'], msg: "Input should be 'text' or 'json_object'", input: 'json_schema' }] })],
+    ['a body in a shape of its own that still names the field', JSON_TYPE, JSON.stringify({ object: 'error', code: 400, reason: { field: 'response_format', problem: 'unsupported' } })],
+  ])('that turns down the reply format in %s is asked again without it, and the reply becomes actions', async (_what, headers, body) => {
+    const s = await server();
+    s.reply({ status: 400, headers, body }, good());
+    const { events, error } = await attempt(make(shape, s.url));
+    expect(error).toBeNull();
+    expect(actionsOf(events)).toEqual(THREE);
+    expect(formats(s)).toEqual(['json_schema', 'json_object']);
+  });
+
+  it('that turns down stream_options in a sentence with JSON in it is asked again without that option', async () => {
+    const s = await server();
+    s.reply({ status: 400, headers: JSON_TYPE, body: errorBody('compatible', 400, 'Invalid request: {"stream_options": ["Unknown field."]}') }, good());
+    const { events, error } = await attempt(make(shape, s.url));
+    expect(error).toBeNull();
+    expect(actionsOf(events)).toEqual(THREE);
+    expect(s.requests.map((r) => 'stream_options' in (JSON.parse(r.body) as object))).toEqual([true, false]);
+  });
+
+  it('that sends the whole request back beside an unrelated reason is not asked again for the reply format', async () => {
+    // A Python server echoes what it was sent. The reply format is named in that echo, and is not what was wrong.
+    const s = await server();
+    s.reply({ status: 422, headers: JSON_TYPE, body: JSON.stringify({ detail: [{ type: 'missing', loc: ['body', 'messages'], msg: 'Field required', input: { model: shape.model, stream: true, response_format: { type: 'json_schema' } } }] }) });
+    const e = forAPerson((await attempt(make(shape, s.url))).error);
+    expect(s.requests).toHaveLength(1);
+    // The reason is read from the body, which the library that talks to the server reports as "no body".
+    expect(e.message).toBe(`LM Studio refused the request: Field required (messages).`);
+  });
+
+  it.each([
+    ['a sentence with quoted words and a colon', 'Invalid value for "role": "tool" is not allowed here'],
+    ['a sentence with brackets in a field’s name', "Invalid value for 'messages[0].content': expected \"type\": \"text\""],
+    ['a sentence with a less-than sign', 'top_p must satisfy 0 <p <= 1'],
+  ])('given in %s is shown whole, to the last letter', async (_what, words) => {
+    const s = await server();
+    s.reply({ status: 400, headers: JSON_TYPE, body: errorBody('compatible', 400, words) });
+    const { error } = await attempt(make(shape, s.url));
+    expect(error).toBeInstanceOf(ProviderError);
+    expect((error as ProviderError).message).toBe(`LM Studio refused the request: ${words}.`);
+  });
+
+  it('keeps the server’s words for its own use and never shows them: the line for the person stays one short line', async () => {
+    const s = await server();
+    s.reply({ status: 400, headers: JSON_TYPE, body: JSON.stringify({ object: 'error', code: 400, reason: { field: 'temperature', problem: 'out of range' } }) });
+    const e = forAPerson((await attempt(make(shape, s.url))).error);
+    expect(e.message).toBe(`LM Studio refused the request (error 400).`);
+    expect(e.serverSaid).toContain('temperature');
+  });
+
+  it('never repeats a key of bare letters and digits that an error inside an open stream quotes back', async () => {
+    const key = `${MARK}4f9a2c7e1b0d3e5a7c9b1f2e4d6a8c0b`;
+    const body = errorMidStream('compatible', `Upstream refused the request made with "Authorization: Bearer ${key}".`);
+    expect(body).not.toBeNull();
+    const s = await server();
+    s.reply({ status: 200, headers: { 'content-type': CONTENT_TYPE.compatible }, body: body! });
+    const e = forAPerson((await attempt(make(shape, s.url, { key }))).error);
+    expect(e.serverSaid ?? '').not.toContain(MARK);
+    expect(JSON.stringify(s.requests[0]!.headers)).toContain(key);
+  });
+
+  it('whose tools check answers in a shape nobody expected has that noted, and the rest of the model test goes on', async () => {
+    const s = await server();
+    s.reply(saying('1 2 3 4 5'), saying('1 2 3 4 5'), saying('Red.'), { status: 200, headers: JSON_TYPE, body: JSON.stringify({ id: 'x', object: 'chat.completion' }) }, saying('{"colour":"blue","sure":true}'));
+    const found = await make(shape, s.url).probe(new AbortController().signal);
+    expect(found.vision).toBe(true);
+    expect(found.tools).toBe('unknown');
+    expect(found.structuredOutput).toBe('json-schema');
+    expect(found.notes).toContain('Tools: the check did not finish.');
+    for (const note of found.notes) plain(note);
+  });
+});
+
 describe.each(SHAPES)('testing a model on a stand-in $name server', (shape) => {
   const saying = (text: string): Reply => ({ status: 200, headers: { 'content-type': CONTENT_TYPE[shape.name] }, body: frames(shape.name, pieces(text)) });
   const signal = (): AbortSignal => new AbortController().signal;

@@ -111,6 +111,12 @@ export class ProviderError extends Error {
     super(message);
     this.name = 'ProviderError';
   }
+
+  /**
+   * For a refused request: the server's own words in full, with any key taken out. For code that
+   * decides what to try next, never for showing: `message` is the one written for a person.
+   */
+  serverSaid?: string;
 }
 
 export interface ModelProvider {

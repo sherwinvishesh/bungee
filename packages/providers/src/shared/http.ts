@@ -50,6 +50,8 @@ export interface WireRecord {
   retryAfter: string | null;
   sentAt: number | null;
   firstByteAt: number | null;
+  /** The start of the body of an answer that was a refusal (status 400 or more). Some SDKs keep only the shapes they know. */
+  refusal: string | null;
 }
 
 type Fetch = typeof globalThis.fetch;
@@ -96,6 +98,7 @@ export function openWire(agent: Agent, t: Timeouts, signal: AbortSignal, now: ()
     retryAfter: null,
     sentAt: null,
     firstByteAt: null,
+    refusal: null,
   };
   const fail = (e: unknown) => {
     if (record.failure === null) record.failure = e;
@@ -135,6 +138,9 @@ export function openWire(agent: Agent, t: Timeouts, signal: AbortSignal, now: ()
 
     const reader = res.body.getReader();
     let first = true;
+    // Only a refusal's body is kept, and only its start: a reply to a turn is never copied here.
+    const keeps = res.status >= 400 ? new TextDecoder() : null;
+    if (keeps) record.refusal = '';
     const body = new ReadableStream<Uint8Array>({
       async pull(controller) {
         // The idle clock runs only while Bungee waits for data, never while the engine is busy acting.
@@ -147,6 +153,7 @@ export function openWire(agent: Agent, t: Timeouts, signal: AbortSignal, now: ()
             first = false;
             record.firstByteAt = now();
           }
+          if (keeps && record.refusal !== null && record.refusal.length < REFUSAL_KEPT) record.refusal = (record.refusal + keeps.decode(value, { stream: true })).slice(0, REFUSAL_KEPT);
           controller.enqueue(value);
         } catch (e) {
           stopTimer();
@@ -249,6 +256,9 @@ function clip(s: string, n = 200): string {
   return one.length > n ? `${one.slice(0, n)}…` : one;
 }
 
+/** How much of a refusal's body the wire keeps. */
+const REFUSAL_KEPT = 8000;
+
 /** The reason in a refusal's body, whichever of the usual shapes it has. */
 function saidIn(body: unknown): string | null {
   if (!body || typeof body !== 'object') return null;
@@ -271,28 +281,57 @@ function saidIn(body: unknown): string | null {
   return null;
 }
 
-function serverMessage(e: unknown, most = 200, secret?: string): string {
+/** Takes out the key the request was made with, when a server quotes it back, and anything else that looks like a key. */
+function noKeys(m: string, secret?: string): string {
+  // Whatever the key looks like. A stand-in such as "none" is too short to be a key, and is a word that messages use.
+  const own = secret && secret.length >= 8 ? m.split(secret).join('[key]') : m;
+  // Some servers echo part of a rejected key. Never pass anything key-like on.
+  return own.replace(/\b(sk|key|AIza|gsk|xai|pplx|hf|csk|nvapi)[-_A-Za-z0-9]{6,}/g, '[key]');
+}
+
+/** JSON found in a text, parsed, or undefined when there is none that parses. `at` is where it starts. */
+function jsonIn(m: string): { at: number; value: unknown } | undefined {
+  const at = m.search(/[{[]/);
+  if (at < 0) return undefined;
+  try {
+    return { at, value: JSON.parse(m.slice(at)) as unknown };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The server's reason for a refusal, as one line for a person. `body` is what the wire kept of the
+ * answer: an SDK that does not know a body's shape reports "no body", though the reason is in it.
+ */
+function serverMessage(e: unknown, most = 200, secret?: string, body?: string | null): string {
   if (!e || typeof e !== 'object') return '';
   const o = e as { error?: unknown; message?: unknown };
   const inner = typeof o.error === 'string' ? o.error : saidIn(o.error);
-  let m = typeof inner === 'string' ? inner : typeof o.message === 'string' ? o.message : '';
-  // Some SDKs put the whole JSON body in the message.
-  const json = m.search(/[{[]/);
-  if (json >= 0) {
-    try {
-      const said = saidIn(JSON.parse(m.slice(json)));
-      if (said) m = said;
-    } catch {
-      // Not JSON after all; keep the text as it is.
-    }
-  }
-  // A proxy's error page, or a body in a shape Bungee does not know: the status says as much as a person can use.
-  if (/<\/?(?:!doctype|html|head|body|title|h1|center|div|p)\b/i.test(m)) return '';
-  if (/\{\s*"|\[\s*\{|"\s*:\s*"/.test(m)) m = m.slice(0, m.search(/[{[]/)).replace(/^\d{3}\b/, '').replace(/[\s:,(]+$/, '').trim();
-  // The key the request was made with, when a server quotes it back, whatever it looks like.
-  if (secret && secret.length >= 8) m = m.split(secret).join('[key]');
-  // Some servers echo part of a rejected key. Never pass anything key-like on.
-  return clip(m.replace(/\b(sk|key|AIza|gsk|xai|pplx|hf|csk|nvapi)[-_A-Za-z0-9]{6,}/g, '[key]'), most);
+  const kept = body ? jsonIn(body) : undefined;
+  let m = typeof inner === 'string' ? inner : ((kept && saidIn(kept.value)) ?? (typeof o.message === 'string' ? o.message : ''));
+  // Some SDKs put the whole JSON body in the message, after the status. In a shape Bungee knows, the
+  // reason is taken out of it. In any other, nothing a person could use is in it, and the status says as much.
+  const pasted = jsonIn(m);
+  if (pasted && m.slice(0, pasted.at).replace(/^\s*\d{3}\b/, '').trim() === '') m = saidIn(pasted.value) ?? '';
+  // The same goes for "no body" from an SDK when there was one it did not know.
+  if (inner === null && /^\s*\d{3} status code \(no body\)\s*$/.test(m)) m = '';
+  // A proxy's or a web server's error page: it starts as one, or has a page's own parts.
+  if (/^\s*<|<!doctype\b|<\/?(?:html|head|body|title)\b/i.test(m)) return '';
+  return clip(noKeys(m, secret), most);
+}
+
+/**
+ * The whole of what the server said, for code that decides what to try next: uncut, with any key
+ * taken out. Its reason when Bungee could read one. Otherwise the body as it came: a body in a shape
+ * Bungee does not know still names the field it refused. (Not both: some servers send the whole
+ * request back beside their reason, and every field's name is in that.)
+ */
+function serverSaid(e: unknown, secret?: string, body?: string | null): string {
+  const reason = serverMessage(e, 4000, secret, body);
+  if (reason) return reason;
+  const o = (e && typeof e === 'object' ? e : {}) as { message?: unknown };
+  return noKeys(`${typeof o.message === 'string' ? o.message : ''} ${body ?? ''}`, secret).slice(0, 8000);
 }
 
 function err(code: ProviderErrorCode, message: string, retryAfter: number | null = null): ProviderError {
@@ -322,7 +361,8 @@ export function classify(e: unknown, wire: Wire | null, c: ErrorContext, signal?
   const status = all.map(statusOf).find((s) => s !== null) ?? null;
   if (status !== null) {
     const holder = all.find((x) => statusOf(x) === status);
-    const msg = serverMessage(holder, 200, c.secret);
+    const body = wire?.record.refusal ?? null;
+    const msg = serverMessage(holder, 200, c.secret, body);
     const after = retryAfterMs(holder) ?? retryAfterMs({ headers: { 'retry-after': wire?.record.retryAfter ?? undefined } });
     if (status === 401 || (status === 400 && /api[_ ]?key[_ ]?(not valid|invalid|expired)|invalid[_ ]api[_ ]?key/i.test(msg)))
       return err('auth', c.local ? `${c.vendor} refused the key.` : `Your ${c.vendor} key was rejected. Paste a new one in Settings.`);
@@ -330,7 +370,7 @@ export function classify(e: unknown, wire: Wire | null, c: ErrorContext, signal?
     if (status === 404) {
       // A server that has the address right and the model wrong says so: its words name the model. A web
       // page, a bare "Not Found" or nothing at all is the address: there is no such path on that server.
-      const said = serverMessage(holder, 4000, c.secret);
+      const said = serverMessage(holder, 4000, c.secret, body);
       if (/\bmodels?\b|model_not_found/i.test(said) || (c.model !== '' && said.toLowerCase().includes(c.model.toLowerCase())))
         return err(
           'model-missing',
@@ -354,7 +394,10 @@ export function classify(e: unknown, wire: Wire | null, c: ErrorContext, signal?
     if (status >= 500) return err('server', `${c.vendor} had a problem on its side (error ${status}). Try again in a moment.`, after);
     if (status === 413 || /context|too long|too many tokens|maximum.*tokens|token limit/i.test(msg)) return err('context-too-long', `The request was too long for ${c.model}.`);
     if (status === 408) return err('timeout', `${c.vendor} took too long to answer.`);
-    return err('bad-request', `${c.vendor} refused the request${msg ? `: ${msg.replace(/[.\s]+$/, '')}` : ` (error ${status})`}.`);
+    const refused = err('bad-request', `${c.vendor} refused the request${msg ? `: ${msg.replace(/[.\s]+$/, '')}` : ` (error ${status})`}.`);
+    // What was refused is often an optional field, and the adapter may ask again without it: it reads the server's own words for that.
+    refused.serverSaid = serverSaid(holder, c.secret, body);
+    return refused;
   }
 
   // A stream can open with "200 OK" and then carry the refusal as an event of its own. There is no
@@ -392,14 +435,16 @@ function inStream(all: unknown[], wireFailure: unknown, c: ErrorContext): Provid
   if (!said) return null;
   const o = said as { type?: unknown; code?: unknown };
   const kind = `${typeof o.type === 'string' ? o.type : ''} ${typeof o.code === 'string' ? o.code : ''}`;
-  const msg = serverMessage(said);
+  const msg = serverMessage(said, 200, c.secret);
   const both = `${kind} ${msg}`;
   if (/quota|billing|credit|insufficient|exceeded your current/i.test(both)) return err('quota', `Your ${c.vendor} account is out of credit or has reached its limit.`);
   if (/rate.?limit|too many requests/i.test(both)) return err('rate-limit', `${c.vendor} is limiting requests right now.`);
   if (/invalid.?api.?key|authentication|unauthori[sz]ed|permission/i.test(both)) return err('auth', c.local ? `${c.vendor} refused the key.` : `Your ${c.vendor} key was rejected. Paste a new one in Settings.`);
   if (/context|too long|too many tokens|maximum.*tokens|token limit/i.test(both)) return err('context-too-long', `The request was too long for ${c.model}.`);
   if (/overloaded|server.?error|internal|unavailable/i.test(both)) return err('server', `${c.vendor} had a problem on its side. Try again in a moment.`);
-  return err('bad-request', `${c.vendor} refused the request${msg ? `: ${msg}` : '.'}`);
+  const refused = err('bad-request', `${c.vendor} refused the request${msg ? `: ${msg.replace(/[.\s]+$/, '')}.` : '.'}`);
+  refused.serverSaid = serverSaid(said, c.secret);
+  return refused;
 }
 
 export interface RetryPolicy {
@@ -439,7 +484,11 @@ export async function withRetries<T>(attempt: (n: number) => Promise<T>, toError
     }
     if (signal.aborted || pe.code === 'aborted') throw new ProviderError('aborted', 'Stopped.', null, n);
     const asked = pe.retryAfterMs;
-    if (!retryable(pe) || n > p.retries || (asked !== null && asked > p.maxWaitMs)) throw new ProviderError(pe.code, pe.message, pe.retryAfterMs, n);
+    if (!retryable(pe) || n > p.retries || (asked !== null && asked > p.maxWaitMs)) {
+      const last = new ProviderError(pe.code, pe.message, pe.retryAfterMs, n);
+      if (pe.serverSaid !== undefined) last.serverSaid = pe.serverSaid;
+      throw last;
+    }
     const backoff = Math.min(p.maxWaitMs, p.baseMs * 2 ** (n - 1));
     const wait = asked !== null ? asked + random() * 250 : backoff / 2 + (random() * backoff) / 2;
     try {

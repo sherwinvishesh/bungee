@@ -252,8 +252,10 @@ export class CompatibleProvider extends HttpProvider {
         return;
       } catch (e) {
         if (handed || tries >= 2 || !(e instanceof ProviderError) || e.code !== 'bad-request') throw e;
-        if (req.schema && this.structured !== 'none' && /response_format|json_schema|schema|json/i.test(e.message)) this.structured = this.structured === 'json-mode' ? 'none' : 'json-mode';
-        else if (this.usageOption && /stream_options|include_usage/i.test(e.message)) this.usageOption = false;
+        // The server's own words, in full: the line written for the person may leave out the field's name.
+        const said = e.serverSaid ?? e.message;
+        if (req.schema && this.structured !== 'none' && /response_format|json_schema|schema|json/i.test(said)) this.structured = this.structured === 'json-mode' ? 'none' : 'json-mode';
+        else if (this.usageOption && /stream_options|include_usage/i.test(said)) this.usageOption = false;
         else throw e;
       }
     }
