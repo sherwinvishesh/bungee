@@ -58,6 +58,7 @@ import { ORIGIN } from './page-path';
 import { ApprovalWindow, Bar, hardenSessions, OnboardingWindow, Overlays, ReportWindow, SettingsWindow } from './windows';
 import { ReportDesk } from './report-desk';
 import { settleTwo } from './only-one';
+import { givesBack, type Moment } from './bar-keyboard';
 import { runSelftest } from './selftest';
 import { SentRequests, type SentRequest } from './sent-requests';
 import { TalkKeyHold, type TalkKeyState } from './talk-key';
@@ -777,6 +778,16 @@ async function showBar(focus: boolean): Promise<void> {
   if (focus && !view.busy) void refreshPermissions();
 }
 
+/**
+ * Gives the keyboard back to the app the person was in, when the bar has it and should not keep it (bar-keyboard.ts):
+ * a key Bungee presses can only reach an app that has the keyboard. True when the bar had it and let it go.
+ */
+function keyboardBack(moment: Moment): boolean {
+  if (!bar || !givesBack(moment, { focused: bar.focused, usedAt: bar.usedAt }, Date.now())) return false;
+  bar.release();
+  return true;
+}
+
 function sentence(s: string): string {
   const t = s.trim();
   return t ? t[0]!.toUpperCase() + t.slice(1) : t;
@@ -851,6 +862,7 @@ function onEvent(e: EngineEvent): void {
       });
       keepDisplayAwake(true);
       void bar.show(false);
+      keyboardBack('working');
       return;
     }
     case 'state':
@@ -859,6 +871,8 @@ function onEvent(e: EngineEvent): void {
       else setView({ status: STATE_WORDS[e.state] ?? e.state, ...(view.paused ? { paused: false, message: '' } : {}) });
       return;
     case 'acting':
+      // The bar may have been left with the keyboard, by a question nobody answered there or a click on it.
+      keyboardBack('working');
       setView({ step: missed ? `That didn’t work. ${e.doing}` : e.doing });
       missed = false;
       // The pointer goes only where there is something to point at: a key press has no place on the screen.
@@ -965,6 +979,8 @@ async function submit(text: string, from: From, o: Sending = {}): Promise<Submit
     offered = null;
     if (view.offer) setView({ offer: null });
   }
+  // What was typed or said in the bar is sent: the keyboard goes back to the app before anything is done there.
+  const had = keyboardBack(from === 'bar' ? 'said' : 'working');
   // Who asked is settled when the task starts: of two requests sent together, only one starts it.
   const answered = sent.add(text, from, o);
   const options: SubmitOptions = {
@@ -985,8 +1001,11 @@ async function submit(text: string, from: From, o: Sending = {}): Promise<Submit
   };
   try {
     const out = await engine.call<SubmitOutcome>('submit', { text, options }, TASK_CALL_MS);
-    if (out.kind === 'refused') setView({ message: out.message, tone: 'warn' });
-    else if (out.kind === 'steered') setView({ step: `“${text}”` }); // the new words, so the person sees they were taken right
+    if (out.kind === 'refused') {
+      setView({ message: out.message, tone: 'warn' });
+      // Nothing was started, so the box is theirs again to put it another way.
+      if (had && !view.busy) void showBar(true);
+    } else if (out.kind === 'steered') setView({ step: `“${text}”` }); // the new words, so the person sees they were taken right
     else if (out.kind === 'carried-on') setView({ step: 'Carrying on.' });
     return out;
   } finally {
@@ -1104,6 +1123,8 @@ function takeOffer(): void {
   if (o.by === 'drive') settings.update({ mode: 'drive' });
   setView({ ...(o.by === 'drive' ? { mode: 'drive' as const } : {}), offer: null });
   const { text, from, how } = o.request;
+  // The yes was the person's, in the bar, whoever asked the first time.
+  keyboardBack('said');
   submit(text, from, { ...how, retry: o.by === 'another' ? 'another' : 'same' }).catch(sayFailed);
 }
 
@@ -1132,11 +1153,14 @@ function registerIpc(): void {
     if (fromBar(e)) void stopAll();
   });
   ipcMain.on(BAR.resume, (e) => {
-    if (fromBar(e) && view.paused) void engine.call('resume', {}, 3000).catch(() => undefined);
+    if (!fromBar(e) || !view.paused) return;
+    keyboardBack('said');
+    void engine.call('resume', {}, 3000).catch(() => undefined);
   });
   ipcMain.on(BAR.snapBack, (e, raw: unknown) => {
     const how = check.snapBack(raw);
     if (!fromBar(e) || !how) return;
+    keyboardBack('said');
     snapBackNow(how, 'bar').catch(() => undefined);
   });
   ipcMain.on(BAR.hide, (e) => {

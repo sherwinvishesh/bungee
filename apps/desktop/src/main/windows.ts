@@ -74,6 +74,8 @@ export class Bar {
   private layout: BarLayout = { width: LIMITS.widthMin, height: LIMITS.heightMin, panel: false, resting: true };
   private anchor: Anchor | null = null;
   shownAt = 0;
+  /** When the person last pressed a key or a mouse button in the bar. */
+  usedAt = 0;
   /** The person's choice: keep the pill on screen when it has nothing to show. */
   keepPill = true;
 
@@ -108,6 +110,10 @@ export class Bar {
     this.win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     this.win.setContentProtection(true);
     lockDown(this.win.webContents);
+    // Only when it happened is kept, never which key: while the person is typing here the keyboard stays theirs.
+    this.win.webContents.on('input-event', (_e, input) => {
+      if (input.type === 'keyDown' || input.type === 'rawKeyDown' || input.type === 'char' || input.type === 'mouseDown') this.usedAt = Date.now();
+    });
     this.loaded = this.win.loadURL(pageUrl('bar'));
     // A display that changed or went away takes the pill's place with it.
     const moved = () => {
@@ -161,6 +167,21 @@ export class Bar {
     }
     this.win.hide();
     if (stays) this.win.showInactive();
+  }
+
+  /** The bar's window has the keyboard. */
+  get focused(): boolean {
+    return this.win.isVisible() && this.win.isFocused();
+  }
+
+  /**
+   * Gives the keyboard back to the app the person was in and leaves the bar on screen, for when Bungee is about to
+   * work in that app. A window that is put away hands the keyboard to the app behind it; it comes back without it.
+   */
+  release(): void {
+    if (!this.focused) return;
+    this.win.hide();
+    this.win.showInactive();
   }
 
   update(v: BarView): void {

@@ -73,6 +73,18 @@ const CODEX_OFF = ['shell_tool', 'apps', 'view_image', 'multi_agent', 'multi_age
 /** Ways of being signed in to Claude that Anthropic allows another app to run on. A Claude plan is not one of them. */
 const CLAUDE_FOR_APPS = new Set(['api_key', 'api_key_helper', 'third_party']);
 
+/**
+ * Said when Claude Code is chosen to think for Bungee and is signed in with a Claude plan. It cannot work that way,
+ * so the words say so and give what does work: the command, on a line of its own so it can be copied whole, that lets
+ * Claude Code use Bungee instead.
+ */
+export const CLAUDE_PLAN = [
+  'Claude Code is signed in with a Claude plan here, and Anthropic does not let other apps run on a plan, so it cannot do the thinking for Bungee.',
+  'It does work the other way round. Paste this into Terminal, then ask Claude Code, and it uses Bungee:',
+  'npx bungee-irci connect claude-code',
+  'To have Claude think for Bungee instead, save an Anthropic API key in Settings › Model.',
+].join('\n');
+
 export const AGENTS: Record<AgentKind, AgentSpec> = {
   'claude-code': {
     kind: 'claude-code',
@@ -91,7 +103,7 @@ export const AGENTS: Record<AgentKind, AgentSpec> = {
         if (CLAUDE_FOR_APPS.has(how)) return null;
         return how === 'none'
           ? 'Claude Code needs an Anthropic API key to work for Bungee. Save one in Settings › Model.'
-          : 'Claude Code is signed in with a Claude plan here, and Anthropic does not let other apps run on a plan. Save an Anthropic API key in Settings › Model. Your plan does work the other way round: ask Claude Code, and it uses Bungee.';
+          : CLAUDE_PLAN;
       },
     },
     start: (o) => ({

@@ -4,6 +4,7 @@
 // goes to the main process once and is never shown again.
 
 import type { GuideState, GuideTask, ModeName, PermissionView, Practice } from '../../shared/ipc';
+import { showWords } from '../shared/words';
 import { kindInfo, typedUrl, type KeyCheck, type LocalServerView, type ModelChoice, type ModelKind, type PullProgress, type SettingsView } from '../../shared/models';
 
 interface Bridge {
@@ -97,7 +98,7 @@ function plain(err: unknown): string {
 }
 
 function say(el: HTMLElement, text: string, tone: Tone = ''): void {
-  el.textContent = text;
+  showWords(el, text);
   el.className = `${el.className.replace(/\b(good|warn|bad)\b/g, '').trim()} ${tone}`.trim();
 }
 

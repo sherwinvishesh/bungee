@@ -117,3 +117,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
 }
+
+/* A message with a command to paste (shared/words.ts): each line on its own, the command as one piece a click selects whole. */
+.words-line { display: block; }
+.words-command {
+  display: block; margin: 6px 0; padding: 6px 8px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong);
+  background: var(--panel-2); color: var(--ink); font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere;
+  user-select: all; -webkit-user-select: all; cursor: text;
+}

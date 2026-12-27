@@ -2,6 +2,7 @@
 // A key typed here goes to the main process once and is never shown again, only its state.
 
 import { achieved } from '../../shared/measured';
+import { showWords } from '../shared/words';
 import { prettyShortcut, shortcutFromKeys, shortcutProblem } from '../../shared/shortcut';
 import { kindInfo, typedUrl, type AgentsAnswer, type AgentView, type DiagnosticsView, type ExcludedAnswer, type FolderAnswer, type KeyCheck, type KindInfo, type ModelChoice, type ModelKind, type ProbeView, type SettingsView } from '../../shared/models';
 
@@ -95,7 +96,7 @@ const typed: Partial<Record<ModelKind, { model: string; url: string }>> = {};
 let installed: string[] = [];
 
 function say(text: string, tone: '' | 'good' | 'bad' | 'warn' = ''): void {
-  configMsg.textContent = text;
+  showWords(configMsg, text);
   configMsg.className = `msg ${tone}`;
 }
 

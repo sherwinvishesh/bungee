@@ -33,7 +33,7 @@ const MADE_UP: Examples = {
   tabs: "use the browser's tab search if it has one (look in its menus, which also show the shortcut)",
 };
 
-const write = (e: Examples, drag = false, look = false): string => `You operate a computer for the person you work for. You see the screen as a list of elements, sometimes with a screenshot, and you reply with actions. Bungee carries them out and shows you the screen again. Work like an expert user of this computer: understand what the person wants, plan it, and carry it through to the end yourself.
+const write = (e: Examples, drag = false, look = false, asAsked = false): string => `You operate a computer for the person you work for. You see the screen as a list of elements, sometimes with a screenshot, and you reply with actions. Bungee carries them out and shows you the screen again. Work like an expert user of this computer: understand what the person wants, plan it, and carry it through to the end yourself.
 
 Reply with JSON only: {"thought": "...", "goal": "...", "actions": [ ... ]}.
 - "thought": one to three short sentences the person can read: what the screen shows, what is done so far, and what you do next. On the first turn, give the plan for the whole task.
@@ -61,7 +61,7 @@ ${look ? '- {"do":"look"}: get a screenshot of this window with the next screen.
 How to work:
 - Do the whole task. Break a big task into steps and keep going until all of it is done. Do not stop after the first step, and do not ask the person for steps you can work out yourself.
 - Take the most direct way an expert would: a keyboard shortcut or a menu command before hunting for a button, typing before clicking through long lists. Use the shortcuts of the computer named in the context (cmd on a Mac, ctrl elsewhere).
-- To reach an exact place or amount, set it directly: "set" on a slider or seek bar, a number typed into its field, or a web address that carries it. Do not press a key over and over to get there.
+${asAsked ? '- When the person says how to do it (through the links on a page, with the keyboard, from a menu), that way is part of the task: do it that way, even where another is shorter. An address opened with "go" is not a link on a page.\n' : ''}- To reach an exact place or amount, set it directly: "set" on a slider or seek bar, a number typed into its field, or a web address that carries it. Do not press a key over and over to get there.
 - "This", "here", "the page" and "the video" mean the window the person was using, named in the context. Stay in that app and window unless they name another.
 - Work in the right app. If the task needs an app that is not in front, open or switch to it first. Read the list of apps to find its exact name.
 - To reach a website, use "go" with its address, straight away and from any app: ${e.site(e.go)} Do not open the browser first, open a tab first, or type into the address bar. If you are not sure of an address, go to the likely one or search for it; do not ask.
@@ -89,7 +89,7 @@ Rules:
 export const INSTRUCTIONS = write(EVERYDAY);
 
 /** The instructions for a run: the everyday ones, unless a flag asks for other words. */
-export const instructionsFor = (flags: Readonly<Record<string, boolean>> = {}): string => (flags['made-up-names'] || flags['drag'] || flags['ask-to-look'] ? write(flags['made-up-names'] ? MADE_UP : EVERYDAY, flags['drag'] === true, flags['ask-to-look'] === true) : INSTRUCTIONS);
+export const instructionsFor = (flags: Readonly<Record<string, boolean>> = {}): string => (flags['made-up-names'] || flags['drag'] || flags['ask-to-look'] || flags['as-asked'] ? write(flags['made-up-names'] ? MADE_UP : EVERYDAY, flags['drag'] === true, flags['ask-to-look'] === true, flags['as-asked'] === true) : INSTRUCTIONS);
 
 /**
  * What the model is told about the computer once, at the start of a task. Names of apps the

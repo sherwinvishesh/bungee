@@ -30,6 +30,12 @@ In a full-screen browser, or in a window with a menu open that hangs outside it,
 
 The same versions could take no picture at all of a full-screen window when the app had a second full-screen window on another desktop. The task then ended with a line like "Bungee cannot provide a picture of this window". The update fixes that too.
 
+## "The app has stopped responding to key presses"
+
+A task ended saying that the browser, or another app, no longer took Find, Page Down or a switch to it, and that a Bungee window was in the way. The app was working. Bungee had asked a question, its bar took the keyboard for your answer, and the bar still had the keyboard when the answer started the next task, so every key Bungee pressed for you went nowhere. That was a fault in `bungee-irci` 0.0.5 and earlier. Update with `npx bungee-irci@latest install`, then turn Accessibility and Screen Recording on again. From 0.0.6 the bar gives the keyboard back the moment you send a request or an answer, and keeps it during a task only while you are typing in it.
+
+On an older version, press Esc once after answering: that folds the bar away and gives the keyboard back to the app.
+
 ## The model
 
 - **"No model yet."** Choose one in Settings › Model or the set-up guide.

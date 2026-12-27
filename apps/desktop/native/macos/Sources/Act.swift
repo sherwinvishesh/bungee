@@ -123,6 +123,15 @@ func activate(pid: pid_t) -> Bool {
     return activePid() == pid
 }
 
+/// Why an app did not get the keyboard, in words the model can act on. With the keyboard in Bungee's own bar
+/// the app has not stopped answering: the person is using the bar, and waiting is the thing to do.
+func notInFront(_ done: String) -> Receipt {
+    if let has = activePid(), ownPids.contains(has) {
+        return .bad("target-changed", "Bungee's own bar has the keyboard because the person is using it, so \(done). The app is working: wait a moment and try again.")
+    }
+    return .bad("target-changed", "The app did not come to the front, so \(done).")
+}
+
 /// Keys that put something into a field or take it out, as typing does. Enter, Tab, Esc, the arrows and shortcuts do not.
 func entersText(_ c: Combo) -> Bool {
     if c.flags.contains(.maskCommand) || c.flags.contains(.maskControl) { return false }
@@ -336,7 +345,7 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
             if typingBlocked(el) { return .bad("secure-field", "Secure typing is on. Bungee will not type now.") }
             _ = activate(pid: pid)
             _ = AXUIElementSetAttributeValue(el, "AXFocused" as CFString, kCFBooleanTrue)
-            guard activePid() == pid else { return .bad("target-changed", "The app did not come to the front, so nothing was typed.") }
+            guard activePid() == pid else { return notInFront("nothing was typed") }
             pressKey(parseKeys("cmd+a")!, pid: nil)
             return typeText(value, pid: nil, into: pid) ?? .good("event-global")
         }
@@ -400,7 +409,7 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
         }
         if drive {
             // Sent to whatever has the keyboard, so the app it is for has to be in front.
-            guard activate(pid: pid) else { return .bad("target-changed", "The app did not come to the front, so no key was pressed.") }
+            guard activate(pid: pid) else { return notInFront("no key was pressed") }
             pressKey(combo, pid: nil)
             return .good("event-global")
         }
@@ -540,7 +549,9 @@ func doAct(_ kind: String, _ a: Params, drive: Bool) -> Receipt {
     case "activateApp":
         guard let app = runningApp(a.str("appId") ?? "") else { return .bad("target-gone", "That app is not running.") }
         if ownPids.contains(app.processIdentifier) { return .bad("own-window", "Bungee does not switch to itself.") }
-        return activate(pid: app.processIdentifier) ? .good("system") : .bad("driver-error", "The app did not come to the front.")
+        if activate(pid: app.processIdentifier) { return .good("system") }
+        if let has = activePid(), ownPids.contains(has) { return notInFront("the app was not brought forward") }
+        return .bad("driver-error", "The app did not come to the front.")
 
     case "quitApp":
         guard let app = runningApp(a.str("appId") ?? "") else { return .good("system") }

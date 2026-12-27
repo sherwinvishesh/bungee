@@ -6,6 +6,7 @@
 import { AnswerKeys, isYesNo, SETTLE_MS } from '../../shared/answer';
 import type { BackResult, BarView, ModeName, StepMark, TalkAction, TimelineRow, TimelineView, VoiceResult } from '../../shared/ipc';
 import { speak } from '../shared/speak';
+import { showWords } from '../shared/words';
 import { MODE_WORDS, pillFace, pillWords, type Face, type VoiceShow } from './face';
 import { HOLD_MS, PushToTalk, type VoiceBridge, type VoicePhase } from './voice';
 
@@ -165,7 +166,7 @@ function render(v: BarView): void {
   state.textContent = v.status;
   from.textContent = v.busy && v.from === 'command line' ? 'Asked from the command line' : v.busy && v.from === 'connected agent' ? 'Asked by a connected agent' : '';
   step.textContent = v.step;
-  message.textContent = v.message;
+  showWords(message, v.message);
   beyond.textContent = v.hint;
   beyond.hidden = !v.hint;
   // A task that was not finished comes back to the person with three choices.

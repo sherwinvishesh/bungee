@@ -177,6 +177,10 @@ export const FLAGS = {
     says: 'What a task has done is part of what the model has to know, however long the task gets.',
     on: true, since: 'Round 5',
   },
+  'as-asked': {
+    says: 'When the person says how to do it, that way is part of the task, not only where it ends.',
+    on: true, since: 'Round 5',
+  },
   'surface-spread': {
     says: 'How much of a surface is described goes by where things are, not by how many there are: a strip of adverts describes nothing else.',
     on: true, since: 'Round 4',
