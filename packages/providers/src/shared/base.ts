@@ -19,6 +19,9 @@ export interface ToolCheck {
   probeTools(signal: AbortSignal): Promise<boolean>;
 }
 
+/** Tokens a reply may spend on thinking: a little, or as much as it likes. What a model thinks counts towards its limit, so it gets this room on top of the reply. */
+export const THINKING_ROOM = { low: 3000, most: 60_000 };
+
 /** The reply should come with little or no thinking first. */
 export const brief = (req: TurnRequest): boolean => req.thinking === 'off' || req.thinking === 'low';
 

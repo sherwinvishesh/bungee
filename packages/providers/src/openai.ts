@@ -4,7 +4,7 @@
 
 import OpenAI from 'openai';
 import { pointSpaceFor, ProviderError, type ChatMessage, type ProviderInfo, type StructuredOutput, type TurnEvent, type TurnRequest } from '@bungee/core';
-import { HttpProvider, type CommonOptions } from './shared/base';
+import { HttpProvider, THINKING_ROOM, type CommonOptions } from './shared/base';
 import { costOf, priceOf } from './shared/pricing';
 import { base64 } from './shared/png';
 import { runTurn } from './shared/turn';
@@ -20,9 +20,6 @@ function client(baseURL: string, apiKey: string, wire: Wire): OpenAI {
   // Retries and timeouts are Bungee's own (shared/http), so the SDK's are off.
   return new OpenAI({ apiKey, baseURL, fetch: wire.fetch, maxRetries: 0, timeout: 30 * 60_000 });
 }
-
-/** Tokens a reply may spend on thinking: a little, or as much as it likes. */
-const THINKING_ROOM = { low: 3000, most: 60_000 };
 
 /** Least thinking first. */
 const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
