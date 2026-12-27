@@ -17,7 +17,14 @@ export async function checkKey(model: Pick<ModelProvider, 'stream'>, signal: Abo
     thinking: 'off' as const,
   };
   try {
-    for await (const ev of model.stream(req, signal)) if (ev.type === 'done') break;
+    let stop: string | undefined;
+    for await (const ev of model.stream(req, signal)) {
+      if (ev.type !== 'done') continue;
+      stop = ev.stop;
+      break;
+    }
+    // Running out of time ends the turn too, and proves nothing about the key.
+    if (signal.aborted || stop === 'aborted') return { ok: true, checked: false, message: 'The check did not finish in time.' };
     return { ok: true, checked: true, message: '' };
   } catch (e) {
     if (e instanceof ProviderError && KEY_PROBLEMS.has(e.code)) return { ok: false, checked: true, message: e.message, ...(e.code === 'auth' ? { paste: true } : {}) };

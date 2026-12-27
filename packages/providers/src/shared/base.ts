@@ -1,10 +1,10 @@
 // What every HTTP adapter shares: where it talks to, its timeouts and
 // connection pool, and the capability probe.
 
-import type { ModelCapabilities, ModelProvider, ProviderInfo, TurnEvent, TurnRequest } from '@bungee/core';
+import type { ModelCapabilities, ModelProvider, ProviderError, ProviderInfo, TurnEvent, TurnRequest } from '@bungee/core';
 import type { Agent } from 'undici';
 import { probeModel } from '../probe';
-import { CLOUD_TIMEOUTS, LOCAL_TIMEOUTS, makeAgent, type ErrorContext, type RetryPolicy, type Timeouts } from './http';
+import { classify, CLOUD_TIMEOUTS, LOCAL_TIMEOUTS, makeAgent, type ErrorContext, type RetryPolicy, type Timeouts } from './http';
 import { endpointOf, whereIs, type Where } from './where';
 
 export interface CommonOptions {
@@ -52,7 +52,13 @@ export abstract class HttpProvider implements ModelProvider, ToolCheck {
   }
 
   protected context(vendor: string, extra: Partial<ErrorContext> = {}): ErrorContext {
-    return { vendor, model: this.common.model, endpoint: this.endpoint, local: this.where === 'this-computer', ...extra };
+    const key = (this.common as { apiKey?: unknown }).apiKey;
+    return { vendor, model: this.common.model, endpoint: this.endpoint, local: this.where === 'this-computer', ...(typeof key === 'string' && key ? { secret: key } : {}), ...extra };
+  }
+
+  /** Turns what a request outside a turn threw, such as the tool check's, into an error in plain words. */
+  explain(e: unknown, signal?: AbortSignal): ProviderError {
+    return classify(e, null, this.context(this.describe().label), signal);
   }
 
   /** Closes idle connections. */

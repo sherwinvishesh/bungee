@@ -43,6 +43,8 @@ const COLOUR_SCHEMA = {
 
 export interface Probeable extends ModelProvider {
   probeTools(signal: AbortSignal): Promise<boolean>;
+  /** Turns what a request outside a turn threw into an error in plain words. */
+  explain?(e: unknown, signal?: AbortSignal): ProviderError;
   /** For servers that learn their own structured-output support as they go. */
   readonly structuredOutput?: StructuredOutput;
   details?(signal: AbortSignal): Promise<{ capabilities: string[]; maxContext: number | null }>;
@@ -50,9 +52,12 @@ export interface Probeable extends ModelProvider {
 
 export async function probeModel(p: Probeable, signal: AbortSignal): Promise<ModelCapabilities> {
   const notes: string[] = [];
+  // Nothing raw goes in the notes: they are shown to the person as they are.
+  const plain = (e: unknown): ProviderError | null => (e instanceof ProviderError ? e : (p.explain?.(e, signal) ?? null));
   const soft = (what: string, e: unknown): void => {
-    if (e instanceof ProviderError && FATAL.has(e.code)) throw e;
-    notes.push(`${what}: ${e instanceof Error ? e.message : String(e)}`);
+    const pe = plain(e);
+    if (pe && FATAL.has(pe.code)) throw pe;
+    notes.push(`${what}: ${pe ? pe.message : 'the check did not finish.'}`);
   };
 
   // Timing, on the smallest possible request. Twice, so the second is not a cold start.
@@ -84,8 +89,11 @@ export async function probeModel(p: Probeable, signal: AbortSignal): Promise<Mod
   try {
     tools = await p.probeTools(signal);
   } catch (e) {
-    if (e instanceof ProviderError && e.code === 'bad-request') tools = false;
-    else soft('Tools', e);
+    // A refusal is an answer, as it is for a picture.
+    if (plain(e)?.code === 'bad-request') {
+      tools = false;
+      notes.push('Tools: the server refused a tool.');
+    } else soft('Tools', e);
   }
 
   let structuredOutput: StructuredOutput = 'unknown';

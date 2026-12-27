@@ -180,6 +180,8 @@ export interface ErrorContext {
   local: boolean;
   /** For local servers: the way to fix a missing model, e.g. "run: ollama pull qwen3-vl:2b". */
   pullHint?: string;
+  /** The key the request was made with. Only ever used to take it out of a message a server sent back. */
+  secret?: string;
 }
 
 function chain(e: unknown): unknown[] {
@@ -245,27 +247,50 @@ function clip(s: string, n = 200): string {
   return one.length > n ? `${one.slice(0, n)}…` : one;
 }
 
-function serverMessage(e: unknown, most = 200): string {
+/** The reason in a refusal's body, whichever of the usual shapes it has. */
+function saidIn(body: unknown): string | null {
+  if (!body || typeof body !== 'object') return null;
+  const b = body as { error?: unknown; message?: unknown; detail?: unknown };
+  if (typeof b.error === 'string') return b.error;
+  const inner = saidIn(b.error);
+  if (inner) return inner;
+  if (typeof b.message === 'string') return b.message;
+  if (typeof b.detail === 'string') return b.detail;
+  // Some servers list what is wrong with each field: [{ loc: ['body', 'messages'], msg: 'Field required' }].
+  if (Array.isArray(b.detail)) {
+    const parts = b.detail.flatMap((d: unknown) => {
+      const x = d as { msg?: unknown; loc?: unknown } | null;
+      if (!x || typeof x.msg !== 'string') return [];
+      const where = Array.isArray(x.loc) ? x.loc.filter((l) => l !== 'body').join('.') : '';
+      return [where ? `${x.msg} (${where})` : x.msg];
+    });
+    if (parts.length) return parts.slice(0, 3).join('; ');
+  }
+  return null;
+}
+
+function serverMessage(e: unknown, most = 200, secret?: string): string {
   if (!e || typeof e !== 'object') return '';
   const o = e as { error?: unknown; message?: unknown };
-  const inner = o.error && typeof o.error === 'object' ? (o.error as { message?: unknown }).message : o.error;
+  const inner = typeof o.error === 'string' ? o.error : saidIn(o.error);
   let m = typeof inner === 'string' ? inner : typeof o.message === 'string' ? o.message : '';
   // Some SDKs put the whole JSON body in the message.
-  const json = m.indexOf('{');
+  const json = m.search(/[{[]/);
   if (json >= 0) {
     try {
-      const body = JSON.parse(m.slice(json)) as {
-        error?: { message?: unknown } | string;
-        message?: unknown;
-      };
-      const said = typeof body.error === 'object' ? body.error?.message : (body.error ?? body.message);
-      if (typeof said === 'string') m = said;
+      const said = saidIn(JSON.parse(m.slice(json)));
+      if (said) m = said;
     } catch {
       // Not JSON after all; keep the text as it is.
     }
   }
+  // A proxy's error page, or a body in a shape Bungee does not know: the status says as much as a person can use.
+  if (/<\/?(?:!doctype|html|head|body|title|h1|center|div|p)\b/i.test(m)) return '';
+  if (/\{\s*"|\[\s*\{|"\s*:\s*"/.test(m)) m = m.slice(0, m.search(/[{[]/)).replace(/^\d{3}\b/, '').replace(/[\s:,(]+$/, '').trim();
+  // The key the request was made with, when a server quotes it back, whatever it looks like.
+  if (secret && secret.length >= 8) m = m.split(secret).join('[key]');
   // Some servers echo part of a rejected key. Never pass anything key-like on.
-  return clip(m.replace(/\b(sk|key|AIza)[-_A-Za-z0-9]{6,}/g, '[key]'), most);
+  return clip(m.replace(/\b(sk|key|AIza|gsk|xai|pplx|hf|csk|nvapi)[-_A-Za-z0-9]{6,}/g, '[key]'), most);
 }
 
 function err(code: ProviderErrorCode, message: string, retryAfter: number | null = null): ProviderError {
@@ -295,9 +320,9 @@ export function classify(e: unknown, wire: Wire | null, c: ErrorContext, signal?
   const status = all.map(statusOf).find((s) => s !== null) ?? null;
   if (status !== null) {
     const holder = all.find((x) => statusOf(x) === status);
-    const msg = serverMessage(holder);
+    const msg = serverMessage(holder, 200, c.secret);
     const after = retryAfterMs(holder) ?? retryAfterMs({ headers: { 'retry-after': wire?.record.retryAfter ?? undefined } });
-    if (status === 401 || (status === 400 && /api[_ ]?key[_ ]?(not valid|invalid)|invalid[_ ]api[_ ]?key/i.test(msg)))
+    if (status === 401 || (status === 400 && /api[_ ]?key[_ ]?(not valid|invalid|expired)|invalid[_ ]api[_ ]?key/i.test(msg)))
       return err('auth', c.local ? `${c.vendor} refused the key.` : `Your ${c.vendor} key was rejected. Paste a new one in Settings.`);
     if (status === 403) return err('auth', `Your ${c.vendor} key isn't allowed to use ${c.model}.${msg ? ` ${c.vendor} said: ${msg}` : ''}`);
     if (status === 404 && (!msg || /model|not found|does not exist|unknown/i.test(msg)))
@@ -315,10 +340,11 @@ export function classify(e: unknown, wire: Wire | null, c: ErrorContext, signal?
     }
     // Some vendors answer 400 for an account with no money on it.
     if (status === 400 && /credit balance|insufficient (?:credit|funds|balance)|billing (?:hard )?limit/i.test(msg)) return err('quota', `Your ${c.vendor} account is out of credit or has reached its limit.`);
+    // A server's own trouble first: a model that would not load also talks of a "context", and that is not the request's length.
+    if (status >= 500) return err('server', `${c.vendor} had a problem on its side (error ${status}). Try again in a moment.`, after);
     if (status === 413 || /context|too long|too many tokens|maximum.*tokens|token limit/i.test(msg)) return err('context-too-long', `The request was too long for ${c.model}.`);
     if (status === 408) return err('timeout', `${c.vendor} took too long to answer.`);
-    if (status >= 500) return err('server', `${c.vendor} had a problem on its side (error ${status}). Try again in a moment.`, after);
-    return err('bad-request', `${c.vendor} refused the request${msg ? `: ${msg}` : ` (error ${status})`}.`);
+    return err('bad-request', `${c.vendor} refused the request${msg ? `: ${msg.replace(/[.\s]+$/, '')}` : ` (error ${status})`}.`);
   }
 
   // A stream can open with "200 OK" and then carry the refusal as an event of its own. There is no
@@ -334,9 +360,14 @@ export function classify(e: unknown, wire: Wire | null, c: ErrorContext, signal?
   if (codes.some((x) => x === 'ENOTFOUND' || x === 'EAI_AGAIN')) return err('network', `Bungee couldn't find ${c.endpoint}. Check your internet connection.`);
   if (codes.some((x) => ['ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET', 'UND_ERR_CLOSED', 'ETIMEDOUT'].includes(x)))
     return err('network', `The connection to ${c.endpoint} was cut off.`);
-  if (all.some((x) => x instanceof Error && /abort/i.test(x.name))) return err('aborted', 'Stopped.');
-  const m = e instanceof Error ? clip(e.message) : '';
-  return err('network', `Something went wrong talking to ${c.vendor}${m ? `: ${m}` : '.'}`);
+  // A reply that could not be read: a chunk that is not what it should be. Closing that stream leaves
+  // an "aborted" behind as well, and nobody stopped anything: the caller's own signal says so.
+  const unreadable = all.some((x) => x instanceof SyntaxError || (x instanceof Error && /Unexpected (?:token|end of)|in JSON at position|is not valid JSON/.test(x.message)));
+  const aborted = all.some((x) => x instanceof Error && /abort/i.test(x.name));
+  if (unreadable || (aborted && signal && !signal.aborted)) return err('server', `${c.vendor} sent a reply Bungee could not read. Try again in a moment.`);
+  if (aborted) return err('aborted', 'Stopped.');
+  const m = e instanceof Error ? serverMessage({ message: e.message }, 200, c.secret) : '';
+  return err('network', `Something went wrong talking to ${c.vendor}${m ? `: ${m.replace(/[.\s]+$/, '')}.` : '.'}`);
 }
 
 /** A refusal that arrived inside an open stream: an error from the vendor with its own type or code, and no status. */
