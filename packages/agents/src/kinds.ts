@@ -21,6 +21,8 @@ export interface Start {
   prompt: string;
   /** The person's own key, for the agent that may only run on one. */
   key: string | null;
+  /** The switches this agent's command says it knows, when it was asked. */
+  switches?: readonly string[];
 }
 
 export interface Launch {
@@ -43,6 +45,11 @@ export interface AgentSpec {
   command: string;
   /** Asks the agent's own command whether it is signed in. */
   signedIn: { args: string[]; read(answer: { ok: boolean; out: string }, key: string | null): string | null };
+  /**
+   * For a command that stops at a switch it does not know: how to ask it which ones it has. Without the
+   * ones in `needs` it can't be kept to Bungee's tools, so it is not started at all.
+   */
+  switches?: { args: string[]; read(out: string): string[]; needs: readonly string[] };
   start(o: Start): Launch;
   read(line: Record<string, unknown>): Said | null;
 }
@@ -54,6 +61,12 @@ const part = (v: unknown): Record<string, unknown> => (v && typeof v === 'object
 const toml = (v: string | string[]): string => JSON.stringify(v);
 
 const ROLE = 'You do jobs in the apps on this computer, for the person who uses it, through the tools of Bungee. You have no other tools.';
+
+/**
+ * What Codex is started without: its shell, and everything else that is not Bungee's. Checked on Codex 0.180.0:
+ * what is left is a closed box for scripts that can only call Bungee's tools, and a file tool the sandbox refuses.
+ */
+const CODEX_OFF = ['shell_tool', 'apps', 'view_image', 'multi_agent', 'multi_agent_v2', 'plugins', 'hooks', 'goals', 'browser_use', 'computer_use', 'in_app_browser', 'image_generation', 'memories'] as const;
 
 /** Ways of being signed in to Claude that Anthropic allows another app to run on. A Claude plan is not one of them. */
 const CLAUDE_FOR_APPS = new Set(['api_key', 'api_key_helper', 'third_party']);
@@ -100,13 +113,13 @@ export const AGENTS: Record<AgentKind, AgentSpec> = {
     name: 'Codex',
     command: 'codex',
     signedIn: { args: ['login', 'status'], read: ({ ok }) => (ok ? null : 'Codex is not signed in. Open it once and sign in, or run in a terminal: codex login') },
+    // One line for each switch: its name, then how far along it is.
+    switches: { args: ['features', 'list'], read: (out) => out.split('\n').flatMap((l) => /^([a-z][a-z0-9_]*)\s/.exec(l)?.[1] ?? []), needs: ['shell_tool'] },
     start: (o) => {
+      const off = CODEX_OFF.filter((f) => !o.switches || o.switches.includes(f));
       const settings: Record<string, string> = {
         web_search: '"disabled"',
-        'features.shell_tool': 'false',
-        'features.apps': 'false',
-        'features.view_image': 'false',
-        'features.multi_agent': 'false',
+        ...Object.fromEntries(off.map((f) => [`features.${f}`, 'false'])),
         model_reasoning_effort: '"low"',
         developer_instructions: toml(ROLE),
         'mcp_servers.bungee.command': toml(o.serve.command),
@@ -118,7 +131,8 @@ export const AGENTS: Record<AgentKind, AgentSpec> = {
       };
       return {
         stdin: o.prompt,
-        args: ['exec', '--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules', '--sandbox', 'read-only', '-C', o.folder, ...Object.entries(settings).flatMap(([k, v]) => ['-c', `${k}=${v}`]), ...(o.model ? ['-m', o.model] : []), '-'],
+        // The read-only sandbox is what stops its one tool for files; the switches take the others away.
+        args: ['exec', '--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules', '--sandbox', 'read-only', ...(o.switches?.includes('multi_agent_v2') ? ['--no-subagents'] : []), '-C', o.folder, ...Object.entries(settings).flatMap(([k, v]) => ['-c', `${k}=${v}`]), ...(o.model ? ['-m', o.model] : []), '-'],
       };
     },
     read: (m) => {

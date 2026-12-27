@@ -25,6 +25,9 @@ const out = (x) => process.stdout.write(JSON.stringify(x) + '\n');
 if (args[0] === '--version') { console.log(me + ' 9.8.7'); process.exit(0); }
 if (args.join(' ') === 'auth status') { console.log(JSON.stringify({ authMethod: how.auth ?? 'api_key' })); process.exit(how.signedOut ? 1 : 0); }
 if (args.join(' ') === 'login status' || args.join(' ') === 'login --status') process.exit(how.signedOut ? 1 : 0);
+if (args.join(' ') === 'features list') { console.log((how.switches ?? ['shell_tool', 'apps', 'multi_agent', 'multi_agent_v2', 'js_repl']).map((f) => f.padEnd(40) + ' stable   true').join('\n')); process.exit(0); }
+// Like the real one, it stops at a switch it does not know.
+if (me === 'codex') for (const a of args) { const f = /^features\.([a-z_0-9]+)=/.exec(a)?.[1]; if (f && !(how.switches ?? ['shell_tool', 'apps', 'multi_agent', 'multi_agent_v2', 'js_repl']).includes(f)) { console.error('Error: unknown configuration field features.' + f); process.exit(1); } }
 const after = (flag) => args[args.indexOf(flag) + 1];
 const set = (key) => args.filter((a, i) => args[i - 1] === '-c' && a.startsWith(key + '=')).map((a) => JSON.parse(a.slice(key.length + 1)))[0];
 const server = me === 'claude' ? JSON.parse(after('--mcp-config')).mcpServers.bungee
@@ -138,7 +141,11 @@ describe.skipIf(process.platform === 'win32')('a coding agent as the brain', () 
       expect(JSON.stringify(run!.args)).not.toContain('Make the window dark');
       const args = run!.args!.join(' ');
       if (kind === 'claude-code') expect(args).toMatch(/--tools {2}--strict-mcp-config .*--allowedTools mcp__bungee__\* --permission-prompts none/);
-      if (kind === 'codex') expect(args).toMatch(/--ignore-user-config .*--sandbox read-only .*features\.shell_tool=false/);
+      if (kind === 'codex') {
+        expect(args).toMatch(/--ignore-user-config .*--sandbox read-only --no-subagents .*features\.shell_tool=false/);
+        // Only the switches this Codex said it knows: one it does not know would stop it.
+        expect(run!.args!.filter((a) => a.startsWith('features.')).sort()).toEqual(['features.apps=false', 'features.multi_agent=false', 'features.multi_agent_v2=false', 'features.shell_tool=false']);
+      }
       if (kind === 'antigravity') expect(args).toMatch(/"deny":\["command\(\*\)","write_file\(\*\)","read_url\(\*\)"\]/);
       expect(args).not.toMatch(/dangerous|bypass|yolo|always-proceed/i);
       // It ran in a folder of its own, which is gone.
@@ -200,6 +207,14 @@ describe.skipIf(process.platform === 'win32')('a coding agent as the brain', () 
     expect(await ok.provider.problem()).toBeNull();
     expect(ok.provider.describe().label).toBe('Codex 9.8.7');
     expect(await ok.provider.probe(AbortSignal.timeout(10_000))).toMatchObject({ vision: true });
+  }, 20_000);
+
+  it('does not start a Codex whose shell it can’t take away', async () => {
+    const t = await start('codex', { how: { switches: ['apps', 'plugins'] } });
+    expect(await t.provider.problem()).toMatch(/can’t be kept to Bungee’s tools alone/);
+    expect(await t.ask('Make the window dark')).toMatchObject({ result: { status: 'failed', summary: expect.stringMatching(/won’t start it/) as string } });
+    expect(log()).toEqual([]);
+    expect(dark()).toBe(false);
   }, 20_000);
 
   it('runs Claude Code on a key or a company account, and never on a Claude plan', async () => {

@@ -36,6 +36,8 @@ export class AgentProvider implements ModelProvider {
   readonly id: AgentKind;
   private readonly spec: AgentSpec;
   private version = '';
+  /** The switches the agent's command knows, once it has been asked. */
+  private switches: string[] | undefined;
 
   constructor(
     kind: AgentKind,
@@ -68,8 +70,15 @@ export class AgentProvider implements ModelProvider {
     const at = await this.found();
     if (!at) return `${this.spec.name}’s command, ${this.spec.command}, was not found on this computer. Install it, then come back here.`;
     if (!this.o.host.serve('')) return NO_DOOR;
-    const [version, sign] = await Promise.all([this.ask(at, ['--version']), this.ask(at, this.spec.signedIn.args)]);
+    const asks = this.spec.switches;
+    const [version, sign, known] = await Promise.all([this.ask(at, ['--version']), this.ask(at, this.spec.signedIn.args), asks ? this.ask(at, asks.args) : null]);
     this.version = versionIn(version.out);
+    if (asks && known) {
+      this.switches = known.ok ? asks.read(known.out) : [];
+      const missing = asks.needs.filter((s) => !this.switches!.includes(s));
+      // Started anyway, it would have tools of its own that Bungee could not take away.
+      if (missing.length) return `This ${this.spec.name}${this.version ? ` (${this.version})` : ''} can’t be kept to Bungee’s tools alone, so Bungee won’t start it. Update ${this.spec.name}, or choose another brain in Settings › Model.`;
+    }
     return this.spec.signedIn.read(sign, this.o.key);
   }
 
@@ -124,7 +133,7 @@ export class AgentProvider implements ModelProvider {
     if (!at || !serve) return { closing: '', error: at ? NO_DOOR : `${this.spec.command} was not found` };
     const folder = join(this.o.host.folder, job || randomUUID());
     mkdirSync(folder, { recursive: true, mode: 0o700 });
-    const how = this.spec.start({ serve, folder, model: this.o.model, prompt, key: this.o.key });
+    const how = this.spec.start({ serve, folder, model: this.o.model, prompt, key: this.o.key, ...(this.switches ? { switches: this.switches } : {}) });
     for (const [name, text] of Object.entries(how.files ?? {})) {
       mkdirSync(dirname(join(folder, name)), { recursive: true });
       writeFileSync(join(folder, name), text, { mode: 0o600 });
