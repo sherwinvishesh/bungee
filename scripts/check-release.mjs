@@ -5,11 +5,13 @@
 //   2. it holds the app for every system, and nothing private,
 //   3. from it, bungee install puts the Mac app together, signature and all, exactly as it was built,
 //      asking only for the two files the package names,
-//   4. a changed download, or a changed file in the package, is refused and nothing is installed,
+//   4. a changed download (either of the two), or a changed file in the package, is refused and nothing
+//      is installed,
 //   5. nothing made for tests is inside the build: not the door the test runner uses, the recorder,
 //      the code that answers approvals, nor the practice apps,
 //   6. a coding agent reaches Bungee's tools through the command the install leaves for it,
-//   7. a build from a folder installs too, and a changed one is refused.
+//   7. a build from a folder installs too, and a changed one is refused,
+//   8. uninstalling takes the app and nothing beside it, and the settings only when asked.
 //
 //   node scripts/check-release.mjs
 //
@@ -109,6 +111,8 @@ try {
     ...good,
     [`/bad/${names[0]}`]: changedCopy(join(fetched, names[0])),
     [`/bad/${names[1]}`]: join(fetched, names[1]),
+    [`/bad2/${names[0]}`]: join(fetched, names[0]),
+    [`/bad2/${names[1]}`]: changedCopy(join(fetched, names[1])),
     '/build/bungee-release.json': list,
     [`/build/${zipName}`]: join(release, zipName),
     '/swapped/bungee-release.json': list,
@@ -164,6 +168,8 @@ try {
 
   const swapped = await run(['install', '--yes', '--json'], { BUNGEE_DOWNLOADS: `${base}/bad` });
   ok('a changed download is refused and nothing is installed', swapped.code === 1 && /does not match its checksum/.test(swapped.out) && nothing(), last(swapped));
+  const swapped2 = await run(['install', '--yes', '--json'], { BUNGEE_DOWNLOADS: `${base}/bad2` });
+  ok('so is a changed speech library, though the first download was right', swapped2.code === 1 && new RegExp(`${names[1].replaceAll('.', '\\.')} does not match its checksum`).test(swapped2.out) && nothing(), last(swapped2));
   // One file of Bungee's own changed inside the package.
   const code = recipe.entries.find((e) => e.path.endsWith('/app.asar')).own;
   const kept = join(tmp, 'kept.asar');
@@ -173,6 +179,25 @@ try {
   const damaged = await run(['install', '--yes', '--json'], { BUNGEE_DOWNLOADS: `${base}/good` });
   cpSync(kept, inside);
   ok('a changed file in the package is refused and nothing is installed', damaged.code === 1 && /did not come out as it should/.test(damaged.out) && nothing(), last(damaged));
+
+  // Uninstalling: the app goes, what lies beside it stays, and the settings go only when asked.
+  await run(['install', '--yes', '--json'], { BUNGEE_DOWNLOADS: `${base}/good` });
+  const beside = [join(env.BUNGEE_INSTALL_DIR, 'My notes.txt'), join(env.BUNGEE_INSTALL_DIR, 'Other.app', 'Contents', 'Info.plist'), join(tmp, 'home-neighbour.txt')];
+  for (const f of beside) {
+    mkdirSync(dirname(f), { recursive: true });
+    writeFileSync(f, 'mine');
+  }
+  writeFileSync(join(env.BUNGEE_HOME, 'settings.json'), '{"version":1}');
+  const still = () => beside.every((f) => existsSync(f) && readFileSync(f, 'utf8') === 'mine');
+  const gone1 = await run(['uninstall', '--yes', '--json']);
+  ok('bungee uninstall takes the app, and leaves the settings and everything beside it', gone1.code === 0 && !existsSync(app) && still() && existsSync(join(env.BUNGEE_HOME, 'settings.json')), last(gone1));
+  await run(['install', '--yes', '--json'], { BUNGEE_DOWNLOADS: `${base}/good` });
+  const gone2 = await run(['uninstall', '--data', '--yes', '--json']);
+  ok('bungee uninstall --data takes the settings too, and still nothing else', gone2.code === 0 && !existsSync(app) && !existsSync(env.BUNGEE_HOME) && still(), last(gone2));
+  const gone3 = await run(['uninstall', '--data', '--yes', '--json']);
+  ok('and a second uninstall finds nothing and says so', gone3.code === 0 && /"removed":\[\]/.test(gone3.out) && still(), last(gone3));
+  for (const f of beside.slice(0, 2)) rmSync(join(env.BUNGEE_INSTALL_DIR, f.slice(env.BUNGEE_INSTALL_DIR.length + 1).split('/')[0]), { recursive: true, force: true });
+  mkdirSync(env.BUNGEE_HOME, { recursive: true, mode: 0o700 });
 
   // What a coding agent does: start the command it was given, and ask for the tools.
   const agent = spawnSync(bin, ['mcp'], { env, encoding: 'utf8', timeout: 20_000, input: [{ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'check', version: '1' } } }, { jsonrpc: '2.0', id: 2, method: 'tools/list' }, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'begin', arguments: { job: 'Open Calculator' } } }].map((m) => JSON.stringify(m)).join('\n') + '\n' });

@@ -85,6 +85,23 @@ The first version. What works, and how well it was checked, is in the README's s
 - On screen Bungee draws one small dark arrow with its name, which glides to where it clicks or types and fades. The coloured frame and label are gone, and a key press draws nothing.
 - While you hold ⌥ to talk, what the computer is playing is muted, so a video's words are not taken for yours. The sound comes back when you let go, if Bungee stops, and after 30 seconds whatever happens.
 
+### Review before the launch (27 December 2026)
+
+Six reviewers each took one part of Bungee and tried to break it. What they found is fixed, and their tests stay in the suite (2,379 tests, from 1,530).
+
+- **Enter and the button it presses.** Enter presses a window's default button wherever the focus is, and Bungee now judges it that way. Before, Enter was let through unasked when a Send, Pay, Delete or Publish button was the default and the focus was not reported, sat on a checkbox, or the window was not a dialog. The same goes for Enter in a web form whose only button is one of those, for Enter or Space with Shift or Option held, and for a line break or a space typed at a button.
+- **A yes is for the control it was asked about.** If the focus moves from Send to Pay while you decide, Enter is not pressed.
+- **Saying no ends `bungee run` with exit code 4**, as the help text always said. Before, it ended with 1. A short command says "You said no to clicking "Send", so it was not done." The result carries `refused`, and an agent using `do_task` is told when one step of a finished task was turned down.
+- **Snap back.** A record cut short by a crash no longer swallows the start of the next task, which made snap back rewind the task before it. A step the app was too slow to confirm is kept as "not known" and checked, not written off as failed. Snap back no longer says everything is back as it was when nothing could be put back.
+- **Stop.** A stop that arrives while Bungee is finding the app for a step keeps that step from being sent. The stop summary uses the timeline's words ("Filled in "Traveller""), not the model's ("fill e1").
+- **Honest endings.** A step that was turned down every time is no longer said to have "done nothing".
+- **Command line.** `--preview` on a command that has no preview (`snap-back`, `uninstall`) is refused as wrong usage; before, the word was ignored and the real thing done. Escape sequences in a button's name or a model's words are taken out before they reach the terminal. `bungee model test` honours `--timeout`, a very large `--timeout` no longer ends after a millisecond, and `show`, `hide`, and a declined `install` or `uninstall` answer in JSON when asked to.
+- **Models.** A key check that runs out of time says the key could not be checked, not that it works. A server error that mentions a "context" is no longer taken for a request that was too long. The key in use is taken out of any message a server sends back, whatever it looks like. A reply that can't be read is reported as the server's problem, not as "Stopped". A gateway's error page or raw JSON is never pasted into a message. An expired Gemini key is a key problem. The model test reads a refused tool as "no tools".
+- **Voice.** A speech model that would not load can be removed and downloaded again; before, push-to-talk stayed off until Bungee was restarted. The message is one sentence, not the library's settings.
+- **Doctor** says a permission "could not be read" when the helper is not running, not "Off".
+- **Codex as the brain.** Bungee asks the installed Codex which switches it knows before starting it, and refuses to start one whose shell it can't take away.
+- **Release check.** 20 checks, up from 16: a changed speech library is refused, and removing Bungee leaves its neighbours and your settings alone.
+
 ### Not in this version
 
 - Windows and Linux. Both apps are written and build, and have never been run on a Windows or Linux computer, so no release has them (`docs/setup/windows.md`, `docs/setup/linux.md`).
