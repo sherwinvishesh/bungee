@@ -11,7 +11,7 @@ import { build } from 'esbuild';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AgentRun } from '@bungee/agents';
 import { ControlServer, controlEndpoint, ensurePrivateDir, tokenPath, writeToken, type ControlHandler, type DoctorProbes, type TaskStatus } from '@bungee/core';
-import { EXIT, exitForStatus, HELP, main, parseArgs, UsageError, type Command, type Io } from '../src/index';
+import { EXIT, exitForStatus, forTerminal, HELP, main, parseArgs, UsageError, type Command, type Io } from '../src/index';
 
 const ESC = '\u001b';
 
@@ -822,6 +822,30 @@ describe('what a script reads', () => {
       // The option reads the same before the command.
       expect((await run(['--json', ...c.argv])).out, c.argv.join(' ')).toBe(r.out);
     }
+  });
+
+  it('does not let a carriage return in an app’s words write over what Bungee printed before it', async () => {
+    // "Clicked "Cancel<CR>Clicked "Delete all"" would show as a click on Delete all, with Cancel written over.
+    const { run } = await app({
+      subscribe,
+      run: (_p, ctx) => {
+        ctx.send({ ev: 'engine', e: { type: 'step', described: 'Clicked "Cancel\rClicked "Delete all"', status: 'done' } });
+        return { kind: 'model', result: { status: 'done', summary: 'Kept everything.\rDeleted everything.', steps: 1, elapsedMs: 5 } };
+      },
+    });
+    const r = await run(['run', 'cancel it']);
+    expect(r.code).toBe(EXIT.ok);
+    expect(r.out + r.err).not.toContain('\r');
+    // Nothing is lost: both halves are there to read, one after the other.
+    expect(r.out).toBe('Kept everything.Deleted everything.\n');
+    expect(r.err).toContain('Clicked "CancelClicked "Delete all"');
+  });
+
+  it('keeps line breaks, tabs and every letter of every alphabet, and its own progress bar’s return to the start of the line', () => {
+    expect(forTerminal('öffne 日本語 🧮\tx\ny\n')).toBe('öffne 日本語 🧮\tx\ny\n');
+    expect(forTerminal('a\r\nb\r\n')).toBe('a\nb\n');
+    expect(forTerminal('\r[####    ] 50%')).toBe('\r[####    ] 50%');
+    expect(forTerminal('\r[####\r] 50%\u001b[2J\u0007\u009b31m')).toBe('\r[####] 50%[2J31m');
   });
 
   it('answers show and hide with a line of JSON as well, like stop and quit', async () => {

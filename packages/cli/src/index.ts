@@ -78,13 +78,18 @@ async function connect(p: Parsed, io: Io, client: 'cli' | 'mcp' = 'cli'): Promis
 }
 
 /**
- * What may go to a terminal: letters, line breaks, tabs and the carriage return the progress bar uses.
- * A page can name a button anything, and a terminal obeys what follows an escape character: it can
- * retitle the window, clear the screen, or on some terminals fill the clipboard. JSON is already safe:
- * it writes such characters as \u escapes.
+ * What may go to a terminal: letters, line breaks and tabs. A page can name a button anything, and a
+ * terminal obeys what follows an escape character: it can retitle the window, clear the screen, or on
+ * some terminals fill the clipboard. A carriage return sends the cursor back to the start of the line,
+ * so words after it would be written over the words before it; only Bungee's own progress bar uses
+ * one, and always as the first character it writes. JSON is already safe: it writes such characters
+ * as \u escapes.
  */
-// eslint-disable-next-line no-control-regex -- these are the characters taken out
-export const forTerminal = (s: string): string => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, '');
+export function forTerminal(s: string): string {
+  const lead = s.startsWith('\r') ? '\r' : '';
+  // eslint-disable-next-line no-control-regex -- these are the characters taken out
+  return lead + s.slice(lead.length).replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
+}
 
 function print(p: Parsed, io: Io, value: unknown, text: string): void {
   if (p.json) io.out(`${JSON.stringify(value)}\n`);
