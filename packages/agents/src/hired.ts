@@ -131,6 +131,9 @@ export class AgentProvider implements ModelProvider {
     const at = await this.found();
     const serve = this.o.host.serve(job);
     if (!at || !serve) return { closing: '', error: at ? NO_DOOR : `${this.spec.command} was not found` };
+    // Checked again where it is started, so no way in can skip it: an agent that can't be kept to Bungee's tools is not started.
+    const needs = this.spec.switches?.needs ?? [];
+    if (needs.length && (!this.switches || needs.some((s) => !this.switches!.includes(s)))) return { closing: '', error: `${this.spec.name} can’t be kept to Bungee’s tools alone, so Bungee did not start it` };
     const folder = join(this.o.host.folder, job || randomUUID());
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     const how = this.spec.start({ serve, folder, model: this.o.model, prompt, key: this.o.key, ...(this.switches ? { switches: this.switches } : {}) });

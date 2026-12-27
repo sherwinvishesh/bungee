@@ -116,7 +116,9 @@ describe('how each agent is started', () => {
   it('passes Codex only the switches it says it knows, because one it does not know stops it', () => {
     const features = (o: Partial<Start>) => start('codex', o).args.filter((a) => a.startsWith('features.')).map((a) => a.slice(9, a.indexOf('=')));
     expect(features({ switches: ['shell_tool', 'apps', 'something_new'] })).toEqual(['shell_tool', 'apps']);
-    expect(features({ switches: [] })).toEqual([]);
+    // The one for the shell is never left out: a Codex that does not know it stops at the switch, and can't start with a shell.
+    expect(features({ switches: [] })).toEqual(['shell_tool']);
+    expect(features({ switches: ['apps'] })).toEqual(['shell_tool', 'apps']);
     expect(features({})).toContain('multi_agent_v2');
     expect(start('codex', { switches: ['shell_tool'] }).args).not.toContain('--no-subagents');
     expect(start('codex', { switches: ['shell_tool', 'multi_agent_v2'] }).args).toContain('--no-subagents');

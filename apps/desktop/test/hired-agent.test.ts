@@ -86,11 +86,13 @@ const KINDS = Object.keys(COMMAND) as AgentKind[];
 describe.skipIf(process.platform === 'win32')('a coding agent as the brain', () => {
   let bin = '';
   let app: Awaited<ReturnType<typeof startApp>> | null = null;
+  /** Every stand-in app a test started: one test may start several, and each has a folder and a socket to give back. */
+  const started: Awaited<ReturnType<typeof startApp>>[] = [];
   beforeEach(() => {
     bin = mkdtempSync(join(work, 'bin-'));
   });
   afterEach(async () => {
-    await app?.close();
+    for (const a of started.splice(0)) await a.close();
     app = null;
   });
 
@@ -121,6 +123,7 @@ describe.skipIf(process.platform === 'win32')('a coding agent as the brain', () 
       const serve = (job: string) => ({ command: '/usr/bin/env', args: [...Object.entries(home).map(([k, v]) => `${k}=${v}`), process.execPath, cli, 'mcp', ...(job ? ['--job', job] : [])] });
       return (provider = new AgentProvider(kind, { model: o.model ?? '', key: o.key ?? null, computer: computer(), host: { folder: join(dir, 'agents'), serve, keep: (job, mind) => jobs.keep(job, mind, false) } }));
     });
+    started.push(app);
     return { app, person, provider, ask: (text: string) => app!.requests.submit(text, { source: 'person' }) };
   }
   const dark = () => app!.desk.node('app.bungee.playground.mixed', 'dark').checked;

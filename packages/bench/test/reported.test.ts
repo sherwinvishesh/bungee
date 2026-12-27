@@ -8,8 +8,10 @@ import { askFor, itemsOf, recall, sightOf } from '../gauntlet/bank';
 import { fromReport, readReported, screenOf, story } from '../gauntlet/reported';
 
 let dir = '';
+/** Every folder a test made: one test may save more than one report. */
+const made: string[] = [];
 afterEach(() => {
-  if (dir) rmSync(dir, { recursive: true, force: true });
+  for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true });
   dir = '';
 });
 
@@ -46,6 +48,7 @@ function report(): BadRun {
 
 function saved(r: BadRun = report()): string {
   dir = mkdtempSync(join(tmpdir(), 'bungee-reported-'));
+  made.push(dir);
   const file = join(dir, 'bungee-report-2026-01-02-0930.json');
   writeFileSync(file, badRunText(r));
   return file;

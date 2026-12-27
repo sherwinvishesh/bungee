@@ -66,6 +66,8 @@ const ROLE = 'You do jobs in the apps on this computer, for the person who uses 
  * What Codex is started without: its shell, and everything else that is not Bungee's. Checked on Codex 0.180.0:
  * what is left is a closed box for scripts that can only call Bungee's tools, and a file tool the sandbox refuses.
  */
+/** The switches without which Codex can't be kept to Bungee's tools. */
+const CODEX_NEEDS: readonly string[] = ['shell_tool'];
 const CODEX_OFF = ['shell_tool', 'apps', 'view_image', 'multi_agent', 'multi_agent_v2', 'plugins', 'hooks', 'goals', 'browser_use', 'computer_use', 'in_app_browser', 'image_generation', 'memories'] as const;
 
 /** Ways of being signed in to Claude that Anthropic allows another app to run on. A Claude plan is not one of them. */
@@ -114,9 +116,11 @@ export const AGENTS: Record<AgentKind, AgentSpec> = {
     command: 'codex',
     signedIn: { args: ['login', 'status'], read: ({ ok }) => (ok ? null : 'Codex is not signed in. Open it once and sign in, or run in a terminal: codex login') },
     // One line for each switch: its name, then how far along it is.
-    switches: { args: ['features', 'list'], read: (out) => out.split('\n').flatMap((l) => /^([a-z][a-z0-9_]*)\s/.exec(l)?.[1] ?? []), needs: ['shell_tool'] },
+    switches: { args: ['features', 'list'], read: (out) => out.split('\n').flatMap((l) => /^([a-z][a-z0-9_]*)\s/.exec(l)?.[1] ?? []), needs: CODEX_NEEDS },
     start: (o) => {
-      const off = CODEX_OFF.filter((f) => !o.switches || o.switches.includes(f));
+      // A switch Codex does not know stops it, so those are left out. The ones Bungee needs are never left out:
+      // a Codex that does not know them then stops at once, and can't start with a shell.
+      const off = CODEX_OFF.filter((f) => CODEX_NEEDS.includes(f) || !o.switches || o.switches.includes(f));
       const settings: Record<string, string> = {
         web_search: '"disabled"',
         ...Object.fromEntries(off.map((f) => [`features.${f}`, 'false'])),
