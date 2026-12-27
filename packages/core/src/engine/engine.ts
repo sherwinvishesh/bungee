@@ -25,6 +25,7 @@ import { screenSoundsLike, soundsLike } from './sounds';
 import { recheckApproval, recheckPress, sameIn } from './recheck';
 import { asksOnlyToPress } from './press-words';
 import { caretGoal, keepBreaks, movingKey, numberReadings, opensSomething, ownSeparators } from './text-care';
+import { soFar, type Reached } from './so-far';
 import { decideFrame, DEFAULT_SIGHT, frameNote, isLarge, listsControls, surfaces, surfacesNote, undescribed, type SightOptions } from './sight';
 import { resolveTarget } from './targeting';
 import { isWindowKey, planUndo } from './undo-plan';
@@ -374,6 +375,8 @@ interface Running {
   sureSteps: number;
   /** Steps in plain words, for the memory of recent tasks. */
   did: string[];
+  /** The windows those steps led to, for the model's record of a long task (flag keeps-track). */
+  reached: Reached[];
   /** What did not work, and has not worked since. */
   tried: Tried[];
   /** The last step, when doing it again would change nothing. */
@@ -794,6 +797,7 @@ export class Engine {
       fileUnconfirmed: 0,
       sureSteps: 0,
       did: [],
+      reached: [],
       tried: [],
       settled: null,
       stuck: 0,
@@ -939,6 +943,7 @@ export class Engine {
       const lookFrom = this.now();
       const snap = await this.observe(r);
       this.d.journal.timing(r.task, 'look', this.now() - lookFrom);
+      if (r.o.flags['keeps-track']) this.noteWhere(r, snap);
       // The person clicked or typed during the look, so it may be out of date already.
       if (r.paused && r.pressedKeys) continue;
       if (!history.length) history.push({ role: 'user', text: [`Task: ${r.request}`, r.o.spoken ? await this.spokenNote(r, snap) : '', pastBlock(r.past), !r.before ? '' : r.o.retry ? retryBlock(r.before, r.o.retry) : beforeBlock(r.before, r.o.flags['heard-wrong'] === true), await this.taskContext(r.o, snap)].filter(Boolean).join('\n\n') });
@@ -1002,7 +1007,9 @@ export class Engine {
       const seenApp = this.hidden(snap, r.o) ? undefined : snap.app?.name;
       history.push({ role: 'user', text: feedback.trim() || 'Here is the screen now.', screen, ...(frame ? { image: frame.part } : {}), ...(seenApp ? { app: seenApp } : {}) });
       notes = [];
-      const req = this.buildRequest(history, r.o, { asked: r.asked === r.request ? null : r.asked, goal: r.goal });
+      // Once turns have dropped out of what is sent, the model gets Bungee's own record of the steps.
+      const record = r.o.flags['keeps-track'] && history.length - 1 > r.o.historyTurns * 2 ? soFar(r.did, r.reached) : '';
+      const req = this.buildRequest(history, r.o, { asked: r.asked === r.request ? null : r.asked, goal: r.goal, record });
       const gen = ++this.generation;
       r.turns += 1;
       const turnAc = new AbortController();
@@ -2134,6 +2141,18 @@ export class Engine {
   }
 
   /** Bungee's own app, an excluded app, or a private window: nothing from inside it leaves. */
+  /** Remembers which window is in front, for the record of a long task. Nothing is named from inside a window Bungee does not look into. */
+  private noteWhere(r: Running, snap: Snapshot): void {
+    if (!snap.app || this.hidden(snap, r.o)) return;
+    const app = snap.app.name;
+    const window = snap.window?.title ?? '';
+    // Several looks with no step between them: the last one is where the step led.
+    if (r.reached.at(-1)?.after === r.did.length) r.reached.pop();
+    const last = r.reached.at(-1);
+    if (last && last.app === app && last.window === window) return;
+    r.reached.push({ after: r.did.length, app, window });
+  }
+
   private hidden(snap: Snapshot, o: TaskOptions): 'app' | 'private' | null {
     const app = snap.app;
     if (app && (app.isOwn || appMatches(app, DEFAULT_EXCLUDED_APPS) || appMatches(app, o.extraExcludedApps))) return 'app';
@@ -2242,10 +2261,10 @@ export class Engine {
     return { part: { type: 'image', png: f.png, width: f.width, height: f.height }, geometry: { region: f.region, width: f.width, height: f.height } };
   }
 
-  private buildRequest(history: Turn[], o: TaskOptions, now: { asked: string | null; goal: string | null } = { asked: null, goal: null }): TurnRequest {
+  private buildRequest(history: Turn[], o: TaskOptions, now: { asked: string | null; goal: string | null; record?: string } = { asked: null, goal: null }): TurnRequest {
     // What the task is now goes on the newest turn only: the model compares that screen with it.
     // Newer words are repeated too, because the turn that brought them can drop out of the history.
-    const aim = [now.asked ? `The newest request, which comes first: ${now.asked}` : '', now.goal ? `Your goal: ${now.goal}` : ''].filter(Boolean).join('\n');
+    const aim = [now.record ?? '', [now.asked ? `The newest request, which comes first: ${now.asked}` : '', now.goal ? `Your goal: ${now.goal}` : ''].filter(Boolean).join('\n')].filter(Boolean).join('\n\n');
     const first = history[0]!;
     const rest = history.slice(1).slice(-o.historyTurns * 2);
     const turns = [first, ...rest];

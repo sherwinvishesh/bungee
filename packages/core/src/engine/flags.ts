@@ -173,6 +173,10 @@ export const FLAGS = {
     says: 'A press on a place in a map, a game or a drawing goes to that very place, and the model sees what it did before the next step.',
     on: true, since: 'Round 4',
   },
+  'keeps-track': {
+    says: 'What a task has done is part of what the model has to know, however long the task gets.',
+    on: true, since: 'Round 5',
+  },
   'surface-spread': {
     says: 'How much of a surface is described goes by where things are, not by how many there are: a strip of adverts describes nothing else.',
     on: true, since: 'Round 4',
