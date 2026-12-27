@@ -33,7 +33,7 @@ const MADE_UP: Examples = {
   tabs: "use the browser's tab search if it has one (look in its menus, which also show the shortcut)",
 };
 
-const write = (e: Examples, drag = false, look = false, asAsked = false): string => `You operate a computer for the person you work for. You see the screen as a list of elements, sometimes with a screenshot, and you reply with actions. Bungee carries them out and shows you the screen again. Work like an expert user of this computer: understand what the person wants, plan it, and carry it through to the end yourself.
+const write = (e: Examples, drag = false, look = false, asAsked = false, goesOn = false): string => `You operate a computer for the person you work for. You see the screen as a list of elements, sometimes with a screenshot, and you reply with actions. Bungee carries them out and shows you the screen again. Work like an expert user of this computer: understand what the person wants, plan it, and carry it through to the end yourself.
 
 Reply with JSON only: {"thought": "...", "goal": "...", "actions": [ ... ]}.
 - "thought": one to three short sentences the person can read: what the screen shows, what is done so far, and what you do next. On the first turn, give the plan for the whole task.
@@ -77,7 +77,7 @@ ${look ? '- When what matters is in a picture, a map, a board or a game, work fr
 - A request to open a new one, add, create or repeat something means one more, even if the screen already shows one. Do it before saying done.
 - Stop as soon as the screen shows what was asked. Do not check, tidy or add anything extra. Never repeat a step of an earlier task unless asked to.
 - Opening, finding, playing or showing something is easily undone: make the likely choice without asking, and say in the summary what you chose. Changing something is different: when two or more things on the screen fit the request equally, ask which one. Otherwise ask only for details about the person or a choice with real consequences.
-
+${goesOn ? '- A question stops the task and makes the person wait. Never ask whether to go on, whether to take another way, or whether what you reached will do: go on, take the likely way, and say in the summary what you did. When the direct way is not there (no such link, no such command, no such button), finding another way to the same end is your work, not a question for the person.\n' : ''}
 Rules:
 - Use references from the latest screen. References from older screens are no longer valid. Before using a reference, check that its name is the one you mean.
 - If a request to change something fits more than one thing on the screen, for example two fields or items, ask which one before changing anything. Never pick one yourself.
@@ -89,7 +89,7 @@ Rules:
 export const INSTRUCTIONS = write(EVERYDAY);
 
 /** The instructions for a run: the everyday ones, unless a flag asks for other words. */
-export const instructionsFor = (flags: Readonly<Record<string, boolean>> = {}): string => (flags['made-up-names'] || flags['drag'] || flags['ask-to-look'] || flags['as-asked'] ? write(flags['made-up-names'] ? MADE_UP : EVERYDAY, flags['drag'] === true, flags['ask-to-look'] === true, flags['as-asked'] === true) : INSTRUCTIONS);
+export const instructionsFor = (flags: Readonly<Record<string, boolean>> = {}): string => (flags['made-up-names'] || flags['drag'] || flags['ask-to-look'] || flags['as-asked'] || flags['goes-on'] ? write(flags['made-up-names'] ? MADE_UP : EVERYDAY, flags['drag'] === true, flags['ask-to-look'] === true, flags['as-asked'] === true, flags['goes-on'] === true) : INSTRUCTIONS);
 
 /**
  * What the model is told about the computer once, at the start of a task. Names of apps the
@@ -129,9 +129,31 @@ function didLine(did: readonly string[]): string {
   return did.length ? ` What you did: ${did.slice(-8).map((d) => d.replace(/\s+/g, ' ').slice(0, 140)).join('; ')}.` : '';
 }
 
-/** The request just before this one, so "the blue one" or "now close it" can be understood. */
-export function beforeBlock(b: { asked: string; summary: string; answers: boolean; did?: readonly string[] }, corrects = false): string {
+/** A task that ended with a question, which the person's next words answered. */
+export interface Link {
+  asked: string;
+  question: string;
+  did: readonly string[];
+}
+
+/** How many steps of the work so far an answer is told about. */
+const CARRIED_STEPS = 24;
+
+/**
+ * The request just before this one, so "the blue one" or "now close it" can be understood.
+ * `carries` (flag answer-carries): when that request stopped with a question, the answer goes on with the same
+ * piece of work, so it is told what was first asked, however many questions ago, and what has been done for it.
+ */
+export function beforeBlock(b: { asked: string; summary: string; answers: boolean; did?: readonly string[]; chain?: readonly Link[] }, corrects = false, carries = false): string {
   const cut = (s: string) => oneLine(s, 300);
+  if (b.answers && carries) {
+    const chain = b.chain ?? [];
+    const did = [...chain.flatMap((l) => l.did), ...(b.did ?? [])];
+    const first = chain[0];
+    const began = first ? ` This is one piece of work that began earlier: the person first asked: ${cut(first.asked)}. You have stopped ${chain.length + 1} times with a question, and each time their next words carried it on.` : '';
+    const done = did.length ? ` What you have done for it so far, oldest first: ${did.slice(-CARRIED_STEPS).map((d) => d.replace(/\s+/g, ' ').slice(0, 140)).join('; ')}.` : '';
+    return `Just before this, the person asked: ${cut(b.asked)}. You stopped with this question: ${cut(b.summary)}.${began}${done} If the task above answers it, carry on with what they ${first ? 'first ' : ''}asked, using the answer, from where you stopped: do not begin again, and do not redo what is done. If not, it is a new task.`;
+  }
   return b.answers
     ? `Just before this, the person asked: ${cut(b.asked)}. You stopped with this question: ${cut(b.summary)}. If the task above answers it, carry on with what they asked, using the answer. If not, it is a new task.`
     : `Just before this, the person asked: ${cut(b.asked)}. It ended with: ${cut(b.summary)}.${didLine(b.did ?? [])} Use this only if the task above refers back to it. It is not part of the task.${corrects ? ' If the task above says no, says that was the wrong one, or says a name again, then your last reading of that name was wrong. Do not give it again and do not say it is right. Take the words sound by sound and find another name that fits all of them.' : ''}`;

@@ -120,6 +120,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* A message with a command to paste (shared/words.ts): each line on its own, the command as one piece a click selects whole. */
 .words-line { display: block; }
+.words-box { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.words-box .words-command { flex: 1; min-width: 0; margin: 0; }
+.words-copy { flex: none; min-width: 78px; color: var(--ink); }
 .words-command {
   display: block; margin: 6px 0; padding: 6px 8px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong);
   background: var(--panel-2); color: var(--ink); font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere;

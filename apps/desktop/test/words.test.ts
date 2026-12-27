@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { CLAUDE_PLAN } from '../../../packages/agents/src/kinds';
 import { isCommand, linesOf } from '../src/renderer/shared/words';
+import { KINDS, otherWay } from '../src/shared/models';
 
 describe('words with a command to paste', () => {
   it('knows a command from a sentence', () => {
@@ -23,5 +24,28 @@ describe('words with a command to paste', () => {
     expect(lines[0]!.text).toMatch(/does not let other apps run on a plan, so it cannot do the thinking for Bungee/);
     expect(lines[2]!.text).toBe('npx bungee-irci connect claude-code');
     expect(lines[3]!.text).toMatch(/Anthropic API key in Settings › Model/);
+  });
+});
+
+describe('a coding agent, the other way round', () => {
+  it('gives every agent the command that lets it use Bungee, and no other kind of model one', () => {
+    for (const k of KINDS) {
+      const o = otherWay(k.kind);
+      if (!k.agent) {
+        expect(o, k.kind).toBeNull();
+        continue;
+      }
+      expect(o!.command, k.kind).toBe(`npx bungee-irci connect ${k.kind}`);
+      expect(isCommand(o!.command)).toBe(true);
+      expect(o!.words).toContain(`ask ${k.label} to use Bungee`);
+      expect(o!.words).toMatch(/Paste this into Terminal/);
+    }
+    expect(KINDS.filter((k) => k.agent).map((k) => k.kind).sort()).toEqual(['antigravity', 'claude-code', 'codex']);
+  });
+
+  it('says, for Claude Code, that a Claude plan cannot do the thinking, before it says what does work', () => {
+    const o = otherWay('claude-code')!;
+    expect(o.words).toMatch(/^On a Claude plan this cannot work: Anthropic does not let other apps run on a plan\./);
+    expect(o.words.indexOf('cannot work')).toBeLessThan(o.words.indexOf('other way round'));
   });
 });

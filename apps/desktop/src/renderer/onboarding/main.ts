@@ -4,8 +4,8 @@
 // goes to the main process once and is never shown again.
 
 import type { GuideState, GuideTask, ModeName, PermissionView, Practice } from '../../shared/ipc';
-import { showWords } from '../shared/words';
-import { kindInfo, typedUrl, type KeyCheck, type LocalServerView, type ModelChoice, type ModelKind, type PullProgress, type SettingsView } from '../../shared/models';
+import { commandBox, showWords } from '../shared/words';
+import { kindInfo, otherWay, typedUrl, type KeyCheck, type LocalServerView, type ModelChoice, type ModelKind, type PullProgress, type SettingsView } from '../../shared/models';
 
 interface Bridge {
   get(): Promise<SettingsView>;
@@ -529,6 +529,12 @@ function agentKind(): ModelKind {
 
 function renderAgentHelp(): void {
   $('agent-help').textContent = `${kindInfo(agentKind()).blurb} It gets Bungee’s tools and nothing else: it can’t read your files or run commands. It takes a few seconds to start.`;
+  // The other way round, with the command ready to copy: where someone on a Claude plan finds out what does work.
+  const other = otherWay(agentKind());
+  const words = document.createElement('p');
+  words.className = 'help';
+  words.textContent = other?.words ?? '';
+  $('agent-other').replaceChildren(...(other ? [words, commandBox(other.command)] : []));
 }
 
 panels.agent.addEventListener('change', () => {

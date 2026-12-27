@@ -18,7 +18,7 @@ import { WELL_KNOWN_FOLDERS, type InstantStep, type OsFamily } from '../instant/
 import { basic } from '../gate/normalise';
 import { ProviderError, type ChatMessage, type ContentPart, type ModelProvider, type TaskMind, type TurnEvent, type TurnRequest, type Usage } from '../model/types';
 import { JournalError, placeOf, samePlace, type Journal, type Reversibility, type Undo } from './journal';
-import { beforeBlock, contextBlock, DEFAULT_SCREEN, describeScreen, fileToolsBlock, inMenuBar, instructionsFor, pastBlock, retryBlock, screenBlock, spokenBlock, type ScreenOptions } from './prompt';
+import { beforeBlock, contextBlock, DEFAULT_SCREEN, describeScreen, fileToolsBlock, inMenuBar, instructionsFor, pastBlock, retryBlock, screenBlock, spokenBlock, type Link, type ScreenOptions } from './prompt';
 import { resolveFlags, tryOut, type Flags } from './flags';
 import { findPlanted } from './planted';
 import { screenSoundsLike, soundsLike } from './sounds';
@@ -346,7 +346,11 @@ interface Before {
   /** What did not work. */
   tried: Tried[];
   at: number;
+  /** The tasks that stopped with a question and led to this one, oldest first: each answer started the next. */
+  chain?: Link[];
 }
+/** How many questions back the first request of a piece of work is still remembered. */
+const CHAIN = 6;
 /** How many finished tasks Bungee remembers, so "close the tabs you opened" can be understood. */
 const PAST_TASKS = 5;
 
@@ -892,7 +896,11 @@ export class Engine {
     this.emit({ type: 'task-end', task, result });
     own?.over(result);
     if (!o.alone) {
-      this.before = { asked: r.asked, status: result.status, summary: result.question ?? result.summary, answers: result.status === 'needs-person', source: o.source, words: r.personWords, did: r.did, tried: r.tried, at: this.now() };
+      // An answer to a question goes on with the same piece of work: what was first asked, and what was done for it, stay known.
+      const links = r.o.flags['answer-carries'] && r.before?.answers ? [...(r.before.chain ?? []), { asked: r.before.asked, question: r.before.summary, did: r.before.did }] : [];
+      // The first request is the one the whole piece of work is for: it is kept however long the chain gets.
+      const chain = links.length > CHAIN ? [links[0]!, ...links.slice(-(CHAIN - 1))] : links;
+      this.before = { asked: r.asked, status: result.status, summary: result.question ?? result.summary, answers: result.status === 'needs-person', source: o.source, words: r.personWords, did: r.did, tried: r.tried, at: this.now(), ...(chain.length ? { chain } : {}) };
       this.past = [...this.past, this.before].slice(-PAST_TASKS);
     }
     this.tellIdle();
@@ -946,7 +954,7 @@ export class Engine {
       if (r.o.flags['keeps-track']) this.noteWhere(r, snap);
       // The person clicked or typed during the look, so it may be out of date already.
       if (r.paused && r.pressedKeys) continue;
-      if (!history.length) history.push({ role: 'user', text: [`Task: ${r.request}`, r.o.spoken ? await this.spokenNote(r, snap) : '', pastBlock(r.past), !r.before ? '' : r.o.retry ? retryBlock(r.before, r.o.retry) : beforeBlock(r.before, r.o.flags['heard-wrong'] === true), await this.taskContext(r.o, snap)].filter(Boolean).join('\n\n') });
+      if (!history.length) history.push({ role: 'user', text: [`Task: ${r.request}`, r.o.spoken ? await this.spokenNote(r, snap) : '', pastBlock(r.past), !r.before ? '' : r.o.retry ? retryBlock(r.before, r.o.retry) : beforeBlock(r.before, r.o.flags['heard-wrong'] === true, r.o.flags['answer-carries'] === true), await this.taskContext(r.o, snap)].filter(Boolean).join('\n\n') });
       if (r.steering.length) {
         const words = r.steering.splice(0);
         for (const w of words) this.d.journal.words(r.task, w.text, w.from);

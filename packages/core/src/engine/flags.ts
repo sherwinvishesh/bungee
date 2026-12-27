@@ -181,6 +181,14 @@ export const FLAGS = {
     says: 'When the person says how to do it, that way is part of the task, not only where it ends.',
     on: true, since: 'Round 5',
   },
+  'goes-on': {
+    says: 'A question is for what only the person knows, never for whether to go on.',
+    on: true, since: 'Round 5',
+  },
+  'answer-carries': {
+    says: 'A task that stops with a question and the answer to it are one piece of work.',
+    on: true, since: 'Round 5',
+  },
   'surface-spread': {
     says: 'How much of a surface is described goes by where things are, not by how many there are: a strip of adverts describes nothing else.',
     on: true, since: 'Round 4',

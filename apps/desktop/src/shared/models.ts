@@ -120,6 +120,20 @@ export const KINDS: readonly KindInfo[] = [
   },
 ];
 
+/**
+ * For a coding agent, the other way round: the agent asks and Bungee does it. The words to show beside
+ * the choice, and the command that sets it up. For Claude Code they say first why a Claude plan cannot
+ * do the thinking for Bungee, since that is where most people with a plan find out.
+ */
+export function otherWay(kind: ModelKind): { words: string; command: string } | null {
+  const k = KINDS.find((x) => x.kind === kind);
+  if (!k?.agent) return null;
+  const command = `npx bungee-irci connect ${kind}`;
+  return kind === 'claude-code'
+    ? { words: 'On a Claude plan this cannot work: Anthropic does not let other apps run on a plan. It does work the other way round. Paste this into Terminal, then ask Claude Code to use Bungee:', command }
+    : { words: `It works the other way round too. Paste this into Terminal, then ask ${k.label} to use Bungee:`, command };
+}
+
 export function kindInfo(kind: ModelKind): KindInfo {
   return KINDS.find((k) => k.kind === kind)!;
 }

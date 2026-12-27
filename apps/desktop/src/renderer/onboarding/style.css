@@ -110,6 +110,9 @@ select.input { appearance: auto; }
 .key-row { display: flex; gap: 8px; }
 .key-row .input { flex: 1; }
 .key-row .btn { height: 34px; }
+.other-way { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.other-way:empty { display: none; }
+.other-way .help { margin: 0 0 8px; }
 .providers { display: flex; gap: 18px; margin: 0 0 14px; padding: 0; border: 0; }
 .providers label, .check { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
 .check { margin-top: 12px; color: var(--muted); font-size: 12.5px; }

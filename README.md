@@ -260,7 +260,7 @@ never less.
 | **Ollama** on this computer (default: `qwen3-vl:2b-instruct`) | Install Ollama, then `bungee models pull qwen3-vl:2b-instruct` or pick it in the set-up guide | Nothing | Verified here (live tests and bench); weak on multi-step tasks, see below |
 | **LM Studio** on this computer | Start its server (127.0.0.1:1234); Bungee finds it | Nothing | Builds only (tested against a stand-in server) |
 | **OpenAI** (Responses API) | Paste an API key in Settings › Model | The request, the window's controls, sometimes a picture of that window | Verified here |
-| **Anthropic** | Paste an API key in Settings › Model | Same | Verified here on 27 December 2026 with Claude Haiku 5.5 and Claude Sonnet 5.6: live tests, and the bench's tasks on simulated apps (Haiku 44 of 44, Sonnet 8 of 8, one run each). Not yet on a real screen |
+| **Anthropic** | Paste an API key in Settings › Model | Same | Verified here on 27 December 2026 with Claude Haiku 5.5 and Claude Sonnet 5.6: live tests, and the bench's tasks on simulated apps (Haiku 44 of 44, Sonnet 8 of 8, one run each). On a real screen with Haiku only: a map game and a 42-step job through a site's links |
 | **Google Gemini** | API key | Same | Builds only (skipped, no key) |
 | **Any OpenAI-compatible server** | Its address, and a key if it needs one | Whatever you send to that server | Builds only |
 | ChatGPT plan sign-in | | | Not built; off. Whether an open-source app may offer it is an open question |
