@@ -182,6 +182,8 @@ export interface ErrorContext {
   pullHint?: string;
   /** The key the request was made with. Only ever used to take it out of a message a server sent back. */
   secret?: string;
+  /** For servers whose address the person types: what a right one looks like, e.g. "It usually ends in /v1.". */
+  addressHint?: string;
 }
 
 function chain(e: unknown): unknown[] {
@@ -325,11 +327,19 @@ export function classify(e: unknown, wire: Wire | null, c: ErrorContext, signal?
     if (status === 401 || (status === 400 && /api[_ ]?key[_ ]?(not valid|invalid|expired)|invalid[_ ]api[_ ]?key/i.test(msg)))
       return err('auth', c.local ? `${c.vendor} refused the key.` : `Your ${c.vendor} key was rejected. Paste a new one in Settings.`);
     if (status === 403) return err('auth', `Your ${c.vendor} key isn't allowed to use ${c.model}.${msg ? ` ${c.vendor} said: ${msg}` : ''}`);
-    if (status === 404 && (!msg || /model|not found|does not exist|unknown/i.test(msg)))
-      return err(
-        'model-missing',
-        c.local ? `${c.vendor} doesn't have ${c.model}.${c.pullHint ? ` ${c.pullHint}` : ''}` : `${c.vendor} has no model called "${c.model}" for this key.`,
-      );
+    if (status === 404) {
+      // A server that has the address right and the model wrong says so: its words name the model. A web
+      // page, a bare "Not Found" or nothing at all is the address: there is no such path on that server.
+      const said = serverMessage(holder, 4000, c.secret);
+      if (/\bmodels?\b|model_not_found/i.test(said) || (c.model !== '' && said.toLowerCase().includes(c.model.toLowerCase())))
+        return err(
+          'model-missing',
+          c.local ? `${c.vendor} doesn't have ${c.model}.${c.pullHint ? ` ${c.pullHint}` : ''}` : `${c.vendor} has no model called "${c.model}" for this key.`,
+        );
+      // Not "network": nothing is wrong with the connection and trying again cannot help. To Bungee the
+      // model server is not there, which is what this code means; the words say where to look.
+      return err('not-running', `${c.endpoint} answered, but there is no model server at the address Bungee was given (error 404). Check the address in Settings › Model.${c.addressHint ? ` ${c.addressHint}` : ''}`);
+    }
     if (status === 429 || status === 402) {
       // A limit that lifts within the minute is a matter of waiting, whatever else the message talks about:
       // some vendors send the same words about quota and billing for "too many this minute" and for "no credit".

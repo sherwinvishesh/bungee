@@ -848,6 +848,92 @@ describe('cases of one adapter', () => {
 // ---------------------------------------------------------------------------
 // The test of a model in Settings. What it finds, and its notes, are shown to the person as they are.
 
+// ---------------------------------------------------------------------------
+// A 404 is two different mistakes: the model's name, or the server's address.
+
+/** What a server answers when the path Bungee asked for is not one of its own. None of them names a model. */
+const NO_SUCH_PATH: { what: string; headers: Record<string, string>; body: string }[] = [
+  { what: 'a web server’s own page', headers: { 'content-type': 'text/html' }, body: GATEWAY_PAGE(404, 'Not Found') },
+  { what: 'the bare words of a Go server', headers: { 'content-type': 'text/plain; charset=utf-8' }, body: '404 page not found\n' },
+  { what: 'a Python server’s "Not Found"', headers: JSON_TYPE, body: JSON.stringify({ detail: 'Not Found' }) },
+  { what: 'a Node server’s "Cannot POST"', headers: { 'content-type': 'text/html; charset=utf-8' }, body: '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>Error</title>\n</head>\n<body>\n<pre>Cannot POST /v1/chat/completions</pre>\n</body>\n</html>\n' },
+  { what: 'an API that says the address is not one of its own', headers: JSON_TYPE, body: JSON.stringify({ error: { message: 'Invalid URL (POST /v1/chat/completionz)', type: 'invalid_request_error', param: null, code: null } }) },
+  { what: 'nothing at all', headers: {}, body: '' },
+];
+
+describe.each(SHAPES)('a 404 from a stand-in $name server', (shape) => {
+  it.each(NO_SUCH_PATH)('with $what is a wrong address, not a missing model, and is not asked again', async ({ headers, body }) => {
+    const s = await server();
+    s.reply({ status: 404, headers, body });
+    const e = forAPerson((await attempt(make(shape, s.url))).error);
+    expect(e.code).toBe('not-running');
+    expect(e.message).toMatch(/there is no model server at the address Bungee was given \(error 404\)\. Check the address in Settings › Model\./);
+    // It names the place that answered, and says nothing about a model the person would then go looking for.
+    expect(e.message).toContain(new URL(s.url).host);
+    expect(e.message).not.toMatch(/no model called|doesn't have|pull/);
+    // Asking the same address again cannot help.
+    expect(s.requests).toHaveLength(1);
+  });
+
+  it('that names the model is still a missing model, with what to do about it', async () => {
+    const said: Record<ShapeName, string> = {
+      openai: `The model \`${shape.model}\` does not exist or you do not have access to it.`,
+      compatible: `Invalid model identifier "${shape.model}". Please specify a valid downloaded model.`,
+      anthropic: `model: ${shape.model}`,
+      gemini: `models/${shape.model} is not found for API version v1beta, or is not supported for generateContent.`,
+      ollama: `model '${shape.model}' not found`,
+    };
+    const s = await server();
+    s.reply({ status: 404, headers: JSON_TYPE, body: errorBody(shape.name, 404, said[shape.name], 'not_found_error') });
+    const e = forAPerson((await attempt(make(shape, s.url))).error);
+    expect(e.code).toBe('model-missing');
+    expect(e.message).not.toMatch(/address/);
+    expect(s.requests).toHaveLength(1);
+  });
+
+  it('that gives the model’s name and no other word about it is still a missing model', async () => {
+    const s = await server();
+    s.reply({ status: 404, headers: JSON_TYPE, body: errorBody(shape.name, 404, `${shape.model} was not found`, 'not_found_error') });
+    expect(forAPerson((await attempt(make(shape, s.url))).error).code).toBe('model-missing');
+  });
+});
+
+describe('a wrong address, where it shows', () => {
+  const shapeOf = (name: ShapeName): Shape => SHAPES.find((s) => s.name === name)!;
+
+  it('tells the person what a right address looks like, for a server whose address they typed', async () => {
+    const s = await server();
+    s.reply({ status: 404, headers: { 'content-type': 'text/plain' }, body: '404 page not found\n' });
+    const e = forAPerson((await attempt(make(shapeOf('compatible'), s.url))).error);
+    expect(e.message).toMatch(/Check the address in Settings › Model\. For most servers it ends in \/v1, as in http:\/\/127\.0\.0\.1:1234\/v1\.$/);
+    // The other servers have one address each, so there is nothing to add.
+    const o = await server();
+    o.reply({ status: 404, headers: { 'content-type': 'text/plain' }, body: '404 page not found\n' });
+    expect(forAPerson((await attempt(make(shapeOf('ollama'), o.url))).error).message).toMatch(/Check the address in Settings › Model\.$/);
+  });
+
+  it('leaves a key just saved unchecked, and does not ask for it to be pasted again', async () => {
+    for (const shape of KEYED) {
+      const s = await server();
+      s.reply({ status: 404, headers: { 'content-type': 'text/html' }, body: GATEWAY_PAGE(404, 'Not Found') });
+      const c = await checkKey(make(shape, s.url), new AbortController().signal);
+      expect(c, shape.name).toMatchObject({ ok: true, checked: false });
+      expect(c.paste, shape.name).toBeUndefined();
+      expect(c.message, shape.name).toMatch(/Check the address in Settings › Model/);
+    }
+  });
+
+  it('stops the model test at once with that reason, instead of finding the model to have no eyes and no tools', async () => {
+    for (const shape of SHAPES) {
+      const s = await server();
+      s.reply({ status: 404, headers: { 'content-type': 'text/html' }, body: GATEWAY_PAGE(404, 'Not Found') });
+      const e = forAPerson(await make(shape, s.url).probe(new AbortController().signal).catch((x: unknown) => x));
+      expect(e.code, shape.name).toBe('not-running');
+      expect(s.requests.length, shape.name).toBe(1);
+    }
+  });
+});
+
 describe.each(SHAPES)('testing a model on a stand-in $name server', (shape) => {
   const saying = (text: string): Reply => ({ status: 200, headers: { 'content-type': CONTENT_TYPE[shape.name] }, body: frames(shape.name, pieces(text)) });
   const signal = (): AbortSignal => new AbortController().signal;

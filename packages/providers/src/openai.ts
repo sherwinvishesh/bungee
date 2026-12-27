@@ -185,6 +185,9 @@ export interface CompatibleOptions extends CommonOptions {
   structuredOutput?: StructuredOutput;
 }
 
+/** The commonest mistake in a typed address is the missing end. */
+const ADDRESS_HINT = 'For most servers it ends in /v1, as in http://127.0.0.1:1234/v1.';
+
 /** Any server with an OpenAI-style Chat Completions endpoint. */
 export class CompatibleProvider extends HttpProvider {
   readonly id = 'openai-compatible';
@@ -262,7 +265,7 @@ export class CompatibleProvider extends HttpProvider {
       {
         agent: this.agent,
         timeouts: this.timeouts,
-        context: this.context(this.label),
+        context: this.context(this.label, { addressHint: ADDRESS_HINT }),
         retry: this.common.retry,
         open: (wire, s) => client(this.baseUrl, this.o.apiKey || 'no-key', wire).chat.completions.create(this.body(req), { signal: s }),
         read: (c) => {
