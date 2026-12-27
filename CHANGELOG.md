@@ -87,7 +87,7 @@ The first version. What works, and how well it was checked, is in the README's s
 
 ### Review before the launch (27 December 2026)
 
-Six reviewers each took one part of Bungee and tried to break it. What they found is fixed, and their tests stay in the suite (2,379 tests, from 1,530).
+Six reviewers each took one part of Bungee and tried to break it. What they found is fixed, and their tests stay in the suite (2,481 tests, from 1,530).
 
 - **Enter and the button it presses.** Enter presses a window's default button wherever the focus is, and Bungee now judges it that way. Before, Enter was let through unasked when a Send, Pay, Delete or Publish button was the default and the focus was not reported, sat on a checkbox, or the window was not a dialog. The same goes for Enter in a web form whose only button is one of those, for Enter or Space with Shift or Option held, and for a line break or a space typed at a button.
 - **A yes is for the control it was asked about.** If the focus moves from Send to Pay while you decide, Enter is not pressed.
@@ -101,6 +101,13 @@ Six reviewers each took one part of Bungee and tried to break it. What they foun
 - **Doctor** says a permission "could not be read" when the helper is not running, not "Off".
 - **Codex as the brain.** Bungee asks the installed Codex which switches it knows before starting it, and refuses to start one whose shell it can't take away.
 - **Release check.** 20 checks, up from 16: a changed speech library is refused, and removing Bungee leaves its neighbours and your settings alone.
+- **A second review, of the fixes themselves.** Two more reviewers read the changes above and found what they had missed:
+  - *Keys.* A key that follows another step in the same reply is judged on a fresh look (Tab then Space no longer presses a button the first look did not have in focus). Enter in a page's field is judged against the buttons that follow it, since most pages do not say which one it presses. A Tab inside typed text with a space or line break after it always asks. `fill` aimed at a button, Ctrl held with Enter or Space, and Space in a dialog that does not say where its focus is are judged as presses too. A page's own default button is no longer taken for the window's.
+  - *The question.* It names the button a key would press, and a yes holds for that button at that place only.
+  - *Refusals.* A step you said no to and later allowed is not reported as refused. A step the rules forbid is reported when the rest of the task was done. An agent is told who said no.
+  - *Snap back.* A step the app never confirmed is taken back only when the screen reads exactly as that step would have left it; otherwise what is there is left alone, since it may be yours. An app that was slow to open is no longer said to be "put back". The timeline lists such a step as one that "may have" happened.
+  - *Models.* A refusal's reason is read from the answer itself, so servers that list what is wrong with each field are understood, and a refused option is still left out on the next try. A sentence with brackets or quotes in it is shown whole.
+  - *Command line.* A carriage return or a direction-changing character in a page's words can't rewrite a printed line. `--timeout` on `bungee model test` reaches the test itself.
 - **A slow look at the screen.** When reading the screen takes too long or comes back unreadable, Bungee waits a third of a second and looks once more before it gives up and offers to try again. It never looks again after a stop, and never more than twice.
 - **A wrong server address is not a missing model.** A 404 that does not name the model now says there is no model server at that address and where to change it, with what a right address looks like for servers whose address you type. It is not tried again, and the model test stops at once instead of finding the model to have no eyes.
 - **`--json` answers every time.** Wrong usage is `{"error":"usage","message":"…"}` on standard output, still with exit code 2, and `--version` and `--help` answer in JSON when asked to.
