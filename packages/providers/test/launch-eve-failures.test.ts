@@ -305,7 +305,9 @@ const REFUSALS: Refusal[] = [
     asks: 1,
     tells: /doesn't have|no model called/,
   },
-  { what: 'a request the server will not take (400)', status: 400, says: "Invalid value for 'temperature': it must be between 0 and 2.", code: 'bad-request', asks: 1, tells: /refused the request: .*Invalid value for 'temperature'/ },
+  // Words about something no adapter can leave out. A refusal that names an optional part of the request is asked
+  // again without that part: anthropic-request.test.ts and gemini-request.test.ts.
+  { what: 'a request the server will not take (400)', status: 400, says: 'The request holds no message to answer.', code: 'bad-request', asks: 1, tells: /refused the request: .*The request holds no message to answer/ },
   {
     what: 'more words than the model can read (400)',
     status: 400,
