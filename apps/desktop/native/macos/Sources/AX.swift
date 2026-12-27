@@ -619,19 +619,22 @@ func targetWindow(_ app: AXUIElement, windowId: String?, pid: pid_t) -> AXUIElem
     return axEl(app, "AXFocusedWindow") ?? axEl(app, "AXMainWindow") ?? wins.first
 }
 
-/// Window ids come from the window server, matched to accessibility windows by owner and frame.
+/// The window server's own number for an accessibility window. It is not in the public headers,
+/// so it is looked up when the helper starts: on a system without it the frame is compared instead.
+private typealias AXWindowNumber = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
+private let axWindowNumber: AXWindowNumber? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow").map { unsafeBitCast($0, to: AXWindowNumber.self) }
+
+/// Window ids come from the window server. The system is asked which window this is; only when it
+/// does not say is the window matched by owner and frame, which two windows of one app can share.
 func windowIdOf(_ win: AXUIElement, pid: pid_t) -> String {
+    if let ask = axWindowNumber {
+        var n: CGWindowID = 0
+        if ask(win, &n) == .success, n != 0 { return "cg:\(n)" }
+    }
     let f = axFrame(win) ?? .zero
-    if let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] {
-        for w in list {
-            guard (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
-                  (w[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
-                  let b = w[kCGWindowBounds as String] as? NSDictionary,
-                  let r = CGRect(dictionaryRepresentation: b) else { continue }
-            if abs(r.minX - f.minX) < 2 && abs(r.minY - f.minY) < 2 && abs(r.width - f.width) < 2 && abs(r.height - f.height) < 2 {
-                return "cg:\((w[kCGWindowNumber as String] as? NSNumber)?.intValue ?? 0)"
-            }
-        }
+    if let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
+       let n = windowWithFrame(f, pid: pid, in: list) {
+        return "cg:\(n)"
     }
     return "ax:\(pid):\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width))x\(Int(f.height))"
 }
