@@ -63,24 +63,33 @@ export function recheckApproval(then: Snapshot, now: Snapshot, el: SnapshotEleme
   return { changed: false };
 }
 
-/** What a key press would reach on one look at the screen: the control in focus, and the controls the key would press. */
+/** What a key press would reach on one look at the screen: the control in focus, and every control the key could press. */
 export interface Reach {
   focus: SnapshotElement | null;
-  pressed: SnapshotElement | null;
-  also: SnapshotElement | null;
+  pressed: SnapshotElement[];
 }
 
-/** A yes to a key press is a yes to the control it would press then. Compares that with the control it would press now. */
+/** A yes to a key press is a yes to the controls it could press then. Compares those with the ones it could press now. */
 export function recheckPress(then: Reach, now: Reach): Recheck {
-  const differs = (a: SnapshotElement, b: SnapshotElement) => a.role !== b.role || a.name !== b.name;
+  // The same control: its kind, its name and its place. Two rows can each have a "Delete".
+  const same = (a: SnapshotElement, b: SnapshotElement) => a.role === b.role && a.name === b.name && !moved(a.bounds, b.bounds);
   const say = (e: SnapshotElement) => `"${clip(e.name) || e.role}"`;
-  // The approval window can hold the focus for a moment. Where the focus is now is then not known, and nothing is concluded from that.
-  if (then.focus && !now.focus) return { changed: false };
-  if (then.focus && now.focus && differs(then.focus, now.focus)) return { changed: true, why: `The focus moved from ${say(then.focus)} to ${say(now.focus)}.` };
-  for (const [was, is] of [[then.pressed, now.pressed], [then.also, now.also]] as const) {
-    if (is && (!was || differs(was, is))) return { changed: true, why: `The key would now press ${say(is)}.` };
+  // The focus is where the key goes. It is compared when both looks say where it is: the approval
+  // window can hold it for a moment, and then nothing is concluded from its absence.
+  if (then.focus && now.focus && !same(then.focus, now.focus)) {
+    return { changed: true, why: then.focus.name === now.focus.name && then.focus.role === now.focus.role ? `The focus moved to another ${say(now.focus)}.` : `The focus moved from ${say(then.focus)} to ${say(now.focus)}.` };
   }
+  // Whatever the key could press now must be something the person was asked about. This needs no
+  // focus: with none reported, the key is judged by the window's default button, which was among
+  // them before if it was there.
+  const added = now.pressed.find((p) => !then.pressed.some((t) => same(t, p)));
+  if (added) return { changed: true, why: `The key would now press ${say(added)}.` };
   return { changed: false };
+}
+
+/** The same element on a newer look, or null when it is gone. */
+export function sameIn(snap: Snapshot, old: SnapshotElement): SnapshotElement | null {
+  return find(snap, old);
 }
 
 /** The same element in a newer snapshot: same role and name, nearest to where it was. */

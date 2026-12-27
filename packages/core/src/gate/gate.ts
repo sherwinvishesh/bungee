@@ -112,6 +112,11 @@ export interface Verdict {
   why: string;
   /** Every rule that matched, in order, for the log and the tests. */
   fired: FiredRule[];
+  /**
+   * For a key or typed text: the control this answer is about, when that is another one than the
+   * control in focus. The person is asked about this one, by its name.
+   */
+  presses?: { ref: string; role: Role; name: string };
 }
 
 // ---------------------------------------------------------------------------
@@ -134,10 +139,14 @@ interface Ctx {
   /** The control Enter would press: the dialog's or window's default button, or the form's submit control. */
   enterPresses: SnapshotElement | null;
   /**
-   * Enter with a control in focus: some systems press that control and others the window's default
-   * button. This is that button, when it is another control than the one in focus. Both are judged.
+   * Other controls the key could press, when the screen does not say which it will be: with a control
+   * in focus, some systems press that control and others the window's default button; a page's form
+   * often does not say which of its buttons Enter presses; an alert may not say where its focus is.
+   * Each is judged, and the strictest answer stands.
    */
-  enterAlso: SnapshotElement | null;
+  pressAlso: SnapshotElement[];
+  /** A Tab inside typed text, with a space or a line break after it: those keys land on a control nobody can name beforehand. */
+  tabThenPress: boolean;
   /** The control this action presses, directly or through Enter, and its label readings. */
   pressed: SnapshotElement | null;
   pressedLabel: string[];
@@ -211,50 +220,86 @@ function buildCtx(input: GateInput): Ctx {
   if (action.do === 'click') activates = !action.right;
   else if (action.do === 'select') activates = !types;
   else if (action.do === 'check') activates = action.on;
-  // Enter or Space presses the control in focus, and still does with Shift or Option held.
-  else if (key && (key.key === 'enter' || key.key === 'space') && !key.mods.has('cmd') && !key.mods.has('ctrl') && target && PRESSABLE.has(target.role)) activates = true;
-  // Typed text reaches the control in focus as keys: a line break is Enter on it, and a space is Space.
-  else if (action.do === 'type' && /[\r\n ]/.test(action.text) && target && PRESSED_BY_TYPING.has(target.role)) activates = true;
+  // Enter or Space presses the control in focus, and still does with Shift, Option or Ctrl held. Only
+  // with the command key it is a shortcut of its own, and those are judged as shortcuts.
+  else if (key && (key.key === 'enter' || key.key === 'space') && !key.mods.has('cmd') && target && PRESSABLE.has(target.role)) activates = true;
+  // Text reaches the control it is typed at as keys, and a field that can't be set is typed into as
+  // well. A line break is Enter on that control. A space is Space on it, where a space is not something
+  // to write: a cell, a row or an unnamed part of a page may be written in.
+  else if (text !== null && target && ((/[\r\n]/.test(text) && PRESSABLE.has(target.role) && !TEXT_ROLES.has(target.role)) || (/[\r\n ]/.test(text) && PRESSED_BY_TYPING.has(target.role)))) activates = true;
 
-  // Enter presses the default button of a dialog or a window, wherever the focus is: many an alert
-  // reports no focus at all. In a one-line field of a form it presses the form's button.
   const els = snapshot?.elements ?? [];
-  const defaultOf = (): SnapshotElement | null => {
-    let d: SnapshotElement | null = null;
-    if (target?.inDialog) d = els.find((e) => e.inDialog && e.isDefault) ?? null;
-    if (!d && target?.form) d = submitOf(els, target.form);
-    return d ?? els.find((e) => e.isDefault && e.role === 'button') ?? null;
+  const inPage = (e: SnapshotElement | null): boolean => {
+    for (let cur = e, hops = 0; cur && hops < 200; cur = cur.parent ? (byRef.get(cur.parent) ?? null) : null, hops++) if (cur.role === 'webarea') return true;
+    return false;
   };
-  let enterPresses: SnapshotElement | null = null;
-  let enterAlso: SnapshotElement | null = null;
-  if (pressesEnter && target?.role !== 'textarea') {
-    if (!activates) enterPresses = defaultOf();
-    else if (action.do === 'key' || action.do === 'type') {
-      const d = defaultOf();
-      if (d && d.ref !== target?.ref) enterAlso = d;
+  const button = (e: SnapshotElement): boolean => e.role === 'button' && e.enabled !== false && !isCancel(readingsOf(e.name));
+  /**
+   * The controls Enter could press, the likeliest first. A dialog's or a form's marked default is one
+   * control. Where nothing is marked, a page's form presses one of its buttons and does not say which,
+   * and most pages do not even say where a form begins and ends: then it is the buttons that follow
+   * the field, up to the next field. Outside a page it is the window's default button, wherever the
+   * focus is: many an alert reports no focus at all.
+   */
+  const enterReaches = (): SnapshotElement[] => {
+    if (target?.inDialog) {
+      const d = els.find((e) => e.inDialog && e.isDefault && e.enabled !== false);
+      if (d) return [d];
     }
+    if (target?.form) {
+      const own = els.filter((e) => e.form === target.form && button(e));
+      const marked = own.find((e) => e.isDefault);
+      if (marked) return [marked];
+      if (own.length) return own.slice(0, MAX_REACH);
+    }
+    if (target && inPage(target)) {
+      if (!ONE_LINE.has(target.role)) return [];
+      const out: SnapshotElement[] = [];
+      for (const e of els.slice(els.indexOf(target) + 1)) {
+        if (target.inDialog && !e.inDialog) continue;
+        if (!inPage(e)) continue;
+        if (out.length && TEXT_ROLES.has(e.role) && e.role !== 'webarea' && e.role !== 'other') break;
+        if (button(e)) out.push(e);
+        if (out.length >= MAX_REACH) break;
+      }
+      return out;
+    }
+    // A page's own default button is no window's: Enter in the address bar does not press it.
+    const d = els.find((e) => e.isDefault && e.role === 'button' && e.enabled !== false && !inPage(e));
+    return d ? [d] : [];
+  };
+
+  let enterPresses: SnapshotElement | null = null;
+  let pressAlso: SnapshotElement[] = [];
+  if (pressesEnter && target?.role !== 'textarea') {
+    const reach = enterReaches().filter((e) => e.ref !== target?.ref);
+    if (!activates) [enterPresses = null, ...pressAlso] = reach;
+    else if (action.do !== 'click' && action.do !== 'check') pressAlso = reach;
   }
+  // Space presses the control in focus. A dialog that does not say where its focus is may have it on any of its buttons.
+  if (key && key.key === 'space' && !key.mods.has('cmd') && !target) pressAlso = els.filter((e) => e.inDialog && button(e)).slice(0, MAX_REACH);
+
+  const tabThenPress = text !== null && action.do !== 'select' && /\t[\s\S]*[\r\n ]/.test(text) && target?.role !== 'terminal' && target?.role !== 'cell';
 
   const modelName = action.do === 'click' && 'name' in action ? action.name : undefined;
   const label = target && activates ? readingsOf(target.name, target.description, modelName) : readingsOf(modelName);
   const pressed = activates ? target : enterPresses;
   const pressedLabel = activates ? label : enterPresses ? readingsOf(enterPresses.name, enterPresses.description) : [];
-  return { input, action, target, byRef, label, activates, text, key, pressesEnter, enterPresses, enterAlso, pressed, pressedLabel };
+  return { input, action, target, byRef, label, activates, text, key, pressesEnter, enterPresses, pressAlso, tabThenPress, pressed, pressedLabel };
 }
 
-/** The button Enter presses in a form: the one marked as its default, or else its first that does not cancel, as a page chooses it. */
-function submitOf(els: readonly SnapshotElement[], form: string): SnapshotElement | null {
-  const buttons = els.filter((e) => e.form === form && e.role === 'button');
-  return buttons.find((e) => e.isDefault) ?? buttons.find((e) => !isCancel(readingsOf(e.name))) ?? null;
-}
+/** One-line fields: Enter in one of these goes to its form. A combo box takes Enter for its own list. */
+const ONE_LINE: ReadonlySet<Role> = new Set(['textfield', 'searchfield', 'securefield']);
+/** How many controls a key is judged against at most, where the screen does not say which one it presses. */
+const MAX_REACH = 4;
 
 /**
- * The control a key press or typed text would press on this screen, if any. The engine compares it
- * before and after a yes: the person approved the press of that control and of no other.
+ * The controls a key press or typed text could press on this screen. The engine compares them
+ * before and after a yes: the person approved the press of those and of no other.
  */
-export function pressedBy(action: ModelAction, snapshot: Snapshot): { focus: SnapshotElement | null; pressed: SnapshotElement | null; also: SnapshotElement | null } {
-  const c = buildCtx({ action, snapshot, target: null } as GateInput);
-  return { focus: snapshot.elements.find((e) => e.focused) ?? null, pressed: c.pressed, also: c.enterAlso };
+export function pressedBy(action: ModelAction, snapshot: Snapshot, target: SnapshotElement | null = null): { focus: SnapshotElement | null; pressed: SnapshotElement[] } {
+  const c = buildCtx({ action, snapshot, target } as GateInput);
+  return { focus: snapshot.elements.find((e) => e.focused) ?? null, pressed: [...(c.pressed ? [c.pressed] : []), ...c.pressAlso] };
 }
 
 function ancestors(c: Ctx, el: SnapshotElement | null): SnapshotElement[] {
@@ -734,6 +779,12 @@ export const RULES: Rule[] = [
     check: (c) => (keyIn(c, SEND_KEYS) ? { category: 'send', why: 'That shortcut usually sends.' } : null),
   },
   {
+    id: 'tab-then-press',
+    stage: 'always-ask',
+    says: 'Typed text with a Tab in it and a space or a line break after that: the Tab moves to another control, and the next key presses it.',
+    check: (c) => (c.tabThenPress ? { category: 'unknown-target', why: 'A Tab in that text moves to another control, and the space or line break after it would press that one, whatever it is.' } : null),
+  },
+  {
     id: 'enter-sends',
     stage: 'always-ask',
     says: 'Enter in a text box of a messaging app or a web page, where it usually sends.',
@@ -911,12 +962,14 @@ export const CATEGORY_WHY: Record<LabelCategory, string> = {
 
 export function evaluate(input: GateInput): Verdict {
   const c = buildCtx(input);
-  const main = judge(c);
-  if (!c.enterAlso) return main;
-  // Judged again as a press of the default button. The stricter of the two answers stands.
-  const d = c.enterAlso;
-  const other = judge({ ...c, activates: false, label: [], enterPresses: d, enterAlso: null, pressed: d, pressedLabel: readingsOf(d.name, d.description) });
-  return strictness(other) > strictness(main) ? other : main;
+  const named = (v: Verdict, e: SnapshotElement | null): Verdict => (e && v.decision !== 'allow' && e.ref !== c.target?.ref ? { ...v, presses: { ref: e.ref, role: e.role, name: e.name } } : v);
+  let best = named(judge(c), c.activates ? null : c.enterPresses);
+  // Judged again as a press of each other control the key could reach. The strictest answer stands.
+  for (const d of c.pressAlso) {
+    const other = judge({ ...c, activates: false, label: [], enterPresses: d, pressAlso: [], pressed: d, pressedLabel: readingsOf(d.name, d.description) });
+    if (strictness(other) > strictness(best)) best = named(other, d);
+  }
+  return best;
 }
 
 const strictness = (v: Verdict): number => (v.decision === 'never' ? 3 : v.decision !== 'ask' ? 0 : v.stage === 'always-ask' ? 2 : 1);

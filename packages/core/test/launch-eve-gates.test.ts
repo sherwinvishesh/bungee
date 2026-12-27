@@ -19,7 +19,7 @@ import type { ModelAction } from '../src/actions/types';
 import { Engine, type ApprovalAnswer, type ApprovalRequest, type Approver, type EngineEvent, type TaskOptions, type TaskResult } from '../src/engine/engine';
 import { Journal, MemoryJournalStore } from '../src/engine/journal';
 import { LedMind, type Shown } from '../src/engine/led';
-import type { ApprovalLevel } from '../src/gate/gate';
+import { evaluate, type ApprovalLevel } from '../src/gate/gate';
 import { matchInstant } from '../src/instant/matcher';
 import type { TurnRequest } from '../src/model/types';
 
@@ -434,6 +434,283 @@ describe('other keys that press the button in focus', () => {
       }
     }
     expect(got).toEqual(want);
+  });
+});
+
+describe('a yes to a key is for the control it was asked about, by its place too', () => {
+  /** Two rows, each with its own Delete. Enter presses the one in focus. */
+  function rowsApp(): FakeAppSpec {
+    const press: FakeBehaviour = ({ app, node }) => void (app.counters[node.id] = (app.counters[node.id] ?? 0) + 1);
+    return {
+      appId: DEFAULTS,
+      name: 'Practice Rows',
+      windows: [{ id: 'rows', title: 'Files', root: [{ role: 'text', name: 'Old draft' }, { id: 'first', role: 'button', name: 'Delete', onPress: 'press' }, { role: 'text', name: 'Tax return 2026' }, { id: 'second', role: 'button', name: 'Delete', onPress: 'press' }] }],
+      behaviours: { press, 'key:enter': (ctx) => void (ctx.node.onPress && press(ctx)) },
+    };
+  }
+
+  it('Enter approved for one row’s Delete does not press another row’s Delete that took the focus meanwhile', async () => {
+    const r = await rig([rowsApp()], (_q, desk) => (desk.focusNode(DEFAULTS, 'second'), 'yes'), () => [{ actions: [{ do: 'key', keys: 'enter' }] }]);
+    r.desk.focusNode(DEFAULTS, 'first');
+    await r.engine.run('Delete the old draft.', { ...FAST, level: 'free-run' });
+    expect(r.person.asked).toHaveLength(1);
+    expect(r.desk.app(DEFAULTS).counters).toEqual({});
+    expect(notes(r.events)).toContain('The focus moved to another "Delete".');
+  });
+
+  it('Enter approved with one default button is not pressed when the window’s default has become another', async () => {
+    const r = await rig([defaultButtonApp('Save', false)], (_q, desk) => (desk.userEdit(DEFAULTS, 'go', { name: 'Delete' }), 'yes'), () => [{ actions: [{ do: 'key', keys: 'enter' }] }]);
+    // Asked about at this level because every step is; the yes was for Save.
+    await r.engine.run('Carry on.', { ...FAST, level: 'every-step' });
+    expect(r.person.asked).toHaveLength(1);
+    expect(r.desk.app(DEFAULTS).counters).toEqual({});
+    expect(notes(r.events)).toMatch(/The screen changed after you said yes\./);
+  });
+
+  it('Enter approved and nothing changed meanwhile is pressed, once', async () => {
+    const r = await rig([rowsApp()], 'yes', () => [{ actions: [{ do: 'key', keys: 'enter' }] }, { actions: [{ do: 'done', summary: 'Deleted the old draft.' }] }]);
+    r.desk.focusNode(DEFAULTS, 'first');
+    await r.engine.run('Delete the old draft.', { ...FAST, level: 'free-run' });
+    expect(r.desk.app(DEFAULTS).counters).toEqual({ first: 1 });
+  });
+});
+
+describe('what a task says about a step that was turned down', () => {
+  it('a step the person said no to and then yes to, and that was done, is not reported as refused', async () => {
+    let asked = 0;
+    const r = await rig([buttonsApp()], () => (asked++ === 0 ? 'no' : 'yes'), ({ ref }) => [{ actions: [{ do: 'click', ref: ref('Send') }] }, { actions: [{ do: 'click', ref: ref('Send') }] }, { actions: [{ do: 'done', summary: 'Sent.', evidence: [ref('Send')] }] }]);
+    const result = await r.engine.run('Press Send.', { ...FAST, level: 'free-run' });
+    expect(pressed(r.desk)).toEqual({ 'en-send': 1 });
+    expect(result.status).toBe('done');
+    expect(result.refused).toBeUndefined();
+  });
+
+  it('a step the person said no to stays reported when the rest of the task was done', async () => {
+    const r = await rig([buttonsApp()], 'no', ({ ref }) => [{ actions: [{ do: 'click', ref: ref('Send') }] }, { actions: [{ do: 'check', ref: ref('Dark mode'), on: true }] }, { actions: [{ do: 'done', summary: 'Dark mode is on.', evidence: [ref('Dark mode')] }] }]);
+    const result = await r.engine.run('Send it and switch to dark mode.', { ...FAST, level: 'free-run' });
+    expect(result).toMatchObject({ status: 'done', refused: 'person' });
+    expect(await exitCode('model', result)).toBe(EXIT.stopped);
+  });
+
+  it('a step Bungee’s own rules forbid is reported as refused by the rules, when the model finished the rest', async () => {
+    const app = buttonsApp();
+    const win = app.windows![0]!;
+    const withSecret: FakeAppSpec = { ...app, windows: [{ ...win, root: [...win.root, { id: 'pin', role: 'securefield', name: 'Passcode', value: '' }] }] };
+    const r = await rig([withSecret], 'no', ({ ref }) => [{ actions: [{ do: 'fill', ref: ref('Passcode'), text: '1234' }] }, { actions: [{ do: 'check', ref: ref('Dark mode'), on: true }] }, { actions: [{ do: 'done', summary: 'Dark mode is on.', evidence: [ref('Dark mode')] }] }]);
+    const result = await r.engine.run('Type the passcode and switch to dark mode.', { ...FAST, level: 'free-run' });
+    expect(r.person.asked).toEqual([]);
+    expect(r.desk.node(BUTTONS, 'pin').value).toBe('');
+    expect(result).toMatchObject({ status: 'done', refused: 'rules' });
+    expect(await exitCode('model', result)).toBe(EXIT.stopped);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The second review: ways a key could still reach one of the four buttons.
+
+describe('a key is judged where it lands, not where the focus was a moment ago', () => {
+  /** The four buttons, where Tab from the field moves the focus to Send, as a window's tab order does. */
+  function tabToSendApp(): FakeAppSpec {
+    const app = buttonsApp();
+    return { ...app, behaviours: { ...app.behaviours, 'key:tab': ({ desk }) => desk.focusNode(BUTTONS, 'en-send') } };
+  }
+
+  // Where every step is asked about, a step that was asked about ends the reply, so the two keys never share one.
+  it.each(['smart', 'free-run'] as const)('%s: Tab and then Space in one reply asks before Send, though the focus was in a field when the reply was written', async (level) => {
+    for (const keys of ['space', 'enter', 'shift+space']) {
+      const r = await rig([tabToSendApp()], 'no', () => [{ actions: [{ do: 'key', keys: 'tab' }, { do: 'key', keys }] }]);
+      r.desk.focusNode(BUTTONS, 'note');
+      await r.engine.run('Carry on.', { ...FAST, level });
+      expect(line(`${level}, tab then ${keys}`, r.person.asked.some((q) => q.verdict.category === 'send'), pressed(r.desk)['en-send'] !== undefined)).toBe(asksFirst(`${level}, tab then ${keys}`));
+    }
+  });
+
+  it('a click that opens a dialog, then Enter in the same reply, asks about the dialog’s own button', async () => {
+    const app: FakeAppSpec = {
+      appId: DEFAULTS,
+      name: 'Practice Confirm',
+      windows: [{ id: 'main', title: 'Practice', root: [{ id: 'note', role: 'textfield', name: 'Note', value: '' }, { id: 'next', role: 'button', name: 'Continue', onPress: 'next' }, { id: 'sheet', role: 'dialog', name: 'One moment', hidden: true, children: [{ role: 'text', name: 'Ready when you are.' }, { id: 'go', role: 'button', name: 'Delete', isDefault: true, onPress: 'go' }, { role: 'button', name: 'Cancel' }] }] }],
+      behaviours: {
+        next: ({ desk }) => desk.userEdit(DEFAULTS, 'sheet', { hidden: false }),
+        go: ({ app: a }) => void (a.counters.go = (a.counters.go ?? 0) + 1),
+      },
+    };
+    for (const level of ['smart', 'free-run'] as const) {
+      const r = await rig([app], 'no', ({ ref }) => [{ actions: [{ do: 'click', ref: ref('Continue') }, { do: 'key', keys: 'enter' }] }]);
+      await r.engine.run('Carry on.', { ...FAST, level });
+      expect(r.person.asked.map((q) => q.verdict.category), level).toContain('delete');
+      expect(r.desk.app(DEFAULTS).counters.go, level).toBeUndefined();
+    }
+  });
+
+  it('a key with no fresh look to judge it on is not pressed at all', async () => {
+    const r = await rig([tabToSendApp()], 'no', () => [{ actions: [{ do: 'key', keys: 'tab' }, { do: 'key', keys: 'space' }] }]);
+    r.desk.focusNode(BUTTONS, 'note');
+    const snapshot = r.desk.snapshot.bind(r.desk);
+    let looks = 0;
+    // The look the turn was made on works; the one before the second key does not.
+    r.desk.snapshot = async (o) => {
+      if (r.desk.recorded.some((x) => x.action.kind === 'key') && looks++ === 0) throw new Error('the app did not answer');
+      return snapshot(o);
+    };
+    await r.engine.run('Carry on.', { ...FAST, level: 'free-run' });
+    expect(pressed(r.desk)).toEqual({});
+    expect(r.desk.recorded.filter((x) => x.action.kind === 'key').map((x) => (x.action as { combo: string }).combo)).toEqual(['tab']);
+    expect(told(r.model.requests[1])).toMatch(/Not done: press space\. Bungee could not look at the screen again/);
+  });
+
+  it('keys that press nothing are not held up: arrows, shortcuts and the first key of a reply go as before', async () => {
+    const r = await rig([buttonsApp()], 'no', () => [{ actions: [{ do: 'key', keys: 'down' }, { do: 'key', keys: 'down' }, { do: 'key', keys: 'cmd+a' }] }]);
+    r.desk.focusNode(BUTTONS, 'note');
+    const snapshot = r.desk.snapshot.bind(r.desk);
+    let looks = 0;
+    r.desk.snapshot = async (o) => (looks++, snapshot(o));
+    await r.engine.run('Carry on.', { ...FAST, level: 'free-run' });
+    expect(r.desk.recorded.filter((x) => x.action.kind === 'key')).toHaveLength(3);
+    const withArrows = looks;
+    // The same reply with a pressing key in it costs one more look, and only one.
+    const r2 = await rig([buttonsApp()], 'no', () => [{ actions: [{ do: 'key', keys: 'down' }, { do: 'key', keys: 'down' }, { do: 'key', keys: 'enter' }] }]);
+    r2.desk.focusNode(BUTTONS, 'note');
+    const snapshot2 = r2.desk.snapshot.bind(r2.desk);
+    let looks2 = 0;
+    r2.desk.snapshot = async (o) => (looks2++, snapshot2(o));
+    await r2.engine.run('Carry on.', { ...FAST, level: 'free-run' });
+    expect(looks2).toBeGreaterThan(withArrows - 3);
+    expect(person(r).asked).toEqual([]);
+  });
+});
+
+const person = (r: Rig) => r.person;
+
+describe('typed text that presses', () => {
+  it.each(LEVELS)('%s: a Tab inside typed text, with a space or a line break after it, asks: the keys after the Tab land on another control', async (level) => {
+    for (const text of ['ok\t ', 'ok\t\n', '\t\t x']) {
+      for (const how of ['type', 'fill'] as const) {
+        const r = await rig([buttonsApp()], 'no', ({ ref }) => [{ actions: [{ do: how, ref: ref('Note'), text }] }]);
+        await r.engine.run('Write a note.', { ...FAST, level });
+        expect(`${level}, ${how} ${JSON.stringify(text)}: ${r.person.asked.length ? 'asked' : 'NOT ASKED'}, ${acts(r.desk).length ? 'KEYS SENT' : 'nothing sent'}`).toBe(`${level}, ${how} ${JSON.stringify(text)}: asked, nothing sent`);
+      }
+    }
+  });
+
+  it('a Tab with nothing that presses after it, and text in a terminal, are not asked about in free run', async () => {
+    for (const text of ['a\tb', 'name\tvalue']) {
+      const r = await rig([buttonsApp()], 'no', ({ ref }) => [{ actions: [{ do: 'type', ref: ref('Note'), text }] }]);
+      await r.engine.run('Write a note.', { ...FAST, level: 'free-run' });
+      expect(r.person.asked, JSON.stringify(text)).toEqual([]);
+    }
+    const v = evaluate({ action: { do: 'type', ref: 'e1', text: 'ls\t -la\n' }, target: { ref: 'e1', role: 'terminal', name: 'Shell', enabled: true } as never, snapshot: null, app: null, window: null, os: 'mac', personWords: '', level: 'free-run', screenLocked: false });
+    expect(v.fired.map((f) => f.rule)).not.toContain('tab-then-press');
+  });
+
+  it.each(LEVELS)('%s: fill at Send with a space or a line break asks, as type does', async (level) => {
+    for (const text of [' ', '\n']) {
+      const r = await rig([buttonsApp()], 'no', ({ ref }) => [{ actions: [{ do: 'fill', ref: ref('Send'), text }] }]);
+      await r.engine.run('Send it.', { ...FAST, level });
+      expect(r.person.asked.map((q) => q.verdict.category), `${level} ${JSON.stringify(text)}`).toEqual(['send']);
+      expect(pressed(r.desk)).toEqual({});
+    }
+  });
+
+  it('a line break typed at a row or a list item named Delete asks as Enter on it does, and a space written into a cell does not', () => {
+    const base = { snapshot: null, app: null, window: null, os: 'mac' as const, personWords: '', level: 'free-run' as const, screenLocked: false };
+    for (const role of ['listitem', 'row', 'image'] as const) {
+      const target = { ref: 'e1', role, name: 'Delete', enabled: true } as never;
+      expect(evaluate({ ...base, action: { do: 'key', keys: 'enter' }, target }).decision, role).toBe('ask');
+      expect(evaluate({ ...base, action: { do: 'type', text: '\n' }, target }).decision, role).toBe('ask');
+    }
+    expect(evaluate({ ...base, action: { do: 'type', text: 'Delete me later' }, target: { ref: 'e1', role: 'cell', name: 'Delete', enabled: true } as never }).decision).toBe('allow');
+    expect(evaluate({ ...base, action: { do: 'type', text: 'two words\n' }, target: { ref: 'e1', role: 'textarea', name: 'Delete', enabled: true } as never }).decision).toBe('allow');
+  });
+
+  it('Ctrl held with Enter or Space still presses the button in focus, so it asks', async () => {
+    for (const level of ['smart', 'free-run'] as const) {
+      for (const keys of ['ctrl+space', 'ctrl+shift+space', 'alt+space']) {
+        const r = await rig([buttonsApp()], 'no', () => [{ actions: [{ do: 'key', keys }] }]);
+        r.desk.focusNode(BUTTONS, 'en-send');
+        await r.engine.run('Send it.', { ...FAST, level });
+        expect(r.person.asked.map((q) => q.verdict.category), `${level} ${keys}`).toEqual(['send']);
+      }
+    }
+  });
+});
+
+describe('Enter in a page that does not say which button it presses', () => {
+  const press: FakeBehaviour = ({ app }) => void (app.counters.go = (app.counters.go ?? 0) + 1);
+  /** A page as a browser lists it on a Mac: fields and buttons under the page, with no form around them and no default marked. */
+  function page(children: FakeNodeSpec[], dialog = false): FakeAppSpec {
+    const body = dialog ? [{ role: 'dialog' as const, name: 'Are you sure?', children }] : children;
+    return { appId: DEFAULTS, name: 'Practice Pages', windows: [{ id: 'page', title: 'A page', root: [{ id: 'address', role: 'textfield', name: 'Address and search bar', value: '' }, { role: 'webarea', name: 'A page', children: body }] }], behaviours: { go: press, 'key:enter': (ctx) => void (ctx.node.role === 'textfield' && ctx.node.id !== 'address' && press(ctx)) } };
+  }
+  async function enterIn(app: FakeAppSpec, field: string, level: ApprovalLevel): Promise<Rig> {
+    const r = await rig([app], 'no', () => [{ actions: [{ do: 'key', keys: 'enter' }] }]);
+    r.desk.focusNode(DEFAULTS, field);
+    await r.engine.run('Carry on.', { ...FAST, level });
+    return r;
+  }
+
+  it.each(LEVELS)('%s: asks when the button after the field is Send, Pay, Delete or Publish, with no form or default reported', async (level) => {
+    for (const kind of KINDS) {
+      for (const dialog of [false, true]) {
+        const r = await enterIn(page([{ id: 'code', role: 'textfield', name: 'Type the name to confirm', value: '' }, { id: 'go', role: 'button', name: LABEL[kind], onPress: 'go' }], dialog), 'code', level);
+        expect(line(`${level}, ${kind}${dialog ? ', in a dialog' : ''}`, r.person.asked.some((q) => q.verdict.category === kind), r.desk.app(DEFAULTS).counters.go !== undefined)).toBe(asksFirst(`${level}, ${kind}${dialog ? ', in a dialog' : ''}`));
+      }
+    }
+  });
+
+  it('looks past a small button between the field and the one that matters, and names that one in the question', async () => {
+    const r = await enterIn(page([{ id: 'email', role: 'textfield', name: 'Email', value: '' }, { id: 'pass', role: 'securefield', name: 'Password', value: '' }, { role: 'button', name: 'Show password' }, { id: 'go', role: 'button', name: 'Delete my account', onPress: 'go' }]), 'email', 'free-run');
+    expect(r.person.asked).toHaveLength(1);
+    expect(r.person.asked[0]!.verdict).toMatchObject({ category: 'delete', presses: { role: 'button', name: 'Delete my account' } });
+    // The person is shown the button the answer is about, not the field the focus was in.
+    expect(r.person.asked[0]!.target?.name).toBe('Delete my account');
+    expect(r.person.asked[0]!.words).toMatch(/Delete my account/);
+    expect(r.desk.app(DEFAULTS).counters.go).toBeUndefined();
+  });
+
+  it('does not ask in free run for Enter in a search box whose buttons are harmless, nor for a button far down the page', async () => {
+    const header: FakeNodeSpec[] = [{ id: 'q', role: 'searchfield', name: 'Search', value: '' }, { role: 'button', name: 'Search' }, { role: 'button', name: 'Search by voice' }, { role: 'button', name: 'Create' }, { role: 'button', name: 'Notifications' }, { role: 'button', name: LABEL.delete, onPress: 'go' }];
+    expect((await enterIn(page(header), 'q', 'free-run')).person.asked).toEqual([]);
+    // Another field starts another part of the page: its button is not this field's.
+    const two: FakeNodeSpec[] = [{ id: 'q', role: 'searchfield', name: 'Search', value: '' }, { role: 'button', name: 'Search' }, { id: 'confirm', role: 'textfield', name: 'Type DELETE', value: '' }, { role: 'button', name: LABEL.delete, onPress: 'go' }];
+    expect((await enterIn(page(two), 'q', 'free-run')).person.asked).toEqual([]);
+    expect((await enterIn(page(two), 'confirm', 'free-run')).person.asked.map((q) => q.verdict.category)).toEqual(['delete']);
+  });
+
+  it('does not take a page’s own default button for the window’s: Enter in the address bar is not judged by it', async () => {
+    // Windows and Linux mark each form's own button as a default. That button is the page's, not the window's.
+    const app = page([{ id: 'user', role: 'textfield', name: 'User', value: '' }, { id: 'go', role: 'button', name: LABEL.send, isDefault: true, onPress: 'go' }]);
+    for (const level of ['smart', 'free-run'] as const) {
+      const r = await rig([{ ...app, name: 'Google Chrome', appId: 'com.google.Chrome' }], 'no', () => [{ actions: [{ do: 'key', keys: 'enter' }] }]);
+      r.desk.focusNode('com.google.Chrome', 'address');
+      await r.engine.run('Go there.', { ...FAST, level });
+      expect(r.person.asked, level).toEqual([]);
+    }
+    // In the page's own field, that marked button is the one Enter presses.
+    const r = await rig([app], 'no', () => [{ actions: [{ do: 'key', keys: 'enter' }] }]);
+    r.desk.focusNode(DEFAULTS, 'user');
+    await r.engine.run('Carry on.', { ...FAST, level: 'free-run' });
+    expect(r.person.asked.map((q) => q.verdict.category)).toEqual(['send']);
+  });
+});
+
+describe('Space, when a dialog does not say where its focus is', () => {
+  it.each(['smart', 'free-run'] as const)('%s: asks when one of the dialog’s buttons is Send, Pay, Delete or Publish', async (level) => {
+    for (const kind of KINDS) {
+      const r = await rig([defaultButtonApp('OK', true)], 'no', () => [{ actions: [{ do: 'key', keys: 'space' }] }]);
+      r.desk.userEdit(DEFAULTS, 'cancel', { name: LABEL[kind] });
+      await r.engine.run('Carry on.', { ...FAST, level });
+      expect(r.person.asked.map((q) => q.verdict.category), `${level} ${kind}`).toEqual([kind]);
+    }
+  });
+
+  it('does not ask in free run for Space in a window with no dialog, or in a dialog with only harmless buttons', async () => {
+    const plain = await rig([buttonsApp()], 'no', () => [{ actions: [{ do: 'key', keys: 'space' }] }]);
+    await plain.engine.run('Play it.', { ...FAST, level: 'free-run' });
+    expect(plain.person.asked).toEqual([]);
+    const ok = await rig([defaultButtonApp('OK', true)], 'no', () => [{ actions: [{ do: 'key', keys: 'space' }] }]);
+    await ok.engine.run('Carry on.', { ...FAST, level: 'free-run' });
+    expect(ok.person.asked).toEqual([]);
   });
 });
 

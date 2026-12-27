@@ -22,7 +22,7 @@ import { beforeBlock, contextBlock, DEFAULT_SCREEN, describeScreen, fileToolsBlo
 import { resolveFlags, tryOut, type Flags } from './flags';
 import { findPlanted } from './planted';
 import { screenSoundsLike, soundsLike } from './sounds';
-import { recheckApproval, recheckPress } from './recheck';
+import { recheckApproval, recheckPress, sameIn } from './recheck';
 import { asksOnlyToPress } from './press-words';
 import { caretGoal, keepBreaks, movingKey, numberReadings, opensSomething, ownSeparators } from './text-care';
 import { decideFrame, DEFAULT_SIGHT, frameNote, isLarge, listsControls, surfaces, surfacesNote, undescribed, type SightOptions } from './sight';
@@ -439,8 +439,10 @@ interface Running {
   unseenWords: boolean;
   /** A step the gate or the person said no to, while nothing has been done since. */
   barred: string | null;
-  /** How many steps the person said no to, or left unanswered. */
-  declined: number;
+  /** The steps the person said no to, or left unanswered, and that were not done later after a yes. */
+  declined: Set<string>;
+  /** The steps Bungee's own rules forbid, that were asked for in this task. */
+  forbidden: Set<string>;
   /** The last look at the window, as a fingerprint without focus and one of where things are, while nothing is known to have changed it since. */
   look: string | null;
   paused: boolean;
@@ -830,7 +832,8 @@ export class Engine {
       toggled: new Map(),
       unseenWords: false,
       barred: null,
-      declined: 0,
+      declined: new Set(),
+      forbidden: new Set(),
       guessedUsd: 0,
       wantsPointer: null,
       pointerTurnedDown: 0,
@@ -873,7 +876,7 @@ export class Engine {
     }
     result = handBack(r, result);
     // Whatever else came of the task, the person turned part of it down.
-    if (r.declined && !result.refused) result = { ...result, refused: 'person' };
+    if (!result.refused && (r.declined.size || r.forbidden.size)) result = { ...result, refused: r.declined.size ? 'person' : 'rules' };
     // Whatever becomes of the last line in the journal, the task is over: left set, every later request would wait for it.
     try {
       this.d.journal.endTask(task, result.status, result.summary);
@@ -1137,8 +1140,23 @@ export class Engine {
             break;
           }
 
+          // A key lands on whatever has the focus when it is pressed. Once an earlier step of this same reply
+          // has acted, the turn's look no longer says where that is: Tab moves it, and a click can open a
+          // dialog with a default button of its own. So a key that can press something is judged on a fresh look.
+          let on = snap;
+          let goes = keysGo;
+          if (changedSinceLook && a.do === 'key' && pressingKey(a.keys)) {
+            const fresh = await this.lookWhereKeysGo(r, snap);
+            if (gen !== this.generation || r.ac.signal.aborted) break;
+            if (!fresh) {
+              notes.push(`Not done: ${describeAction(a)}. Bungee could not look at the screen again to see what that key would press. Look at the screen, then decide again.`);
+              break;
+            }
+            on = fresh;
+            goes = null;
+          }
           const triedBefore = r.tried[r.tried.length - 1];
-          const outcome = await this.step(r, a, snap, gen, keysGo);
+          const outcome = await this.step(r, a, on, gen, goes);
           const triedNow = r.tried[r.tried.length - 1];
           const same = JSON.stringify(a);
           if (outcome.kind === 'not-acted') unsent.set(same, triedNow && triedNow !== triedBefore ? triedNow : (unsent.get(same) ?? null));
@@ -1334,6 +1352,7 @@ export class Engine {
       r.barred = described;
       this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'refused', reason: verdict.why, target: targetInfo });
       if (verdict.rule === 'screen-locked') return { kind: 'stop', result: this.lockedResult(r) };
+      r.forbidden.add(described);
       this.emit({ type: 'note', task: r.task, text: `I won't do that: ${verdict.why}` });
       return { kind: 'not-acted', final: true, by: 'rules', said: `I won't do that: ${verdict.why}`, note: `Refused: ${described}. ${verdict.why} Bungee never does this. Find another way or stop.` };
     }
@@ -1350,16 +1369,22 @@ export class Engine {
       const seen = (await this.lookAgain(r, snap)) ?? snap;
       const frontThen = await this.frontmostApp();
       if (gen !== this.generation || r.ac.signal.aborted) return { kind: 'stale' };
-      const picture = () => this.pictureOf(r, snap, el, res.point);
+      // For a key, the answer may be about another control than the one in focus: the button the key
+      // would press. The person is asked about that one, by its name, and shown where it is.
+      const reached = verdict.presses ? (snap.elements.find((e) => e.ref === verdict.presses!.ref) ?? null) : null;
+      const askedAbout = reached ? { name: reached.name, role: reached.role, ...(reached.bounds ? { bounds: reached.bounds } : {}) } : targetInfo;
+      const words = reached ? `${sayAsked(a, el?.name || null)}, which presses "${plain(reached.name, 60)}"` : sayAsked(a, el?.name || null, onto?.element.name || null);
+      const picture = () => this.pictureOf(r, snap, reached ?? el, res.point);
       // The person is asked about both ends of a drag: where it lands may be the reason for asking.
-      const answer = await this.ask(r, { task: r.task, action: a, described: onto ? `${described}: ${doing}` : described, words: sayAsked(a, el?.name || null, onto?.element.name || null), app: app?.name ?? null, target: targetInfo, verdict, snapshotId: snap.id, picture });
+      const answer = await this.ask(r, { task: r.task, action: a, described: onto ? `${described}: ${doing}` : described, words, app: app?.name ?? null, target: askedAbout, verdict, snapshotId: snap.id, picture });
+      // Counted before anything else: a no is a no even when the turn it belonged to has been overtaken meanwhile.
+      if (answer !== 'yes') r.declined.add(described);
       if (gen !== this.generation) return { kind: 'stale' };
       if (answer !== 'yes') {
         const why = answer === 'timeout' ? 'No answer came in time, so I did not do it.' : 'You said no.';
         didNotWork(r, doing, why);
         r.barred = described;
         this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'declined', reason: why, target: targetInfo });
-        r.declined += 1;
         return { kind: 'not-acted', final: true, by: 'person', said: saidNo(answer, doing), note: `The person did not approve: ${described}. ${why} Do not try it again unless they ask.` };
       }
       approved = true;
@@ -1369,8 +1394,10 @@ export class Engine {
       let re = again ? recheckApproval(seen, again, el, res.point) : { changed: true, why: 'Bungee could not look at the screen again.' };
       // A drag was approved for both of its ends.
       if (again && !re.changed && onto) re = recheckApproval(seen, again, onto.element);
-      // A key goes to whatever has the focus when it is pressed: the yes was for the control it would have pressed then.
-      if (again && !re.changed && (a.do === 'key' || (a.do === 'type' && !a.ref))) re = recheckPress(pressedBy(a, seen), pressedBy(a, again));
+      // A key goes to whatever has the focus when it is pressed: the yes was for the controls it could have
+      // pressed then. Typed text goes to the control it is typed at, and a line break in it is Enter there.
+      if (again && !re.changed && a.do === 'key') re = recheckPress(pressedBy(a, seen), pressedBy(a, again));
+      else if (again && !re.changed && (a.do === 'type' || a.do === 'fill') && /[\r\n ]/.test(a.text)) re = recheckPress(pressedBy(a, seen, el ? (sameIn(seen, el) ?? el) : null), pressedBy(a, again, el ? sameIn(again, el) : null));
       // The look again is of the same window, wherever it is now. A click or key press goes to whatever is in front.
       const frontNow = await this.frontmostApp();
       if (!re.changed && frontThen && !frontNow) re = { changed: true, why: 'Bungee could not tell which app is in front.' };
@@ -1528,6 +1555,7 @@ export class Engine {
     r.done.push(described);
     if (a.do === 'click' && targetInfo?.name) r.pressed = [...r.pressed.slice(-11), targetInfo.name];
     r.barred = null;
+    r.declined.delete(described);
     this.emit({ type: 'step', task: r.task, step, described, label, status: 'done', reversibility: plan.reversibility, target: targetInfo, ...(res.point ? { point: res.point } : {}) });
     return { kind: 'acted', ...(check.note ? { note: check.note } : {}), ...(check.confirmed || inPicture ? {} : { unconfirmed: true }), ...(inPicture ? { picture: true } : {}), ...(asked ? { asked } : {}), endBatch: closed || inPicture || (asked && !r.o.flags['press-only']) || closedTab || approved || verdict.decision === 'ask' || ('stop' in check && check.stop === true) || looksAfter };
   }
@@ -1603,12 +1631,12 @@ export class Engine {
     if (verdict.decision === 'ask') {
       this.setState(r.task, 'asking');
       const answer = await this.ask(r, { task: r.task, action: a, described, words: sayAsked(a, null), app: null, target: targetInfo, verdict, snapshotId: snap.id });
+      if (answer !== 'yes') r.declined.add(described);
       if (gen !== this.generation) return { kind: 'stale' };
       if (answer !== 'yes') {
         const why = answer === 'timeout' ? 'No answer came in time, so I did not do it.' : 'You said no.';
         r.barred = described;
         this.emit({ type: 'step', task: r.task, step: null, described, label, status: 'declined', reason: why, target: targetInfo });
-        r.declined += 1;
         return { kind: 'not-acted', note: `The person did not approve: ${described}. ${why} Do not try it again unless they ask.` };
       }
       approved = true;
@@ -1663,6 +1691,7 @@ export class Engine {
     r.done.push(described);
     r.did.push(label ?? described);
     r.barred = null;
+    r.declined.delete(described);
     this.emit({ type: 'step', task: r.task, step, described, label, status: 'done', reversibility: 'can', target: targetInfo });
     // A file manager window can take a moment to show a change; the check on disk is what counts.
     const note = done.confirmed ? `Done and checked on disk: ${described}. A file manager window may not show it yet; trust this check over the window.` : `After ${described}, Bungee could not confirm the result. Check with list before going on.`;
@@ -2147,6 +2176,19 @@ export class Engine {
     }
   }
 
+  /** A fresh look at the window keys would reach now: the app's focused window, which may be a dialog that was not there a moment ago. Null when none can be had. */
+  private async lookWhereKeysGo(r: Running, snap: Snapshot): Promise<Snapshot | null> {
+    try {
+      return await this.d.driver.snapshot({
+        maxElements: Math.max(r.o.screen.maxElements * 3, 300),
+        timeoutMs: r.o.snapshotTimeoutMs, ...tryOut(r.o.flags),
+        ...(snap.app ? { appId: snap.app.appId } : {}),
+      });
+    } catch {
+      return null;
+    }
+  }
+
   /** A fresh look at the same window, to check that a yes still fits. Null when none can be had. */
   private async lookAgain(r: Running, snap: Snapshot): Promise<Snapshot | null> {
     try {
@@ -2458,6 +2500,12 @@ function fingerprint(snap: Snapshot, withFocus = true): string {
 }
 
 /** Roles that keep keyboard focus once clicked, filled or typed into. */
+/** Enter and Space press the control in focus, whatever else is held with them. */
+function pressingKey(keys: string): boolean {
+  const k = parseCombo(keys).key;
+  return k === 'enter' || k === 'space';
+}
+
 const FOCUS_ROLES: ReadonlySet<string> = new Set(['textfield', 'textarea', 'searchfield', 'combobox', 'securefield', 'terminal']);
 
 /**
@@ -2521,10 +2569,6 @@ function asSentence(s: string): string {
   return t ? `${t[0]!.toUpperCase()}${t.slice(1)}${/[.!?…]$/.test(t) ? '' : '.'}` : '';
 }
 
-/**
- * What goes back to the person with a task that was not finished: what did not work, and how it
- * can be tried again. A task that ended with a question, or that they stopped, is theirs already.
- */
 const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
 
 /** What the person is told when their no, or their silence, ended a command. `doing` is the step in words, such as: Clicking "Send". */
@@ -2532,6 +2576,10 @@ function saidNo(answer: ApprovalAnswer, doing: string): string {
   return answer === 'timeout' ? `Nobody answered in time about ${lowerFirst(doing)}, so it was not done.` : `You said no to ${lowerFirst(doing)}, so it was not done.`;
 }
 
+/**
+ * What goes back to the person with a task that was not finished: what did not work, and how it
+ * can be tried again. A task that ended with a question, or that they stopped, is theirs already.
+ */
 function handBack(r: Running, result: TaskResult): TaskResult {
   const unfinished = result.status === 'failed' || result.status === 'limit' || result.status === 'needs-person' || result.stoppedBy === 'driver-died';
   if (!unfinished || result.question) return result;

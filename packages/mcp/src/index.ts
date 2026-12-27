@@ -142,6 +142,9 @@ function outcome(o: Outcome): ToolResult {
   const r = o.result;
   if (!r) return text('Done.');
   const status = r.status ?? (r.ok === false ? 'failed' : 'done');
+  // A short command the person said no to ends as stopped, in words meant for them ("You said no to…").
+  // The agent is not that person: it is told who said no, and not to try another way.
+  if (status === 'stopped' && r.refused === 'person') return text(`The person at the computer did not allow this, so it was not done: ${r.summary ?? ''} Do not try it another way; tell them. (stopped)`, true);
   return text(`${r.question ?? r.summary ?? ''} (${status})${r.question ? ' Ask the person, then call do_task with their answer.' : ''}${turnedDown(r.refused, status)}`.trim(), !OUTCOME_OK.has(status));
 }
 

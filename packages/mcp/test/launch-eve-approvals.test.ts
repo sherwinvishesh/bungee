@@ -139,8 +139,8 @@ describe('over MCP, only the person at the computer can say yes', () => {
     expect(person.asked.map((q) => q.target?.name)).toEqual(['Send']);
     expect(sent()).toBeUndefined();
     expect(r).toMatchObject({ error: true });
-    // In words for the person, and marked as stopped by them.
-    expect(r.text).toBe('You said no to clicking "Send", so it was not done. (stopped)');
+    // Said to the agent, which is not the person who said no: who did, and not to go round it.
+    expect(r.text).toBe('The person at the computer did not allow this, so it was not done: You said no to clicking "Send", so it was not done. Do not try it another way; tell them. (stopped)');
   });
 
   it('begin and act stop at the person’s no, whatever the agent tries next', async () => {
