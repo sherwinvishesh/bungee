@@ -202,6 +202,18 @@ function endsMidLine(fd: number): boolean {
 }
 
 /**
+ * Writes every byte. One call may write only some of them, on a disk that is nearly full for one:
+ * the record would then be taken for written, and the next one would be joined to its half line.
+ */
+function writeAll(fd: number, bytes: Buffer): void {
+  for (let at = 0; at < bytes.length; ) {
+    const n = writeSync(fd, bytes, at, bytes.length - at);
+    if (n <= 0) throw new Error('nothing more could be written');
+    at += n;
+  }
+}
+
+/**
  * JSON lines in a file only the user can read. Each record is written and
  * fsynced before `append` returns. A torn last line (a crash mid-write) is
  * skipped on reading.
@@ -223,9 +235,9 @@ export class FileJournalStore implements JournalStore {
         // A crash or a full disk can leave half a line at the end. The half line is ended first: a record
         // written straight after it would be one unreadable line with it, and lost. That record may be
         // the start of the next task, and snap back would then rewind the task before it.
-        if (!this.whole && endsMidLine(fd)) writeSync(fd, '\n');
+        if (!this.whole && endsMidLine(fd)) writeAll(fd, Buffer.from('\n'));
         this.whole = false;
-        writeSync(fd, `${JSON.stringify(r)}\n`);
+        writeAll(fd, Buffer.from(`${JSON.stringify(r)}\n`));
         fsyncSync(fd);
         this.whole = true;
       } finally {

@@ -685,6 +685,9 @@ describe('launch eve: one step back at a time', () => {
       // Both of Bungee's changes are still there, so this would not be true.
       expect(sb.summary, `to step ${toStep}`).not.toMatch(/already back as it was/);
     }
+    // A step the task never had is not said to be where it ended.
+    expect((await r.engine.snapBack({ toStep: 2 })).summary).toBe('Step 2 is where that task ended, so there was nothing after it to put back.');
+    expect((await r.engine.snapBack({ toStep: 99 })).summary).toBe('That task has 2 steps, so there is no step 99 to go back to. Nothing was put back.');
     expect(r.engine.timeline()!.canSnapBack).toBe(true);
     await expectFree(r.engine);
   });

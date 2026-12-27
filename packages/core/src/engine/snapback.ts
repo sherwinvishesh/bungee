@@ -87,9 +87,10 @@ export function timeline(journal: Journal, taskId?: string): Timeline | null {
     status: t.status,
     steps: shown.map((s) => ({
       step: s.step,
-      label: say(s),
+      // A step the app never confirmed is not listed in the words of one that was.
+      label: s.status === 'uncertain' ? `May have ${lowerFirst(say(s))}` : say(s),
       mark: s.reversibility,
-      why: s.why ?? null,
+      why: s.why ?? (s.status === 'uncertain' ? UNSURE : null),
       back: s.reversal ? { result: s.reversal.result, reason: s.reversal.reason ?? null } : null,
     })),
     canSnapBack: shown.some((s) => !(s.reversal && SETTLED.has(s.reversal.result))),
@@ -98,10 +99,27 @@ export function timeline(journal: Journal, taskId?: string): Timeline | null {
 
 type Outcome = { result: ReversalResult; reason: string };
 
+const lowerFirst = (t: string): string => t.charAt(0).toLowerCase() + t.slice(1);
+/** Said of a step with no answer from the app: it timed out, or Bungee was cut off in the middle of it. */
+const UNSURE = 'The app did not answer in time, so Bungee does not know whether this happened.';
+
+/** What a step would have left in the control it acted on, where its own words say so. A click or typed keys do not. */
+function meantToLeave(a: ModelAction): Wanted | null {
+  if (a.do === 'fill') return { key: 'value', value: a.text };
+  if (a.do === 'check') return { key: 'checked', value: a.on };
+  if (a.do === 'select') return { key: 'selectedOption', value: a.option };
+  return null;
+}
+
 /** What to say when there is no step left to try. "Everything is back" is said only when it is. */
 function nothingToDo(steps: StepView[], o: SnapBackOptions): string {
   // Going back to the last step, or past it, asks for nothing to be undone.
-  if (o.toStep !== undefined && !steps.some((s) => s.step > o.toStep!)) return steps.length ? `Step ${o.toStep} is where that task ended, so there was nothing after it to put back.` : 'That task changed nothing, so there was nothing to put back.';
+  if (o.toStep !== undefined && !steps.some((s) => s.step > o.toStep!)) {
+    if (!steps.length) return 'That task changed nothing, so there was nothing to put back.';
+    const last = Math.max(...steps.map((s) => s.step));
+    if (o.toStep > last) return `That task has ${last === 1 ? 'one step' : `${last} steps`}, so there is no step ${o.toStep} to go back to. Nothing was put back.`;
+    return `Step ${o.toStep} is where that task ended, so there was nothing after it to put back.`;
+  }
   const kept = steps.filter((s) => (o.toStep === undefined || s.step > o.toStep) && s.reversal?.result === 'cannot');
   if (kept.length) return `Nothing more can be put back. ${kept.map((s) => `${say(s)}: this can't be undone.`).join(' ')}`;
   return o.toStep === undefined ? 'Everything in that task is already back as it was.' : `Everything after step ${o.toStep} is already back as it was.`;
@@ -179,6 +197,9 @@ async function reverseStep(ctx: Ctx, s: StepView): Promise<Outcome> {
     if (u.kind !== 'activate-app') parts.push(r);
     if (r.result === 'failed') break;
   }
+  // Opening an app or a page is undone from what the app answered: the window it made, the app it started.
+  // With no answer there is nothing to close, and "put back" would be said of an app that may still be open.
+  if (parts.length === 0 && s.status === 'uncertain') return { result: 'may-not', reason: `${UNSURE} If it did, Bungee has no record of what to close: look for yourself.` };
   if (parts.length === 0) return { result: 'reversed', reason: 'Put back.' };
   const worst = parts.reduce((a, b) => (RANK.indexOf(b.result) < RANK.indexOf(a.result) ? b : a));
   // Reversed beats "already" when the parts are mixed: something was put back.
@@ -204,6 +225,14 @@ async function applyUndo(ctx: Ctx, s: StepView, u: Undo): Promise<Outcome> {
       const actedNow = acted === t ? now : acted ? await d.readState(acted).catch(() => null) : null;
       if (s.after && actedNow && s.after[want.key] !== undefined && !same(actedNow, { key: want.key, value: s.after[want.key] })) {
         return { result: 'conflict', reason: 'You changed this after Bungee did, so it was left as you have it.' };
+      }
+      // Never confirmed, so nothing was read after it: the step may not have happened at all, and what is
+      // there now may be the person's own. Only a control that reads exactly as the step would have left
+      // it is Bungee's to take back.
+      if (s.status === 'uncertain' && !s.after) {
+        const meant = meantToLeave(s.action);
+        if (!meant) return { result: 'may-not', reason: `${UNSURE} It is not as it was before, and Bungee cannot tell whose change that is, so it was left as it is.` };
+        if (!actedNow || !same(actedNow, meant)) return { result: 'conflict', reason: `${UNSURE} It is not as Bungee would have left it, so it was left as you have it.` };
       }
       const state: ElementState = u.kind === 'set-value' ? { value: u.value, ...(u.selection ? { selection: u.selection } : {}) } : u.kind === 'set-checked' ? { checked: u.checked } : { selectedOption: u.option };
       const rc = await d.setState(t, state);

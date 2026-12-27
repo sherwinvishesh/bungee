@@ -750,6 +750,87 @@ describe('launch eve: the control goes away or changes between the look and the 
   });
 });
 
+describe('a step the app never confirmed, and snap back', () => {
+  const TIMED_OUT = 'The app did not answer in time, so Bungee does not know whether this happened.';
+  /** The app never answers the first step in time. `lands` says whether the step was carried out all the same. */
+  function slowFirstStep(r: Rig, lands: boolean): void {
+    const act = r.desk.act.bind(r.desk);
+    let slow = true;
+    r.desk.act = async (a, o): Promise<ActionReceipt> => {
+      if (!slow) return act(a, o);
+      slow = false;
+      if (lands) await act(a, o);
+      return { ok: false, delivered: 'none', reason: 'timeout', detail: 'The app did not answer in time. The action may still have happened.', elapsedMs: o.timeoutMs };
+    };
+  }
+  const giveUp: ScriptedTurn = { actions: [{ do: 'fail', reason: 'The form did not take the name.' }] };
+  const fillOnce = (req: TurnRequest): ScriptedTurn => ({ actions: [{ do: 'fill', ref: seen(req, 'Traveller'), text: 'Ada Lovelace' }] });
+
+  it('leaves alone what the person typed in a field after a step there that never happened', async () => {
+    const r = rig([tripApp()], [fillOnce, giveUp]);
+    slowFirstStep(r, false);
+    const res = await r.engine.run('Put Ada Lovelace in as the traveller.', FAST);
+    expect(written(r, res.task)).toEqual([['fill', 'uncertain']]);
+    expect(r.desk.node(TRIP, 'traveller').value).toBe('');
+    // Afterwards the person writes a name of their own in that field.
+    r.desk.userEdit(TRIP, 'traveller', { value: 'Grace Hopper' });
+
+    const back = await r.engine.snapBack();
+    // It is not as it was before, and it is not what Bungee would have written: it is the person's.
+    expect(back.steps.map((s) => [s.step, s.result, s.reason])).toEqual([[1, 'conflict', `${TIMED_OUT} It is not as Bungee would have left it, so it was left as you have it.`]]);
+    expect(r.desk.node(TRIP, 'traveller').value).toBe('Grace Hopper');
+    expect(back.summary).not.toMatch(/^Everything|is back as it was/);
+  });
+
+  it('says nothing needed putting back when the step never happened and nobody touched the field', async () => {
+    const r = rig([tripApp()], [fillOnce, giveUp]);
+    slowFirstStep(r, false);
+    await r.engine.run('Put Ada Lovelace in as the traveller.', FAST);
+    const back = await r.engine.snapBack();
+    expect(back.steps.map((s) => [s.step, s.result])).toEqual([[1, 'already']]);
+    expect(r.desk.node(TRIP, 'traveller').value).toBe('');
+  });
+
+  it('takes back the step when it did happen, and leaves it when the person changed it after that', async () => {
+    const landed = rig([tripApp()], [fillOnce, giveUp]);
+    slowFirstStep(landed, true);
+    await landed.engine.run('Put Ada Lovelace in as the traveller.', FAST);
+    expect(landed.desk.node(TRIP, 'traveller').value).toBe('Ada Lovelace');
+    expect((await landed.engine.snapBack()).steps.map((s) => s.result)).toEqual(['reversed']);
+    expect(landed.desk.node(TRIP, 'traveller').value).toBe('');
+
+    const edited = rig([tripApp()], [fillOnce, giveUp]);
+    slowFirstStep(edited, true);
+    await edited.engine.run('Put Ada Lovelace in as the traveller.', FAST);
+    edited.desk.userEdit(TRIP, 'traveller', { value: 'Ada Lovelace, Countess' });
+    expect((await edited.engine.snapBack()).steps.map((s) => s.result)).toEqual(['conflict']);
+    expect(edited.desk.node(TRIP, 'traveller').value).toBe('Ada Lovelace, Countess');
+  });
+
+  it('does not say an app was put back when it cannot know whether it opened it', async () => {
+    const r = rig([scenes.notesApp(), tripApp()], [{ actions: [{ do: 'switch', app: 'Practice Notes' }] }, nothingToDo]);
+    // The app comes to the front, but its answer arrives too late: Bungee has nothing that says what to undo.
+    slowFirstStep(r, true);
+    const res = await r.engine.run('Go to my notes.', FAST);
+    expect(written(r, res.task)).toEqual([['switch', 'uncertain']]);
+    const back = await r.engine.snapBack();
+    expect(back.steps.map((s) => [s.step, s.result])).toEqual([[1, 'may-not']]);
+    expect(back.steps[0]!.reason).toBe(`${TIMED_OUT} If it did, Bungee has no record of what to close: look for yourself.`);
+    expect(back.summary).toMatch(/^Nothing was put back\. 1 may not have snapped back: /);
+    expect(back.summary).not.toMatch(/Put back|back as it was/);
+  });
+
+  it('lists such a step as one that may have happened, in the timeline too, and a confirmed one as done', async () => {
+    const r = rig([tripApp()], [fillOnce, (req) => ({ actions: [{ do: 'check', ref: seen(req, 'Window seat'), on: true }] }), giveUp]);
+    slowFirstStep(r, true);
+    const res = await r.engine.run('Book Ada Lovelace a window seat.', FAST);
+    expect(r.engine.timeline(res.task)!.steps.map((s) => [s.label, s.why])).toEqual([
+      ['May have filled in "Traveller"', TIMED_OUT],
+      ['Turned on "Window seat"', null],
+    ]);
+  });
+});
+
 describe('launch eve: a task always ends by itself', () => {
   it('a model that fills in the same field for ever is given up on after a few turns, and the field is filled once', async () => {
     const r = rig([tripApp()], [(req) => ({ actions: [{ do: 'fill', ref: seen(req, 'Traveller'), text: 'Ada Lovelace' }] })], { after: 'repeat-last' });
