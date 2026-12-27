@@ -6,7 +6,7 @@
 // interrupted (a crash, a killed process), so it is marked uncertain: it may or
 // may not have happened.
 
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync, existsSync, chmodSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { ElementState, Rect, Target, TextSelection, WindowId } from '@bungee/driver';
 import type { ModelAction } from '../actions/types';
@@ -193,12 +193,23 @@ export class MemoryJournalStore implements JournalStore {
 /** The journal could not be written, which is Bungee's own trouble and not that of the file a task was about. */
 export class JournalError extends Error {}
 
+/** Whether a file has something in it and does not end with a line break. */
+function endsMidLine(fd: number): boolean {
+  const size = fstatSync(fd).size;
+  if (size === 0) return false;
+  const last = Buffer.alloc(1);
+  return readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== 0x0a;
+}
+
 /**
  * JSON lines in a file only the user can read. Each record is written and
  * fsynced before `append` returns. A torn last line (a crash mid-write) is
  * skipped on reading.
  */
 export class FileJournalStore implements JournalStore {
+  /** The file is known to end with a whole line. Not known at the start, nor after a write that failed. */
+  private whole = false;
+
   constructor(readonly path: string) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     if (!existsSync(path)) closeSync(openSync(path, 'a', 0o600));
@@ -207,10 +218,16 @@ export class FileJournalStore implements JournalStore {
 
   append(r: JournalRecord): void {
     try {
-      const fd = openSync(this.path, 'a', 0o600);
+      const fd = openSync(this.path, 'a+', 0o600);
       try {
+        // A crash or a full disk can leave half a line at the end. The half line is ended first: a record
+        // written straight after it would be one unreadable line with it, and lost. That record may be
+        // the start of the next task, and snap back would then rewind the task before it.
+        if (!this.whole && endsMidLine(fd)) writeSync(fd, '\n');
+        this.whole = false;
         writeSync(fd, `${JSON.stringify(r)}\n`);
         fsyncSync(fd);
+        this.whole = true;
       } finally {
         closeSync(fd);
       }
@@ -392,7 +409,8 @@ export class Journal {
         undo: o?.undo ?? i.undo,
         reversibility: o?.reversibility ?? i.reversibility,
         ...(i.why !== undefined ? { why: i.why } : {}),
-        status: o ? (o.ok ? 'done' : 'failed') : 'uncertain',
+        // A step the app never answered for may have happened all the same, so it is not written off as failed.
+        status: o ? (o.ok ? 'done' : o.reason === 'timeout' ? 'uncertain' : 'failed') : 'uncertain',
         ...(o?.reason !== undefined ? { reason: o.reason } : {}),
         confirmed: o?.confirmed ?? false,
         approved: i.approved ?? false,

@@ -98,6 +98,15 @@ export function timeline(journal: Journal, taskId?: string): Timeline | null {
 
 type Outcome = { result: ReversalResult; reason: string };
 
+/** What to say when there is no step left to try. "Everything is back" is said only when it is. */
+function nothingToDo(steps: StepView[], o: SnapBackOptions): string {
+  // Going back to the last step, or past it, asks for nothing to be undone.
+  if (o.toStep !== undefined && !steps.some((s) => s.step > o.toStep!)) return steps.length ? `Step ${o.toStep} is where that task ended, so there was nothing after it to put back.` : 'That task changed nothing, so there was nothing to put back.';
+  const kept = steps.filter((s) => (o.toStep === undefined || s.step > o.toStep) && s.reversal?.result === 'cannot');
+  if (kept.length) return `Nothing more can be put back. ${kept.map((s) => `${say(s)}: this can't be undone.`).join(' ')}`;
+  return o.toStep === undefined ? 'Everything in that task is already back as it was.' : `Everything after step ${o.toStep} is already back as it was.`;
+}
+
 /** Worst first: the step's result is the worst of its parts. */
 const RANK: ReversalResult[] = ['failed', 'conflict', 'left', 'may-not', 'cannot', 'reversed', 'already', 'nothing'];
 
@@ -112,7 +121,7 @@ export async function snapBack(driver: DesktopDriver, journal: Journal, o: SnapB
   if (o.toStep !== undefined) todo = todo.filter((s) => s.step > o.toStep!);
   todo.sort((a, b) => b.step - a.step);
   if (o.lastStepOnly) todo = todo.filter((s) => s.status !== 'failed' && (s.undo.length > 0 || s.reversibility !== 'can')).slice(0, 1);
-  if (todo.length === 0) return { task: task.task, ok: true, steps: [], summary: 'Everything in that task is already back as it was.' };
+  if (todo.length === 0) return { task: task.task, ok: true, steps: [], summary: nothingToDo(task.steps, o) };
 
   const snapId = `${task.task}~snap~${Date.now().toString(36)}`;
   journal.startTask(snapId, { request: `Snap back: ${task.request}`, provider: 'none', level: 'none', mode: 'background', snapBackOf: task.task });
@@ -260,7 +269,13 @@ async function applyUndo(ctx: Ctx, s: StepView, u: Undo): Promise<Outcome> {
 
     case 'window-frame': {
       const find = async () => (await d.windows()).find((x) => x.id === u.window) ?? null;
-      const w = await find().catch(() => null);
+      let w: Awaited<ReturnType<typeof find>>;
+      try {
+        w = await find();
+      } catch {
+        // Not knowing is not the same as the window being gone: this one is tried again at the next snap back.
+        return { result: 'failed', reason: 'Bungee could not look at the windows just now, so it could not put this one back.' };
+      }
       if (!w) return { result: 'nothing', reason: 'The window is closed now, so there was nothing to put back.' };
       if (w.app.isOwn) return { result: 'nothing', reason: '' };
       const now = placeOf(w);
@@ -501,7 +516,8 @@ function summarize(steps: StepResult[]): string {
   const count = (...r: StepResult['result'][]) => steps.filter((s) => r.includes(s.result));
   const back = count('reversed', 'already');
   const parts: string[] = [];
-  parts.push(back.length ? `Snapped back ${back.length} ${back.length === 1 ? 'step' : 'steps'}.` : 'Nothing needed putting back.');
+  // "Nothing needed putting back" is only true when every step turned out to have changed nothing.
+  parts.push(back.length ? `Snapped back ${back.length} ${back.length === 1 ? 'step' : 'steps'}.` : steps.every((s) => s.result === 'nothing') ? 'Nothing needed putting back.' : 'Nothing was put back.');
   for (const s of count('cannot')) parts.push(`${s.described}: this can't be undone.`);
   const conflict = count('conflict');
   if (conflict.length) parts.push(`${conflict.length} left as you changed ${conflict.length === 1 ? 'it' : 'them'} afterwards.`);
