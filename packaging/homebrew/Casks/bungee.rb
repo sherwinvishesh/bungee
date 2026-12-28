@@ -1,8 +1,8 @@
-# Written by scripts/homebrew-cask.mjs from release/Bungee-0.1.0-mac-arm64.zip.
+# Written by scripts/homebrew-cask.mjs from release/Bungee-1.0.0-mac-arm64.zip.
 # Run it again rather than editing this file.
 cask "bungee" do
-  version "0.1.0"
-  sha256 "b6b9759866301f68646f7b93010347fdec85ee28b2a2e10beab747cf53385b64"
+  version "1.0.0"
+  sha256 "f5d50c8bdec076da8d32c830ed81c7ef3da8b3404dc24aa17853f7e7d0ac6c64"
 
   url "https://github.com/OWNER/bungee/releases/download/v#{version}/Bungee-#{version}-mac-arm64.zip"
   name "Bungee"
