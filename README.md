@@ -12,7 +12,7 @@ Say the whole job. Watch it get done. Snap it back.
 
 </div>
 
-Bungee is an open-source desktop agent for your Mac. Hold a key and say what you want, or type it. It
+Bungee is an open-source desktop agent for macOS and Linux. Hold a key and say what you want, or type it. It
 reads the window you are working in, then clicks and types in your apps while you watch. Every step is
 written down before it happens, so **snap back** can put the job back the way it was. It runs with a
 model on your own computer, where nothing leaves it, or with a cloud model and your own key. Claude
@@ -23,6 +23,7 @@ Code, Codex and Antigravity can use your apps through it too.
 <a href="https://www.npmjs.com/package/bungee-irci"><img src="https://img.shields.io/npm/v/bungee-irci?style=flat-square&label=npm&color=c8f53c&labelColor=121821" alt="bungee-irci on npm"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-c8f53c?style=flat-square&labelColor=121821" alt="Licence: Apache-2.0"></a>
 <img src="https://img.shields.io/badge/macOS-14%2B%20Apple%20silicon-e6ebf0?style=flat-square&labelColor=121821" alt="macOS 14 or later, on Apple silicon">
+<img src="https://img.shields.io/badge/Linux-X11-e6ebf0?style=flat-square&labelColor=121821" alt="Linux, on an X11 desktop">
 <a href="#try-it-in-a-minute"><img src="https://img.shields.io/badge/node-22%2B-e6ebf0?style=flat-square&labelColor=121821" alt="Node 22 or later"></a>
 <a href="#with-claude-code-codex-or-antigravity"><img src="https://img.shields.io/badge/MCP-both%20ways-e6ebf0?style=flat-square&labelColor=121821" alt="Works with coding agents, both ways, over MCP"></a>
 <a href="#what-bungee-can-and-cannot-do-on-your-mac"><img src="https://img.shields.io/badge/telemetry-none-4fdc9a?style=flat-square&labelColor=121821" alt="Telemetry: none"></a>
