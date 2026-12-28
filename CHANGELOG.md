@@ -2,9 +2,9 @@
 
 All notable changes are listed here, newest first. Versions follow semantic versioning.
 
-## 0.1.0 (25 December 2026)
+## 1.0.0 (27 December 2026)
 
-The first version. What works, and how well it was checked, is in the README's status table; the short form is below.
+The first public version. It was built and measured as 0.1.0 on 25 December 2026, and the npm versions 0.0.1 to 0.0.6 were trial uploads of the same work. What works, and how well it was checked, is in the README's status table; the short form is below.
 
 ### The app (macOS)
 

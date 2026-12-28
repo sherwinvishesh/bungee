@@ -53,7 +53,7 @@ Code, Codex and Antigravity can use your apps through it too.
 | **18** | languages in which Send, Pay, Delete and the like are recognised, and always ask you first |
 | **0** | accounts, telemetry or servers of ours |
 
-> **Status: 0.1.0, the first release.** It is early. The macOS app has been built and tested on one Mac
+> **Status: 1.0.0, the first release.** It is early. The macOS app has been built and tested on one Mac
 > (Apple silicon, macOS 26.3). The Linux app has been run on a Linux computer by its author. The Windows
 > app is built and has not been run on a Windows computer yet: it is in the package for whoever wants to be the first. [The status table](#status) says
 > how well each part was checked.

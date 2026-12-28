@@ -34,6 +34,6 @@ html = html
   .replace(/data-launch="\w+"/, `data-launch="${want}"`)
   .replace(/(<code data-cmd>)[\s\S]*?(<\/code>)/g, `$1${command}<!-- launch:command -->$2`)
   .replace(/,"creativeWorkStatus":"[^"]*"/, '');
-if (want === 'prelaunch') html = html.replace('"softwareVersion":"0.1.0"', '"softwareVersion":"0.1.0","creativeWorkStatus":"Not yet released"');
+if (want === 'prelaunch') html = html.replace('"softwareVersion":"1.0.0"', '"softwareVersion":"1.0.0","creativeWorkStatus":"Not yet released"');
 await writeFile(file, html);
 console.log(`The site is now in "${want}".`);

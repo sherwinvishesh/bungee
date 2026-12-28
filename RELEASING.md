@@ -98,7 +98,7 @@ npm publish ./release/bungee-irci-0.0.6.tgz --access public
 ```
 
 - Publishing makes the source in the package readable by everyone, whatever GitHub shows.
-- npm never lets a version number be used twice, not even after `npm unpublish`. Each new build needs the next number, and `0.1.0` stays free for `scripts/release.mjs --go`.
+- npm never lets a version number be used twice, not even after `npm unpublish`. Each new build needs the next number, and `1.0.0` stays free for `scripts/release.mjs --go`.
 - npm may hold a new package until you approve it: look under **Staged Packages** on npmjs.com.
 - **0.0.2 can't install Bungee any more.** Its app was a package of its own, `bungee-irci-darwin-arm64`, which is gone from npm. `npm deprecate bungee-irci@0.0.2 "Use bungee-irci@latest"` tells whoever still has it.
 
