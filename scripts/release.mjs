@@ -6,7 +6,6 @@
 //
 //   node scripts/release.mjs                 dry run: prints every command, runs none
 //   node scripts/release.mjs --go            runs them, stopping at the first failure
-//   node scripts/release.mjs --homebrew      also a Homebrew tap, <owner>/homebrew-bungee
 //
 // Options:
 //   --owner <login>   the GitHub account or organisation (default: gh api user --jq .login)
@@ -18,8 +17,7 @@
 // happens before every check has passed.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -34,10 +32,10 @@ function fail(msg) {
 let opts;
 try {
   opts = parseArgs({
-    options: { go: { type: 'boolean', default: false }, homebrew: { type: 'boolean', default: false }, owner: { type: 'string' }, name: { type: 'string', default: 'bungee' } },
+    options: { go: { type: 'boolean', default: false }, owner: { type: 'string' }, name: { type: 'string', default: 'bungee' } },
   }).values;
 } catch (e) {
-  fail(`${e.message}\nUsage: node scripts/release.mjs [--go] [--homebrew] [--owner <login>] [--name <repo>]`);
+  fail(`${e.message}\nUsage: node scripts/release.mjs [--go] [--owner <login>] [--name <repo>]`);
 }
 const go = opts.go;
 const name = opts.name;
@@ -68,7 +66,7 @@ function runStep(cmd) {
   if (r.status !== 0) fail(`\nStopped: ${cmd.map(q).join(' ')} failed${r.error ? ` (${r.error.message})` : ` with exit code ${r.status}`}. Nothing after it was run.`);
 }
 
-console.log(go ? `Publishing Bungee ${version}${opts.homebrew ? ' (npm and Homebrew)' : ' (npm)'}.\n` : 'Dry run: this prints the commands and runs none of them. Add --go to run them.\n');
+console.log(go ? `Publishing Bungee ${version} (npm).\n` : 'Dry run: this prints the commands and runs none of them. Add --go to run them.\n');
 
 // 1. gh and npm must be logged in before anything else can be worked out.
 console.log('1. Check that gh and npm are logged in');
@@ -86,8 +84,7 @@ if (!owner) {
   owner = '<owner>';
 } else if (!/^[A-Za-z0-9-]+$/.test(owner)) fail(`The GitHub login "${owner}" does not look like one.`);
 const repo = `${owner}/${name}`;
-const tapRepo = `${owner}/homebrew-bungee`;
-const installs = [`npx ${npmName}`, ...(opts.homebrew ? [`brew install --cask ${owner}/bungee/bungee`] : [])];
+const installs = [`npx ${npmName}`];
 
 // Things --go refuses to start with. Nothing here changes anything.
 const problems = [];
@@ -126,10 +123,6 @@ if (go && problems.length) fail(`\nStopped before doing anything:\n${listed}`);
 
 const protocol = read('gh', ['config', 'get', 'git_protocol']) === 'ssh' ? 'ssh' : 'https';
 const remoteUrl = protocol === 'ssh' ? `git@github.com:${repo}.git` : `https://github.com/${repo}.git`;
-const tapDir = go && opts.homebrew ? mkdtempSync(join(tmpdir(), 'bungee-tap-')) : join(tmpdir(), 'bungee-tap-XXXXXX');
-// On exit rather than in a finally, so the clone also goes when a step stops the run.
-if (go && opts.homebrew) process.on('exit', () => rmSync(tapDir, { recursive: true, force: true }));
-const caskInTap = join(tapDir, 'Casks', 'bungee.rb');
 
 /** PUBLIC, PRIVATE or INTERNAL; null when the repository does not exist (or GitHub could not be asked). */
 const visibility = (r) => read('gh', ['repo', 'view', r, '--json', 'visibility', '--jq', '.visibility']);
@@ -172,21 +165,6 @@ function olderThanCode(file, paths) {
 
 const notes = `Bungee ${version}. Install it with: ${installs.join(', or ')}. The Mac app needs macOS 14 and Apple silicon; it is not notarised, and the README says how to open it the first time. The Windows and Linux apps are in the npm package too, and have not been tried on a real computer yet. What changed is in CHANGELOG.md.`;
 
-const homebrewSteps = [
-  { say: `Create the tap repository ${tapRepo}`, if: 'only if it does not exist yet', cmd: ['gh', 'repo', 'create', tapRepo, '--public', '--description', 'Homebrew tap for Bungee'], when: () => visibility(tapRepo) === null || 'it exists' },
-  { say: 'Check that it is public', fn: () => mustBePublic(tapRepo), show: `gh repo view ${tapRepo} --json visibility   (stops unless PUBLIC)` },
-  { say: 'Clone the tap into a temporary folder', cmd: ['gh', 'repo', 'clone', tapRepo, tapDir] },
-  { say: 'Write the cask for this repository and this zip', cmd: ['node', 'scripts/homebrew-cask.mjs', '--repo', repo, '--out', caskInTap] },
-  { say: 'Check the cask against the zip', cmd: ['node', 'scripts/homebrew-cask.mjs', '--check', '--out', caskInTap] },
-  { say: 'Stage it', cmd: ['git', '-C', tapDir, 'add', 'Casks/bungee.rb'] },
-  {
-    say: 'Commit it',
-    if: 'only if the cask changed',
-    cmd: ['git', '-C', tapDir, 'commit', '-m', `bungee ${version}`],
-    when: () => spawnSync('git', ['-C', tapDir, 'diff', '--cached', '--quiet']).status !== 0 || 'the tap already has this cask',
-  },
-  { say: 'Push the tap', cmd: ['git', '-C', tapDir, 'push', 'origin', 'HEAD:main'] },
-];
 
 // Each step: what it does, the command, and when it runs. `when` returns true to
 // run, or the reason it is skipped. `local` ones are worked out in the dry run too.
@@ -230,7 +208,6 @@ const steps = [
     cmd: ['gh', 'release', 'create', tag, '--repo', repo, '--verify-tag', '--title', `Bungee ${version}`, '--notes', notes, rel(zip), rel(manifest), rel(sums), rel(tarball)],
     when: () => !releaseExists || 'it exists with this zip',
   },
-  ...(opts.homebrew ? homebrewSteps : []),
   {
     say: `Publish ${npmName} ${cliVersion} to npm`,
     if: 'only if this version is not on npm yet; npm may ask for your one-time code',
@@ -256,4 +233,4 @@ for (const [i, s] of steps.entries()) {
 console.log(`\n${steps.length + 2}. Install it:\n${installs.map((c) => `   $ ${c}`).join('\n')}`);
 if (go) console.log('\nDone. Try the install command above on a computer without Bungee.');
 else if (problems.length) console.log(`\nNothing was run. --go would stop before step 2, because:\n${listed}`);
-else console.log(`\nNothing was run. When this looks right: node scripts/release.mjs --go${opts.homebrew ? ' --homebrew' : ''}`);
+else console.log(`\nNothing was run. When this looks right: node scripts/release.mjs --go`);

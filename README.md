@@ -391,8 +391,7 @@ Status words: **Verified here** (tested on the maintainer's Mac in this build), 
 | Platform or feature | Status |
 |---|---|
 | macOS app from source (Bungee Dev) | Verified here |
-| macOS packaged app (`Bungee.app`, unsigned) | Verified here: installed from the npm package and used for whole tasks on a real screen, among them a map game and a 42-step job through a site's links. It also packages from a fresh clone, and installs from a local release server and from a local Homebrew tap |
-| Homebrew cask | Builds only: installs from a local tap. Releases go out on npm, so it isn't offered |
+| macOS packaged app (`Bungee.app`, unsigned) | Verified here: installed from the npm package and used for whole tasks on a real screen, among them a map game and a 42-step job through a site's links. It also packages from a fresh clone, and installs from a local release server |
 | Windows app | Builds only: packaged and unit-tested on a Mac. It installs from the npm package. It has not been run on a Windows computer. [What is missing](docs/setup/windows.md) |
 | Linux app | Tested by its author: run on a Linux computer, on an X11 desktop. Packaged for x64 and arm64, and installed from the npm package. The measurements in this README were made on a Mac, not there. [What is missing](docs/setup/linux.md) |
 | CI workflow | Written; no run has finished yet. macOS is the supported system; the Linux and Windows runs only show what still breaks there, and two jobs package the Windows and the Linux app |

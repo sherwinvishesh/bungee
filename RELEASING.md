@@ -67,9 +67,8 @@ It takes the repository's owner from `gh api user` (`--owner <login>` for an org
 4. packs the npm package with links to the repository (`scripts/pack-npm.mjs --repo <owner>/bungee`), and checks that Electron and the speech library are still where the package says;
 5. creates `<owner>/bungee` as a public repository if it does not exist, stops if it is not public, and pushes this commit to its `main`;
 6. tags `v<version>`, pushes the tag, and creates the release with the zip, `bungee-release.json`, `SHA256SUMS` and the npm tarball;
-7. with `--homebrew`, the tap as in section 7;
-8. runs `npm publish` on the tarball, by its full path (npm asks for your one-time code);
-9. prints `npx bungee-irci`.
+7. runs `npm publish` on the tarball, by its full path (npm asks for your one-time code);
+8. prints `npx bungee-irci`.
 
 It stops before doing anything public if the working tree has changes, the app and the launcher have different versions, `origin` is another repository, the repository's `main` is not part of this commit's history, the tag is on another commit, or the npm name belongs to someone else. Steps whose result is already there are skipped, so it can be run again after a failure. **Not tested** as of 25 December 2026: `--go` against GitHub and npm. Only the dry run had been run.
 
@@ -144,69 +143,7 @@ The Windows and Linux apps are in the npm package, and the installer says before
 - [ ] `CREDITS.md` covers every adopted idea; `docs/clean-room-report.md` is from this commit.
 - [ ] Make the repository public. Announce only what is verified.
 
-## 7. Homebrew (optional)
-
-Releases go out on npm. Skip this section unless you also want a Homebrew cask; nothing else depends on it, and the README doesn't mention that route until there is one.
-
-Homebrew installs the Mac app with `brew install --cask <owner>/bungee/bungee`. That needs two public repositories: `<owner>/bungee` with a release holding the zip, and a tap, `<owner>/homebrew-bungee`, holding `Casks/bungee.rb`. Homebrew downloads without logging in, so do this after section 6.
-
-`scripts/homebrew-cask.mjs` writes the cask. It reads the version from `apps/desktop/package.json` and works out the SHA-256 of `release/Bungee-<version>-mac-arm64.zip` each time it runs, so run it again after every package. `packaging/homebrew/` is laid out as a tap. The copy kept in this repository uses the placeholder `OWNER/bungee` (`node scripts/homebrew-cask.mjs --repo OWNER/bungee`). `node scripts/homebrew-cask.mjs --check` fails if the cask's version or sha256 do not match the zip.
-
-The cask needs macOS 14 and Apple silicon, and installs `Bungee.app`. `brew uninstall --cask --zap bungee` also removes `~/Library/Application Support/Bungee`, `Bungee Playground` beside it, and the app's preferences and caches. It has no step that removes the quarantine flag: macOS asks the first time, as the cask's caveats explain.
-
-### The one-command path
-
-`node scripts/release.mjs --homebrew` (section 4) does everything in section 4, and before publishing to npm it also creates `<owner>/homebrew-bungee` if it does not exist, writes the cask into a temporary clone, checks it against the zip, and pushes it. It stops if a repository it needs is private. As of 25 December 2026 only the dry run had been run.
-
-### The manual path
-
-1. Package and check the app (section 3): `node scripts/package.mjs`, `node scripts/pack-npm.mjs`, `node scripts/check-release.mjs`.
-2. Create the release in the public `<owner>/bungee` repository:
-   ```sh
-   gh release create v<version> --title "Bungee <version>" release/Bungee-<version>-mac-arm64.zip release/bungee-release.json release/SHA256SUMS release/bungee-irci-<version>.tgz
-   ```
-3. Write the cask for your repository and check it:
-   ```sh
-   node scripts/homebrew-cask.mjs --repo <owner>/bungee
-   node scripts/homebrew-cask.mjs --check
-   ```
-4. Create the tap and push the cask to it, at `Casks/bungee.rb`:
-   ```sh
-   gh repo create <owner>/homebrew-bungee --public
-   gh repo clone <owner>/homebrew-bungee /tmp/homebrew-bungee
-   mkdir -p /tmp/homebrew-bungee/Casks
-   cp packaging/homebrew/Casks/bungee.rb /tmp/homebrew-bungee/Casks/
-   git -C /tmp/homebrew-bungee add Casks/bungee.rb
-   git -C /tmp/homebrew-bungee commit -m "bungee <version>"
-   git -C /tmp/homebrew-bungee push origin HEAD:main
-   ```
-   To keep your login out of this repository, put the placeholder back with `node scripts/homebrew-cask.mjs --repo OWNER/bungee`.
-5. On a Mac without Bungee: `brew install --cask <owner>/bungee/bungee`.
-
-For a new version, set the version (section 3), commit, and run `node scripts/release.mjs --go --homebrew` again (or steps 2 to 4).
-
-### Testing the cask on this computer
-
-This installs from the local zip through a throwaway tap and removes everything afterwards:
-
-```sh
-export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_INSTALL_FROM_API=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_NO_INSTALL_CLEANUP=1
-export HOMEBREW_CACHE=/tmp/brew-test/cache      # keeps the 131 MB download out of ~/Library/Caches
-brew tap-new --no-git bungeetest/local
-node scripts/homebrew-cask.mjs --repo OWNER/bungee --url "file://$PWD/release/Bungee-<version>-mac-arm64.zip" --out "$(brew --repository bungeetest/local)/Casks/bungee.rb"
-brew trust --cask bungeetest/local/bungee       # Homebrew 7 loads casks only from trusted taps
-brew audit --cask --strict bungeetest/local/bungee
-brew style bungeetest/local/bungee
-brew install --cask --appdir=/tmp/brew-test/Applications bungeetest/local/bungee
-codesign --verify --deep --strict /tmp/brew-test/Applications/Bungee.app
-brew uninstall --cask bungeetest/local/bungee
-brew untap bungeetest/local
-```
-
-Done by the maintainer with Homebrew 7.0.21 on macOS 26.3. `brew audit --cask --strict` and `brew style` passed, both for the cask with the GitHub address and for the `file://` one. The install put `Bungee.app` in the given folder with its ad hoc signature intact, bundle id `app.bungee.desktop`, and the quarantine flag set. It printed the caveats. Uninstall and untap left nothing in `brew list --cask`, the Caskroom or the trust list. The app was not opened. Two side effects: the first `brew audit` installed Homebrew's own Ruby gems, and with `HOMEBREW_NO_INSTALL_FROM_API=1` it cloned `homebrew/core` (1.5 GB). If that tap was not there before, remove it with `brew untap homebrew/core`. Not tested: a download from a real GitHub release, `livecheck`, `brew upgrade`, `--zap`, and the first open and permission steps on a copy from Homebrew.
-
 ## After each release
 
 - Move "Unreleased" in `CHANGELOG.md` under the new version.
-- Update the Homebrew tap (section 7). Until then, `brew install` would fetch the old version.
 - Run the benchmark (`npm run bench`) and put the new numbers in the README.
