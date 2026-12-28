@@ -68,7 +68,9 @@ const pkg = JSON.parse(readFileSync(join(src, 'package.template.json'), 'utf8'))
 pkg.version = version;
 if (opts.repo) {
   pkg.repository = { type: 'git', url: `git+https://github.com/${opts.repo}.git` };
-  pkg.homepage = `https://github.com/${opts.repo}#readme`;
+  // The website, as the site itself gives its address; the repository's own page where there is no site.
+  const site = /<link rel="canonical" href="(https:\/\/[^"]+)">/.exec(readFileSync(join(root, 'websites', 'index.html'), 'utf8'))?.[1];
+  pkg.homepage = site ?? `https://github.com/${opts.repo}#readme`;
   pkg.bugs = { url: `https://github.com/${opts.repo}/issues` };
 }
 if (pkg.scripts || pkg.dependencies || pkg.optionalDependencies) throw new Error('The npm package must have no scripts and no dependencies.');
